@@ -69,7 +69,7 @@ function props(onEdit: InlineShowTaskProps['onEdit'], reverse = false) {
     variant: 'employee',
   } satisfies InlineShowTaskProps
 }
-async function mount(values: ReturnType<typeof props>) {
+async function mount(values: InlineShowTaskProps) {
   host = document.createElement('div')
   document.body.appendChild(host)
   root = createRoot(host)
@@ -144,4 +144,35 @@ test('real editor stays pending, retains refusal and retries the same identity o
   await act(async () => waiting.shift()!.resolve())
   expect(button('Edit')).toBeTruthy()
   expect(host!.querySelector('[role="alert"]')).toBeNull()
+})
+
+test('legacy label-only consumers resolve the child within the stored parent', async () => {
+  const calls: unknown[] = []
+  const {
+    statusId: _statusId,
+    substatusId: _substatusId,
+    ...legacy
+  } = props(value => {
+    calls.push(value)
+  })
+  await mount(legacy)
+  await click('Edit')
+  await click('Save')
+  expect(calls[0]).toHaveProperty('statusId', 'closed')
+  expect(calls[0]).toHaveProperty('substatusId', 'closed-ready')
+})
+
+test('stored raw IDs take precedence when presentation labels are stale', async () => {
+  const calls: unknown[] = []
+  await mount({
+    ...props(value => {
+      calls.push(value)
+    }),
+    status: 'Open',
+    subStatus: 'Old child label',
+  })
+  await click('Edit')
+  await click('Save')
+  expect(calls[0]).toHaveProperty('statusId', 'closed')
+  expect(calls[0]).toHaveProperty('substatusId', 'closed-ready')
 })
