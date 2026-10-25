@@ -343,7 +343,7 @@ interface ProjectBoardBaseProps {
   rawServices: RawService[]
   rawRegions: RawRegion[]
   rawSeverityLevels: RawSeverityLevel[]
-  onEdit: (args: { _id: string }) => void
+  onEdit: (args: { _id: string }) => Promise<void> | void
   /**
    * OPTIONAL since 2026-09-03, matching `InlineShowTask.onDelete?`. A withheld
    * handler renders NO Delete control — never a disabled or no-op one — the same

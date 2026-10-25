@@ -35,6 +35,7 @@ import SearchBar from '../../../Field/Search'
 import TextField from '../../../Field/Text'
 import DateField from '../../../Field/Date/DateField'
 import TimeField from '../../../Field/Time/TimeField'
+import { storedTaskStatusPair } from '../../utils/storedTaskStatusPair'
 import cssStyles from './ShowTask.module.css'
 
 /**
@@ -67,6 +68,9 @@ export interface InlineShowTaskProps {
   region: string
   status: string
   subStatus: string
+  /** Persisted identity; labels remain presentation data. */
+  statusId?: string
+  substatusId?: string
   topics: string[]
   knowledgebaseArticles: string[]
   teamMemberAssigned: string
@@ -78,7 +82,7 @@ export interface InlineShowTaskProps {
   serviceId: string
   /** Task-record permission. Independent note/meeting capabilities stay handler-gated. */
   taskAccess: 'read' | 'write'
-  onEdit: (updatedData: any) => void
+  onEdit: (updatedData: any) => Promise<void> | void
   /**
    * OPTIONAL since 2026-09-03. A withheld handler renders NO Delete control —
    * never a disabled one — the same contract `onUpdateCustomerNotes?` and the
@@ -210,15 +214,17 @@ type TabType =
  * factored out because this form seeds six such drafts from six different
  * option lists. `seed` is the value to (re)seed with; `seedKey` is the list of
  * inputs the seed derives from, compared by identity exactly as an effect
- * dependency array would be. When any entry changes, the draft is re-seeded
- * DURING RENDER, so the re-render settles before the browser paints instead of
+ * dependency array would be. The first key is the record identity: a new record
+ * always re-seeds; catalog/prop refreshes preserve an active editor's draft.
+ * Idle drafts are re-seeded DURING RENDER, settling before the browser paints instead of
  * painting the stale draft and then correcting it, which is what the
  * `useEffect(() => setDraft(seed), [seedKey])` shape did
  * (react-hooks/set-state-in-effect).
  */
 function usePropSeededDraft<T>(
   seed: T,
-  seedKey: readonly unknown[]
+  seedKey: readonly [recordId: string, ...dependencies: unknown[]],
+  preserveDraft: boolean
 ): [T, React.Dispatch<React.SetStateAction<T>>] {
   const [draft, setDraft] = useState<T>(seed)
   const [lastSeedKey, setLastSeedKey] = useState<readonly unknown[]>(seedKey)
@@ -227,7 +233,7 @@ function usePropSeededDraft<T>(
     lastSeedKey.some((entry, i) => entry !== seedKey[i])
   ) {
     setLastSeedKey(seedKey)
-    setDraft(seed)
+    if (!preserveDraft || lastSeedKey[0] !== seedKey[0]) setDraft(seed)
   }
   return [draft, setDraft]
 }
@@ -521,6 +527,8 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
   region,
   status,
   subStatus,
+  statusId: storedStatusId,
+  substatusId: storedSubstatusId,
   topics,
   knowledgebaseArticles,
   teamMemberAssigned,
@@ -647,6 +655,9 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     requestAnimationFrame(() => tabRefs.current[next]?.focus())
   }
   const [isEditMode, setIsEditMode] = useState(false)
+  const [isSavingEdit, setIsSavingEdit] = useState(false)
+  const [editError, setEditError] = useState<string | null>(null)
+  const editSavingRef = useRef(false)
 
   /**
    * The company's side of the ticket — status workflow, sub-status, assigned
@@ -667,8 +678,8 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     ? (onSetSeverity ?? (viewerIsCustomer ? onRaiseSeverity : undefined))
     : undefined
   const [isMobile, setIsMobile] = useState(false)
-  const [editedTitle, setEditedTitle] = useState(taskTitle)
-  const [editedDescription, setEditedDescription] = useState(description)
+  const [editedTitle, setEditedTitle] = usePropSeededDraft(taskTitle, [taskId, taskTitle], isEditMode)
+  const [editedDescription, setEditedDescription] = usePropSeededDraft(description, [taskId, description], isEditMode)
   const [newCommentText, setNewCommentText] = useState('')
   const [editingCommentId, setEditingCommentId] = useState<string | null>(null)
   const [editingCommentText, setEditingCommentText] = useState('')
@@ -740,26 +751,36 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
   }
 
   // Edit drafts are seeded from their props and option lists.
+  const storedPair = storedTaskStatusPair({
+    ...(storedStatusId !== undefined && { statusId: storedStatusId }),
+    ...(storedSubstatusId !== undefined && { substatusId: storedSubstatusId }),
+    status, subStatus, statuses: statusOptions, subStatuses: subStatusOptions,
+  })
   const [editedStatusId, setEditedStatusId] = usePropSeededDraft(
-    statusOptions.find(s => s.status === status)?._id || '',
-    [status, statusOptions]
+    storedPair.statusId,
+    [taskId, storedPair.statusId, statusOptions],
+    isEditMode
   )
   const [editedSubStatusId, setEditedSubStatusId] = usePropSeededDraft(
-    subStatusOptions.find(s => s.subStatus === subStatus)?._id || '',
-    [subStatus, subStatusOptions]
+    storedPair.substatusId,
+    [taskId, storedPair.statusId, storedPair.substatusId, subStatusOptions],
+    isEditMode
   )
   const [editedQueueId, setEditedQueueId] = usePropSeededDraft(
     schedulingQueueOptions.find(q => q.queueName === schedulingQueue)?._id ||
       '',
-    [schedulingQueue, schedulingQueueOptions]
+    [taskId, schedulingQueue, schedulingQueueOptions],
+    isEditMode
   )
   const [editedRegionId, setEditedRegionId] = usePropSeededDraft(
     regionOptions.find(r => r.regionName === region)?._id || '',
-    [region, regionOptions]
+    [taskId, region, regionOptions],
+    isEditMode
   )
   const [editedTeamMember, setEditedTeamMember] = usePropSeededDraft(
     teamMemberAssigned,
-    [teamMemberAssigned]
+    [taskId, teamMemberAssigned],
+    isEditMode
   )
   const [editedNextActionDate, setEditedNextActionDate] =
     useState(nextActionDate)
@@ -1017,116 +1038,36 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     [teamMemberOptions]
   )
 
+  // Every task edit shares the same actual completion/error boundary.
+  const completeTaskEditWrite = async (
+    write: () => Promise<void> | void,
+    afterWrite: () => void
+  ): Promise<void> => {
+    if (editSavingRef.current) return
+    editSavingRef.current = true
+    setIsSavingEdit(true)
+    setEditError(null)
+    try {
+      await write()
+      afterWrite()
+    } catch (error) {
+      setEditError(error instanceof Error ? error.message : 'Unable to save task changes. Please retry.')
+    } finally {
+      editSavingRef.current = false
+      setIsSavingEdit(false)
+    }
+  }
+
   const handleEditClick = () => {
     if (!canWriteTask) return
+    handleCancelEdit()
     setIsEditMode(true)
   }
 
-  const handleSaveEdit = () => {
+  const handleSaveEdit = async () => {
     if (!canWriteTask) return
-    if (onEdit) {
-      // Log case updates for each changed field
-      const currentStatusId =
-        statusOptions.find(s => s.status === status)?._id || ''
-      const currentSubStatusId =
-        subStatusOptions.find(s => s.subStatus === subStatus)?._id || ''
-      const currentQueueId =
-        schedulingQueueOptions.find(q => q.queueName === schedulingQueue)
-          ?._id || ''
-      const currentRegionId =
-        regionOptions.find(r => r.regionName === region)?._id || ''
-      const currentTopicIds = topicOptions
-        .filter(t => topics.includes(t.topic))
-        .map(t => t._id)
-
-      // Log status change
-      if (editedStatusId !== currentStatusId) {
-        const newStatus =
-          statusOptions.find(s => s._id === editedStatusId)?.status || 'Unknown'
-        logCaseUpdate(
-          'status_change',
-          `Changed status from "${status}" to "${newStatus}"`,
-          'status',
-          status,
-          newStatus
-        )
-      }
-
-      // Log substatus change
-      if (editedSubStatusId !== currentSubStatusId) {
-        const newSubStatus =
-          subStatusOptions.find(s => s._id === editedSubStatusId)?.subStatus ||
-          'Unknown'
-        logCaseUpdate(
-          'substatus_change',
-          `Changed sub-status from "${subStatus}" to "${newSubStatus}"`,
-          'subStatus',
-          subStatus,
-          newSubStatus
-        )
-      }
-
-      // Log queue change
-      if (editedQueueId !== currentQueueId) {
-        const newQueue =
-          schedulingQueueOptions.find(q => q._id === editedQueueId)
-            ?.queueName || 'Unknown'
-        logCaseUpdate(
-          'queue_change',
-          `Changed scheduling queue from "${schedulingQueue}" to "${newQueue}"`,
-          'schedulingQueue',
-          schedulingQueue,
-          newQueue
-        )
-      }
-
-      // Log region change
-      if (editedRegionId !== currentRegionId) {
-        const newRegion =
-          regionOptions.find(r => r._id === editedRegionId)?.regionName ||
-          'Unknown'
-        logCaseUpdate(
-          'region_change',
-          `Changed region from "${region}" to "${newRegion}"`,
-          'region',
-          region,
-          newRegion
-        )
-      }
-
-      // Log team member assignment change
-      if (editedTeamMember !== teamMemberAssigned) {
-        logCaseUpdate(
-          'assignment',
-          `Changed assignment from "${teamMemberAssigned || 'Unassigned'}" to "${editedTeamMember || 'Unassigned'}"`,
-          'teamMember',
-          teamMemberAssigned || 'Unassigned',
-          editedTeamMember || 'Unassigned'
-        )
-      }
-
-      // Log topic changes
-      const topicsChanged =
-        editedTopicIds.length !== currentTopicIds.length ||
-        !editedTopicIds.every(id => currentTopicIds.includes(id))
-      if (topicsChanged) {
-        const oldTopics = topics.join(', ') || 'None'
-        const newTopics =
-          topicOptions
-            .filter(t => editedTopicIds.includes(t._id))
-            .map(t => t.topic)
-            .join(', ') || 'None'
-        logCaseUpdate(
-          'topic_change',
-          `Changed topics from "${oldTopics}" to "${newTopics}"`,
-          'topics',
-          oldTopics,
-          newTopics
-        )
-      }
-
-      onEdit(
-        viewerIsCustomer
+    await completeTaskEditWrite(
+      () => onEdit(viewerIsCustomer
           ? {
               title: editedTitle,
               description: editedDescription,
@@ -1142,20 +1083,128 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
               nextActionDate: editedNextActionDate,
               topicIds: editedTopicIds,
               articleIds: editedArticleIds,
-            }
-      )
-    }
-    setIsEditMode(false)
+            }),
+      () => {
+const currentStatusId = storedPair.statusId
+
+const currentSubStatusId = storedPair.substatusId
+
+      const currentQueueId =
+        schedulingQueueOptions.find(q => q.queueName === schedulingQueue)
+          ?._id || ''
+
+      const currentRegionId =
+        regionOptions.find(r => r.regionName === region)?._id || ''
+
+      const currentTopicIds = topicOptions
+        .filter(t => topics.includes(t.topic))
+        .map(t => t._id)
+
+
+      // Log status change
+      if (editedStatusId !== currentStatusId) {
+        const newStatus =
+          statusOptions.find(s => s._id === editedStatusId)?.status || 'Unknown'
+        logCaseUpdate(
+          'status_change',
+          `Changed status from "${status}" to "${newStatus}"`,
+          'status',
+          status,
+          newStatus
+        )
+      }
+
+
+      // Log substatus change
+      if (editedSubStatusId !== currentSubStatusId) {
+        const newSubStatus =
+          subStatusOptions.find(s => s._id === editedSubStatusId)?.subStatus ||
+          'Unknown'
+        logCaseUpdate(
+          'substatus_change',
+          `Changed sub-status from "${subStatus}" to "${newSubStatus}"`,
+          'subStatus',
+          subStatus,
+          newSubStatus
+        )
+      }
+
+
+      // Log queue change
+      if (editedQueueId !== currentQueueId) {
+        const newQueue =
+          schedulingQueueOptions.find(q => q._id === editedQueueId)
+            ?.queueName || 'Unknown'
+        logCaseUpdate(
+          'queue_change',
+          `Changed scheduling queue from "${schedulingQueue}" to "${newQueue}"`,
+          'schedulingQueue',
+          schedulingQueue,
+          newQueue
+        )
+      }
+
+
+      // Log region change
+      if (editedRegionId !== currentRegionId) {
+        const newRegion =
+          regionOptions.find(r => r._id === editedRegionId)?.regionName ||
+          'Unknown'
+        logCaseUpdate(
+          'region_change',
+          `Changed region from "${region}" to "${newRegion}"`,
+          'region',
+          region,
+          newRegion
+        )
+      }
+
+
+      // Log team member assignment change
+      if (editedTeamMember !== teamMemberAssigned) {
+        logCaseUpdate(
+          'assignment',
+          `Changed assignment from "${teamMemberAssigned || 'Unassigned'}" to "${editedTeamMember || 'Unassigned'}"`,
+          'teamMember',
+          teamMemberAssigned || 'Unassigned',
+          editedTeamMember || 'Unassigned'
+        )
+      }
+
+
+      // Log topic changes
+      const topicsChanged =
+        editedTopicIds.length !== currentTopicIds.length ||
+        !editedTopicIds.every(id => currentTopicIds.includes(id))
+
+      if (topicsChanged) {
+        const oldTopics = topics.join(', ') || 'None'
+        const newTopics =
+          topicOptions
+            .filter(t => editedTopicIds.includes(t._id))
+            .map(t => t.topic)
+            .join(', ') || 'None'
+        logCaseUpdate(
+          'topic_change',
+          `Changed topics from "${oldTopics}" to "${newTopics}"`,
+          'topics',
+          oldTopics,
+          newTopics
+        )
+      }
+        setIsEditMode(false)
+      }
+    )
   }
 
   const handleCancelEdit = () => {
+    if (editSavingRef.current) return
+    setEditError(null)
     // Reset all edited values to original
     setEditedTitle(taskTitle)
     setEditedDescription(description)
-    setEditedStatusId(statusOptions.find(s => s.status === status)?._id || '')
-    setEditedSubStatusId(
-      subStatusOptions.find(s => s.subStatus === subStatus)?._id || ''
-    )
+    setEditedStatusId(storedPair.statusId)
+    setEditedSubStatusId(storedPair.substatusId)
     setEditedQueueId(
       schedulingQueueOptions.find(q => q.queueName === schedulingQueue)?._id ||
         ''
@@ -1429,6 +1478,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
             </div>
           )}
 
+          {editError && <div role="alert" className={cssStyles.errorBanner}>{editError}</div>}
           <div className={cssStyles.actionButtons} data-mobile={mobileAttr}>
             {canWriteTask &&
               (isEditMode ? (
@@ -1441,6 +1491,8 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                     )}
                     data-action="save"
                     onClick={handleSaveEdit}
+                    disabled={isSavingEdit}
+                    aria-busy={isSavingEdit}
                   >
                     Save
                   </button>
@@ -1452,6 +1504,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                     )}
                     data-action="cancel"
                     onClick={handleCancelEdit}
+                    disabled={isSavingEdit}
                   >
                     Cancel
                   </button>
@@ -3316,25 +3369,13 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
         selectedArticleForView.articleTitle
       )
 
-      const handleToggleLinkCase = () => {
+      const handleToggleLinkCase = async () => {
         if (!canEditCompanyFields) return
-        if (isLinkedToCase) {
-          // Unlink - remove from editedArticleIds
-          const newArticleIds = editedArticleIds.filter(
-            id => id !== selectedArticleForView._id
-          )
-          setEditedArticleIds(newArticleIds)
-          // Log case update for article removed
-          logCaseUpdate(
-            'knowledgebase_removed',
-            `Removed knowledge base article: ${selectedArticleForView.articleTitle}`,
-            'knowledgebaseArticles',
-            selectedArticleForView.articleTitle,
-            undefined
-          )
-          // Also save immediately
-          if (onEdit) {
-            onEdit({
+        const newArticleIds = isLinkedToCase
+          ? editedArticleIds.filter(id => id !== selectedArticleForView._id)
+          : [...editedArticleIds, selectedArticleForView._id]
+        await completeTaskEditWrite(
+          () => onEdit({
               title: taskTitle,
               description: description,
               statusId: editedStatusId,
@@ -3345,39 +3386,18 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
               nextActionDate: editedNextActionDate,
               topicIds: editedTopicIds,
               articleIds: newArticleIds,
-            })
+            }),
+          () => {
+            setEditedArticleIds(newArticleIds)
+            logCaseUpdate(
+              isLinkedToCase ? 'knowledgebase_removed' : 'knowledgebase_attached',
+              (isLinkedToCase ? 'Removed knowledge base article: ' : 'Attached knowledge base article: ') + selectedArticleForView.articleTitle,
+              'knowledgebaseArticles',
+              isLinkedToCase ? selectedArticleForView.articleTitle : undefined,
+              isLinkedToCase ? undefined : selectedArticleForView.articleTitle
+            )
           }
-        } else {
-          // Link - add to editedArticleIds
-          const newArticleIds = [
-            ...editedArticleIds,
-            selectedArticleForView._id,
-          ]
-          setEditedArticleIds(newArticleIds)
-          // Log case update for article attached
-          logCaseUpdate(
-            'knowledgebase_attached',
-            `Attached knowledge base article: ${selectedArticleForView.articleTitle}`,
-            'knowledgebaseArticles',
-            undefined,
-            selectedArticleForView.articleTitle
-          )
-          // Also save immediately
-          if (onEdit) {
-            onEdit({
-              title: taskTitle,
-              description: description,
-              statusId: editedStatusId,
-              substatusId: editedSubStatusId,
-              schedulingQueueId: editedQueueId,
-              regionId: editedRegionId,
-              teamMember: editedTeamMember,
-              nextActionDate: editedNextActionDate,
-              topicIds: editedTopicIds,
-              articleIds: newArticleIds,
-            })
-          }
-        }
+        )
       }
 
       return (
@@ -3396,6 +3416,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 type="button"
                 data-action="toggle"
                 onClick={handleToggleLinkCase}
+                disabled={isSavingEdit}
                 className={cssStyles.kbLinkButton}
                 data-linked={isLinkedToCase ? 'true' : undefined}
               >
@@ -3751,21 +3772,24 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                   <button
                     data-action="cancel"
                     onClick={() => setIsEditingResolution(false)}
+                    disabled={isSavingEdit}
                     className={cssStyles.smallCancelButton}
                   >
                     Cancel
                   </button>
                   <button
                     data-action="save"
-                    onClick={() => {
+                    disabled={isSavingEdit}
+                    onClick={async () => {
                       if (!canEditCompanyFields) return
-                      // Save resolution data - this would call onEdit with resolution fields
-                      onEdit({
+                      await completeTaskEditWrite(
+                        () => onEdit({
                         resolutionReason,
                         resolutionPrevention,
                         resolutionRecurring,
                         resolutionWriteup,
-                      })
+                      }),
+                        () => {
 
                       // Log case update for resolution
                       logCaseUpdate(
@@ -3776,7 +3800,10 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                         `Reason: ${resolutionReason}, Prevention: ${resolutionPrevention}, Recurring: ${resolutionRecurring}`
                       )
 
+
                       setIsEditingResolution(false)
+                        }
+                      )
                     }}
                     className={cssStyles.resolutionSaveButton}
                   >

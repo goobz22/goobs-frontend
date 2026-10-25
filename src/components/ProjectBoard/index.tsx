@@ -514,7 +514,7 @@ function ProjectBoardContent(props: ProjectBoardProps) {
 
     const editCallback = (updatedData: any) => {
       if (hasTaskWriteAccess) {
-        onEdit({ _id: activeTaskId, ...updatedData })
+        return onEdit({ _id: activeTaskId, ...updatedData })
       }
     }
 
@@ -568,6 +568,8 @@ function ProjectBoardContent(props: ProjectBoardProps) {
         schedulingQueue={currentShowTask.schedulingQueue}
         status={currentShowTask.status}
         subStatus={currentShowTask.subStatus}
+        statusId={currentShowTask.statusId}
+        substatusId={currentShowTask.substatusId}
         topics={currentShowTask.topicLabels}
         knowledgebaseArticles={currentShowTask.kbArticles}
         teamMemberAssigned={currentShowTask.teamMember}
