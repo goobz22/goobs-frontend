@@ -678,8 +678,16 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     ? (onSetSeverity ?? (viewerIsCustomer ? onRaiseSeverity : undefined))
     : undefined
   const [isMobile, setIsMobile] = useState(false)
-  const [editedTitle, setEditedTitle] = usePropSeededDraft(taskTitle, [taskId, taskTitle], isEditMode)
-  const [editedDescription, setEditedDescription] = usePropSeededDraft(description, [taskId, description], isEditMode)
+  const [editedTitle, setEditedTitle] = usePropSeededDraft(
+    taskTitle,
+    [taskId, taskTitle],
+    isEditMode
+  )
+  const [editedDescription, setEditedDescription] = usePropSeededDraft(
+    description,
+    [taskId, description],
+    isEditMode
+  )
   const [newCommentText, setNewCommentText] = useState('')
   const [editingCommentId, setEditingCommentId] = useState<string | null>(null)
   const [editingCommentText, setEditingCommentText] = useState('')
@@ -754,7 +762,10 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
   const storedPair = storedTaskStatusPair({
     ...(storedStatusId !== undefined && { statusId: storedStatusId }),
     ...(storedSubstatusId !== undefined && { substatusId: storedSubstatusId }),
-    status, subStatus, statuses: statusOptions, subStatuses: subStatusOptions,
+    status,
+    subStatus,
+    statuses: statusOptions,
+    subStatuses: subStatusOptions,
   })
   const [editedStatusId, setEditedStatusId] = usePropSeededDraft(
     storedPair.statusId,
@@ -1051,7 +1062,11 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
       await write()
       afterWrite()
     } catch (error) {
-      setEditError(error instanceof Error ? error.message : 'Unable to save task changes. Please retry.')
+      setEditError(
+        error instanceof Error
+          ? error.message
+          : 'Unable to save task changes. Please retry.'
+      )
     } finally {
       editSavingRef.current = false
       setIsSavingEdit(false)
@@ -1067,131 +1082,129 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
   const handleSaveEdit = async () => {
     if (!canWriteTask) return
     await completeTaskEditWrite(
-      () => onEdit(viewerIsCustomer
-          ? {
-              title: editedTitle,
-              description: editedDescription,
-            }
-          : {
-              title: editedTitle,
-              description: editedDescription,
-              statusId: editedStatusId,
-              substatusId: editedSubStatusId,
-              schedulingQueueId: editedQueueId,
-              regionId: editedRegionId,
-              teamMember: editedTeamMember,
-              nextActionDate: editedNextActionDate,
-              topicIds: editedTopicIds,
-              articleIds: editedArticleIds,
-            }),
+      () =>
+        onEdit(
+          viewerIsCustomer
+            ? {
+                title: editedTitle,
+                description: editedDescription,
+              }
+            : {
+                title: editedTitle,
+                description: editedDescription,
+                statusId: editedStatusId,
+                substatusId: editedSubStatusId,
+                schedulingQueueId: editedQueueId,
+                regionId: editedRegionId,
+                teamMember: editedTeamMember,
+                nextActionDate: editedNextActionDate,
+                topicIds: editedTopicIds,
+                articleIds: editedArticleIds,
+              }
+        ),
       () => {
-const currentStatusId = storedPair.statusId
+        const currentStatusId = storedPair.statusId
 
-const currentSubStatusId = storedPair.substatusId
+        const currentSubStatusId = storedPair.substatusId
 
-      const currentQueueId =
-        schedulingQueueOptions.find(q => q.queueName === schedulingQueue)
-          ?._id || ''
+        const currentQueueId =
+          schedulingQueueOptions.find(q => q.queueName === schedulingQueue)
+            ?._id || ''
 
-      const currentRegionId =
-        regionOptions.find(r => r.regionName === region)?._id || ''
+        const currentRegionId =
+          regionOptions.find(r => r.regionName === region)?._id || ''
 
-      const currentTopicIds = topicOptions
-        .filter(t => topics.includes(t.topic))
-        .map(t => t._id)
+        const currentTopicIds = topicOptions
+          .filter(t => topics.includes(t.topic))
+          .map(t => t._id)
 
+        // Log status change
+        if (editedStatusId !== currentStatusId) {
+          const newStatus =
+            statusOptions.find(s => s._id === editedStatusId)?.status ||
+            'Unknown'
+          logCaseUpdate(
+            'status_change',
+            `Changed status from "${status}" to "${newStatus}"`,
+            'status',
+            status,
+            newStatus
+          )
+        }
 
-      // Log status change
-      if (editedStatusId !== currentStatusId) {
-        const newStatus =
-          statusOptions.find(s => s._id === editedStatusId)?.status || 'Unknown'
-        logCaseUpdate(
-          'status_change',
-          `Changed status from "${status}" to "${newStatus}"`,
-          'status',
-          status,
-          newStatus
-        )
-      }
+        // Log substatus change
+        if (editedSubStatusId !== currentSubStatusId) {
+          const newSubStatus =
+            subStatusOptions.find(s => s._id === editedSubStatusId)
+              ?.subStatus || 'Unknown'
+          logCaseUpdate(
+            'substatus_change',
+            `Changed sub-status from "${subStatus}" to "${newSubStatus}"`,
+            'subStatus',
+            subStatus,
+            newSubStatus
+          )
+        }
 
+        // Log queue change
+        if (editedQueueId !== currentQueueId) {
+          const newQueue =
+            schedulingQueueOptions.find(q => q._id === editedQueueId)
+              ?.queueName || 'Unknown'
+          logCaseUpdate(
+            'queue_change',
+            `Changed scheduling queue from "${schedulingQueue}" to "${newQueue}"`,
+            'schedulingQueue',
+            schedulingQueue,
+            newQueue
+          )
+        }
 
-      // Log substatus change
-      if (editedSubStatusId !== currentSubStatusId) {
-        const newSubStatus =
-          subStatusOptions.find(s => s._id === editedSubStatusId)?.subStatus ||
-          'Unknown'
-        logCaseUpdate(
-          'substatus_change',
-          `Changed sub-status from "${subStatus}" to "${newSubStatus}"`,
-          'subStatus',
-          subStatus,
-          newSubStatus
-        )
-      }
+        // Log region change
+        if (editedRegionId !== currentRegionId) {
+          const newRegion =
+            regionOptions.find(r => r._id === editedRegionId)?.regionName ||
+            'Unknown'
+          logCaseUpdate(
+            'region_change',
+            `Changed region from "${region}" to "${newRegion}"`,
+            'region',
+            region,
+            newRegion
+          )
+        }
 
+        // Log team member assignment change
+        if (editedTeamMember !== teamMemberAssigned) {
+          logCaseUpdate(
+            'assignment',
+            `Changed assignment from "${teamMemberAssigned || 'Unassigned'}" to "${editedTeamMember || 'Unassigned'}"`,
+            'teamMember',
+            teamMemberAssigned || 'Unassigned',
+            editedTeamMember || 'Unassigned'
+          )
+        }
 
-      // Log queue change
-      if (editedQueueId !== currentQueueId) {
-        const newQueue =
-          schedulingQueueOptions.find(q => q._id === editedQueueId)
-            ?.queueName || 'Unknown'
-        logCaseUpdate(
-          'queue_change',
-          `Changed scheduling queue from "${schedulingQueue}" to "${newQueue}"`,
-          'schedulingQueue',
-          schedulingQueue,
-          newQueue
-        )
-      }
+        // Log topic changes
+        const topicsChanged =
+          editedTopicIds.length !== currentTopicIds.length ||
+          !editedTopicIds.every(id => currentTopicIds.includes(id))
 
-
-      // Log region change
-      if (editedRegionId !== currentRegionId) {
-        const newRegion =
-          regionOptions.find(r => r._id === editedRegionId)?.regionName ||
-          'Unknown'
-        logCaseUpdate(
-          'region_change',
-          `Changed region from "${region}" to "${newRegion}"`,
-          'region',
-          region,
-          newRegion
-        )
-      }
-
-
-      // Log team member assignment change
-      if (editedTeamMember !== teamMemberAssigned) {
-        logCaseUpdate(
-          'assignment',
-          `Changed assignment from "${teamMemberAssigned || 'Unassigned'}" to "${editedTeamMember || 'Unassigned'}"`,
-          'teamMember',
-          teamMemberAssigned || 'Unassigned',
-          editedTeamMember || 'Unassigned'
-        )
-      }
-
-
-      // Log topic changes
-      const topicsChanged =
-        editedTopicIds.length !== currentTopicIds.length ||
-        !editedTopicIds.every(id => currentTopicIds.includes(id))
-
-      if (topicsChanged) {
-        const oldTopics = topics.join(', ') || 'None'
-        const newTopics =
-          topicOptions
-            .filter(t => editedTopicIds.includes(t._id))
-            .map(t => t.topic)
-            .join(', ') || 'None'
-        logCaseUpdate(
-          'topic_change',
-          `Changed topics from "${oldTopics}" to "${newTopics}"`,
-          'topics',
-          oldTopics,
-          newTopics
-        )
-      }
+        if (topicsChanged) {
+          const oldTopics = topics.join(', ') || 'None'
+          const newTopics =
+            topicOptions
+              .filter(t => editedTopicIds.includes(t._id))
+              .map(t => t.topic)
+              .join(', ') || 'None'
+          logCaseUpdate(
+            'topic_change',
+            `Changed topics from "${oldTopics}" to "${newTopics}"`,
+            'topics',
+            oldTopics,
+            newTopics
+          )
+        }
         setIsEditMode(false)
       }
     )
@@ -1478,7 +1491,11 @@ const currentSubStatusId = storedPair.substatusId
             </div>
           )}
 
-          {editError && <div role="alert" className={cssStyles.errorBanner}>{editError}</div>}
+          {editError && (
+            <div role="alert" className={cssStyles.errorBanner}>
+              {editError}
+            </div>
+          )}
           <div className={cssStyles.actionButtons} data-mobile={mobileAttr}>
             {canWriteTask &&
               (isEditMode ? (
@@ -3375,7 +3392,8 @@ const currentSubStatusId = storedPair.substatusId
           ? editedArticleIds.filter(id => id !== selectedArticleForView._id)
           : [...editedArticleIds, selectedArticleForView._id]
         await completeTaskEditWrite(
-          () => onEdit({
+          () =>
+            onEdit({
               title: taskTitle,
               description: description,
               statusId: editedStatusId,
@@ -3390,8 +3408,13 @@ const currentSubStatusId = storedPair.substatusId
           () => {
             setEditedArticleIds(newArticleIds)
             logCaseUpdate(
-              isLinkedToCase ? 'knowledgebase_removed' : 'knowledgebase_attached',
-              (isLinkedToCase ? 'Removed knowledge base article: ' : 'Attached knowledge base article: ') + selectedArticleForView.articleTitle,
+              isLinkedToCase
+                ? 'knowledgebase_removed'
+                : 'knowledgebase_attached',
+              (isLinkedToCase
+                ? 'Removed knowledge base article: '
+                : 'Attached knowledge base article: ') +
+                selectedArticleForView.articleTitle,
               'knowledgebaseArticles',
               isLinkedToCase ? selectedArticleForView.articleTitle : undefined,
               isLinkedToCase ? undefined : selectedArticleForView.articleTitle
@@ -3783,25 +3806,24 @@ const currentSubStatusId = storedPair.substatusId
                     onClick={async () => {
                       if (!canEditCompanyFields) return
                       await completeTaskEditWrite(
-                        () => onEdit({
-                        resolutionReason,
-                        resolutionPrevention,
-                        resolutionRecurring,
-                        resolutionWriteup,
-                      }),
+                        () =>
+                          onEdit({
+                            resolutionReason,
+                            resolutionPrevention,
+                            resolutionRecurring,
+                            resolutionWriteup,
+                          }),
                         () => {
+                          // Log case update for resolution
+                          logCaseUpdate(
+                            'resolution_update',
+                            `Updated resolution: ${resolutionReason || 'No reason specified'}`,
+                            'resolution',
+                            undefined,
+                            `Reason: ${resolutionReason}, Prevention: ${resolutionPrevention}, Recurring: ${resolutionRecurring}`
+                          )
 
-                      // Log case update for resolution
-                      logCaseUpdate(
-                        'resolution_update',
-                        `Updated resolution: ${resolutionReason || 'No reason specified'}`,
-                        'resolution',
-                        undefined,
-                        `Reason: ${resolutionReason}, Prevention: ${resolutionPrevention}, Recurring: ${resolutionRecurring}`
-                      )
-
-
-                      setIsEditingResolution(false)
+                          setIsEditingResolution(false)
                         }
                       )
                     }}

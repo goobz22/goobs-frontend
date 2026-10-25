@@ -8,10 +8,14 @@ export function storedTaskStatusPair(args: {
   subStatuses: readonly { _id: string; statusId: string; subStatus: string }[]
 }): { statusId: string; substatusId: string } {
   const parents = args.statuses.filter(row => row.status === args.status)
-  const statusId = args.statusId ?? (parents.length === 1 ? parents[0]!._id : '')
-  const children = args.subStatuses.filter(row => row.statusId === statusId && row.subStatus === args.subStatus)
+  const statusId =
+    args.statusId ?? (parents.length === 1 ? parents[0]!._id : '')
+  const children = args.subStatuses.filter(
+    row => row.statusId === statusId && row.subStatus === args.subStatus
+  )
   return {
     statusId,
-    substatusId: args.substatusId ?? (children.length === 1 ? children[0]!._id : ''),
+    substatusId:
+      args.substatusId ?? (children.length === 1 ? children[0]!._id : ''),
   }
 }

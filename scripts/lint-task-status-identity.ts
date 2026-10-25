@@ -10,29 +10,53 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { resolve, relative } from 'node:path'
 
 export function inspectTaskChildIdentity(source: string): number[] {
-  const ast = ts.createSourceFile('source.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+  const ast = ts.createSourceFile(
+    'source.tsx',
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TSX
+  )
   const hits: number[] = []
   const compares = (node: ts.Node, field: string): boolean => {
     let found = false
     const visit = (part: ts.Node): void => {
-      if (ts.isBinaryExpression(part) &&
-        [ts.SyntaxKind.EqualsEqualsEqualsToken, ts.SyntaxKind.EqualsEqualsToken].includes(part.operatorToken.kind) &&
-        [part.left, part.right].some(side => ts.isPropertyAccessExpression(side) && side.name.text === field)) found = true
+      if (
+        ts.isBinaryExpression(part) &&
+        [
+          ts.SyntaxKind.EqualsEqualsEqualsToken,
+          ts.SyntaxKind.EqualsEqualsToken,
+        ].includes(part.operatorToken.kind) &&
+        [part.left, part.right].some(
+          side =>
+            ts.isPropertyAccessExpression(side) && side.name.text === field
+        )
+      )
+        found = true
       ts.forEachChild(part, visit)
     }
     visit(node)
     return found
   }
   const visit = (node: ts.Node): void => {
-    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) &&
-      ['find', 'filter'].includes(node.expression.name.text) && node.arguments[0] &&
-      compares(node.arguments[0], 'subStatus')) {
+    if (
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      ['find', 'filter'].includes(node.expression.name.text) &&
+      node.arguments[0] &&
+      compares(node.arguments[0], 'subStatus')
+    ) {
       const receiver = node.expression.expression
-      const scopedReceiver = ts.isCallExpression(receiver) &&
-        ts.isPropertyAccessExpression(receiver.expression) && receiver.expression.name.text === 'filter' &&
-        !!receiver.arguments[0] && compares(receiver.arguments[0], 'statusId')
+      const scopedReceiver =
+        ts.isCallExpression(receiver) &&
+        ts.isPropertyAccessExpression(receiver.expression) &&
+        receiver.expression.name.text === 'filter' &&
+        !!receiver.arguments[0] &&
+        compares(receiver.arguments[0], 'statusId')
       if (!compares(node.arguments[0], 'statusId') && !scopedReceiver) {
-        hits.push(ast.getLineAndCharacterOfPosition(node.getStart(ast)).line + 1)
+        hits.push(
+          ast.getLineAndCharacterOfPosition(node.getStart(ast)).line + 1
+        )
       }
     }
     ts.forEachChild(node, visit)
@@ -53,26 +77,50 @@ export function selftest(): void {
     'children.find(s => s._id === selectedId)',
     '// children.find(s => s.subStatus === label)\nconst example = "children.find(s => s.subStatus === label)"',
   ]
-  if (bad.some(source => inspectTaskChildIdentity(source).length !== 1) ||
-    good.some(source => inspectTaskChildIdentity(source).length !== 0)) throw new Error('task child identity selftest failed')
-  console.log(`lint:task-status-identity selftest: ${bad.length} planted + ${good.length} clean controls passed`)
+  if (
+    bad.some(source => inspectTaskChildIdentity(source).length !== 1) ||
+    good.some(source => inspectTaskChildIdentity(source).length !== 0)
+  )
+    throw new Error('task child identity selftest failed')
+  console.log(
+    `lint:task-status-identity selftest: ${bad.length} planted + ${good.length} clean controls passed`
+  )
 }
 
 /** The task bridge must return/await the edit promise at each immediate callsite.
  * A returned callback can still be ignored upstream; real mounted pending/refusal
  * tests establish that the shared completion boundary observes it.
  */
-export function inspectTaskEditCompletion(source: string): { calls: number; discarded: number[] } {
-  const ast = ts.createSourceFile('source.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+export function inspectTaskEditCompletion(source: string): {
+  calls: number
+  discarded: number[]
+} {
+  const ast = ts.createSourceFile(
+    'source.tsx',
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TSX
+  )
   let calls = 0
   const discarded: number[] = []
   const visit = (node: ts.Node): void => {
-    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'onEdit' && node.arguments.length === 1) {
+    if (
+      ts.isCallExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === 'onEdit' &&
+      node.arguments.length === 1
+    ) {
       calls++
       const parent = node.parent
-      if (!(ts.isAwaitExpression(parent) || ts.isReturnStatement(parent) ||
-        ts.isArrowFunction(parent) && parent.body === node)) {
-        discarded.push(ast.getLineAndCharacterOfPosition(node.getStart(ast)).line + 1)
+      if (!(
+        ts.isAwaitExpression(parent) ||
+        ts.isReturnStatement(parent) ||
+        (ts.isArrowFunction(parent) && parent.body === node)
+      )) {
+        discarded.push(
+          ast.getLineAndCharacterOfPosition(node.getStart(ast)).line + 1
+        )
       }
     }
     ts.forEachChild(node, visit)
@@ -82,20 +130,39 @@ export function inspectTaskEditCompletion(source: string): { calls: number; disc
 }
 
 function completionSelftest(): void {
-  const bad = ['onEdit(payload); close()', 'void onEdit(payload)', 'const save = () => { onEdit(payload) }']
+  const bad = [
+    'onEdit(payload); close()',
+    'void onEdit(payload)',
+    'const save = () => { onEdit(payload) }',
+  ]
   // The private board card's TWO-string callback only changes local columns;
   // it has a different void contract, not the one-payload host persistence door.
-  const good = ['await onEdit(payload)', 'return onEdit(payload)', 'completeTaskEditWrite(() => onEdit(payload), close)', 'onEdit(title, description)']
-  if (bad.some(s => inspectTaskEditCompletion(s).discarded.length !== 1) ||
-    good.some(s => inspectTaskEditCompletion(s).discarded.length !== 0)) throw new Error('task edit completion selftest failed')
-  console.log(`lint:task-status-identity completion selftest: ${bad.length} planted + ${good.length} clean controls passed`)
+  const good = [
+    'await onEdit(payload)',
+    'return onEdit(payload)',
+    'completeTaskEditWrite(() => onEdit(payload), close)',
+    'onEdit(title, description)',
+  ]
+  if (
+    bad.some(s => inspectTaskEditCompletion(s).discarded.length !== 1) ||
+    good.some(s => inspectTaskEditCompletion(s).discarded.length !== 0)
+  )
+    throw new Error('task edit completion selftest failed')
+  console.log(
+    `lint:task-status-identity completion selftest: ${bad.length} planted + ${good.length} clean controls passed`
+  )
 }
 
 if (import.meta.main) {
-  if (process.argv.includes('--selftest')) { selftest(); completionSelftest() }
-  else {
+  if (process.argv.includes('--selftest')) {
+    selftest()
+    completionSelftest()
+  } else {
     const root = resolve(import.meta.dir, '..')
-    let files = 0, findings = 0, editCalls = 0, discardedEdits = 0
+    let files = 0,
+      findings = 0,
+      editCalls = 0,
+      discardedEdits = 0
     const walk = (directory: string): void => {
       for (const entry of readdirSync(directory, { withFileTypes: true })) {
         const path = resolve(directory, entry.name)
@@ -106,19 +173,29 @@ if (import.meta.main) {
           const label = relative(root, path).replaceAll('\\', '/')
           for (const line of inspectTaskChildIdentity(source)) {
             findings++
-            console.error(`${label}:${line} child label lookup needs its parent status`)
+            console.error(
+              `${label}:${line} child label lookup needs its parent status`
+            )
           }
-          if (label.startsWith('src/components/ProjectBoard/') && !label.endsWith('.stories.tsx')) {
+          if (
+            label.startsWith('src/components/ProjectBoard/') &&
+            !label.endsWith('.stories.tsx')
+          ) {
             const completion = inspectTaskEditCompletion(source)
             editCalls += completion.calls
             discardedEdits += completion.discarded.length
-            for (const line of completion.discarded) console.error(`${label}:${line} return or await the task edit promise`)
+            for (const line of completion.discarded)
+              console.error(
+                `${label}:${line} return or await the task edit promise`
+              )
           }
         }
       }
     }
     walk(resolve(root, 'src'))
-    console.log(`lint:task-status-identity: ${files} file(s), ${findings} unscoped child selection(s), ${editCalls} task edit call(s), ${discardedEdits} discarded promise(s)`)
+    console.log(
+      `lint:task-status-identity: ${files} file(s), ${findings} unscoped child selection(s), ${editCalls} task edit call(s), ${discardedEdits} discarded promise(s)`
+    )
     process.exitCode = findings || discardedEdits ? 1 : 0
   }
 }
