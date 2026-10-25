@@ -1,5 +1,28 @@
 # Button — a11y audit (2026-07-11)
 
+## Save outcome contract — W-1996 / ThothOS #1184 (2026-10-25)
+
+A save attempt ending does not prove that its write succeeded. The shared
+`SaveButton` announces `completedLabel` only for an explicit `outcome="success"`.
+An explicit error uses `failedLabel` (empty by default because the caller owns its
+error alert). An omitted outcome uses the neutral `unknownLabel`, defaulting to
+"Save attempt finished". Pending still announces "Saving…" and disables submit;
+native submit semantics and success/error labels are preserved.
+
+`lint:save-announcement` is part of `lint:all`: it interprets the actual shared
+transition AST over six pending/outcome combinations and refuses missing,
+duplicated or unsupported transitions. Its selftest rejects four planted defects
+and accepts the clean control. `scripts/__tests__/save-announcement.test.ts` also
+mounts the real component through idle → pending → finished → retry, checking
+unknown/success/error, custom and suppressed labels, enabled state and submit type.
+The `UnknownOutcomeFinishesNeutrally` story pins the new state. A ThothOS census
+found 98 of 100 pending SaveButton sites without outcome (1,059 production TSX
+files); the shared fix avoids an individual patch at each caller. The actual
+ThothOS course-editor trace proved the prior false completion beside a real 403.
+
+This mechanism does not prove a write, choose an outcome for a caller, or close
+ThothOS #1184's full server/database/retry/cleanup acceptance.
+
 **Status:** FIXED
 
 **APG pattern:** [Button](https://www.w3.org/WAI/ARIA/apg/patterns/button/) — built on a

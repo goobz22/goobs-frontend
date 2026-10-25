@@ -1,6 +1,6 @@
 {
   "name": "goobs-frontend",
-  "version": "0.302.8",
+  "version": "0.302.9",
   "type": "module",
   "description": "A comprehensive React-based libary for building modern web applications",
   "license": "MIT",
@@ -59,7 +59,8 @@
     "lint:form-state": "bun scripts/lint-form-state.ts --selftest && bun scripts/lint-form-state.ts",
     "lint:ticket-severity": "bun scripts/lint-ticket-severity.ts --selftest",
     "lint:reply-completion": "bun scripts/lint-reply-completion.ts --selftest && bun scripts/lint-reply-completion.ts",
-    "lint:all": "npm run lint && npm run lint:css && npm run lint:stories && npm run lint:story-syntax && npm run lint:styles-props && npm run lint:coverage && npm run lint:a11y && npm run lint:circular && npm run lint:drift && npm run lint:rtl && npm run lint:touch-target && npm run lint:meeting-affordance && npm run lint:security && npm run lint:form-state && npm run lint:ticket-severity && npm run lint:reply-completion && npm run test",
+    "lint:save-announcement": "bun scripts/lint-save-announcement.ts --selftest && bun scripts/lint-save-announcement.ts",
+    "lint:all": "npm run lint && npm run lint:css && npm run lint:stories && npm run lint:story-syntax && npm run lint:styles-props && npm run lint:coverage && npm run lint:a11y && npm run lint:circular && npm run lint:drift && npm run lint:rtl && npm run lint:touch-target && npm run lint:meeting-affordance && npm run lint:security && npm run lint:form-state && npm run lint:ticket-severity && npm run lint:reply-completion && npm run lint:save-announcement && npm run test",
     "knip": "knip",
     "chromatic": "chromatic",
     "format": "prettier --write \"src/**/*.{ts,tsx,json,css,md}\"",
@@ -78,6 +79,7 @@
     "zod": "^4.6.5"
   },
   "devDependencies": {
+    "@happy-dom/global-registrator": "21.0.4",
     "@storybook/addon-a11y": "^10.6.0",
     "@storybook/addon-docs": "^10.6.0",
     "@storybook/addon-links": "^10.6.0",

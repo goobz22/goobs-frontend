@@ -1,0 +1,105 @@
+import { afterAll, afterEach, expect, test } from 'bun:test'
+import { GlobalRegistrator } from '@happy-dom/global-registrator'
+import { readFileSync } from 'node:fs'
+import { inspectSaveAnnouncement, selftest } from '../lint-save-announcement'
+
+GlobalRegistrator.register()
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+const { act, createElement } = await import('react')
+const { createRoot } = await import('react-dom/client')
+const { default: SaveButton } =
+  await import('../../src/components/Button/SaveButton')
+let host: HTMLDivElement | undefined
+let root: ReturnType<typeof createRoot> | undefined
+afterEach(() => {
+  if (root) act(() => root!.unmount())
+  host?.remove()
+  root = undefined
+  host = undefined
+})
+afterAll(async () => GlobalRegistrator.unregister())
+
+test('the announcement oracle rejects planted defects and accepts the clean transition', () => {
+  expect(selftest).not.toThrow()
+})
+
+test('the actual shared SaveButton never treats unknown as success', () => {
+  const source = readFileSync(
+    new URL('../../src/components/Button/SaveButton.tsx', import.meta.url),
+    'utf8'
+  )
+  expect(inspectSaveAnnouncement(source)).toEqual([])
+})
+
+for (const scenario of [
+  {
+    name: 'unreported outcome',
+    outcome: undefined,
+    expected: 'Save attempt finished',
+  },
+  {
+    name: 'confirmed success',
+    outcome: 'success' as const,
+    expected: 'Save complete',
+  },
+  { name: 'reported failure', outcome: 'error' as const, expected: '' },
+  {
+    name: 'custom failure',
+    outcome: 'error' as const,
+    failedLabel: 'Save failed',
+    expected: 'Save failed',
+  },
+  {
+    name: 'custom unknown',
+    outcome: undefined,
+    unknownLabel: 'Attempt ended',
+    expected: 'Attempt ended',
+  },
+  {
+    name: 'suppressed unknown',
+    outcome: undefined,
+    unknownLabel: '',
+    expected: '',
+  },
+]) {
+  test(`real SaveButton pending lifecycle: ${scenario.name}`, () => {
+    host = document.createElement('div')
+    document.body.appendChild(host)
+    root = createRoot(host)
+    const render = (pending: boolean, finished = false) =>
+      act(() => {
+        root!.render(
+          createElement(SaveButton, {
+            valid: true,
+            pending,
+            ...(finished && scenario.outcome !== undefined
+              ? { outcome: scenario.outcome }
+              : {}),
+            ...(scenario.failedLabel === undefined
+              ? {}
+              : { failedLabel: scenario.failedLabel }),
+            ...(scenario.unknownLabel === undefined
+              ? {}
+              : { unknownLabel: scenario.unknownLabel }),
+          })
+        )
+      })
+    render(false)
+    expect(host.querySelector('[role="status"]')?.textContent).toBe('')
+    render(true)
+    expect(host.querySelector('[role="status"]')?.textContent).toBe('Saving…')
+    expect(host.querySelector('button')?.disabled).toBe(true)
+    render(false, true)
+    expect(host.querySelector('[role="status"]')?.textContent).toBe(
+      scenario.expected
+    )
+    expect(host.querySelector('button')?.disabled).toBe(false)
+    expect(host.querySelector('button')?.type).toBe('submit')
+    // Retry in the same mounted control cannot inherit a previous success.
+    render(true)
+    render(false)
+    expect(host.querySelector('[role="status"]')?.textContent).toBe(
+      scenario.unknownLabel ?? 'Save attempt finished'
+    )
+  })
+}
