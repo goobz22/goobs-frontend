@@ -14,7 +14,12 @@ and authorization remain required and are not established by library tests.
 
 `scripts/lint-task-status-identity.ts` enumerates actual child-label find/filter
 predicates and requires parent scoping. Its selftest has both planted and clean
-controls. It cannot resolve aliases or arbitrary cross-statement data flow, and
+controls. The ProjectBoard production scope also requires every immediate one-payload
+host `onEdit` call to return or await its promise. The private board card's two-string
+local-column reducer has a separate void contract. Returned callbacks can still be ignored by a
+caller: the real component's pending/refusal tests establish that the shared
+completion boundary actually awaits the callback. The scanner cannot resolve
+aliases or arbitrary cross-statement data flow, and
 does not establish server/browser persistence. Mounted and browser controls must
 exercise the real components, duplicate-name catalogs in both orders, pending,
 refusal, retry, Cancel and background catalog refresh. ThothOS must consume a
