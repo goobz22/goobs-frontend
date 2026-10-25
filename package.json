@@ -60,12 +60,13 @@
     "lint:ticket-severity": "bun scripts/lint-ticket-severity.ts --selftest",
     "lint:reply-completion": "bun scripts/lint-reply-completion.ts --selftest && bun scripts/lint-reply-completion.ts",
     "lint:save-announcement": "bun scripts/lint-save-announcement.ts --selftest && bun scripts/lint-save-announcement.ts",
-    "lint:all": "npm run lint && npm run lint:css && npm run lint:stories && npm run lint:story-syntax && npm run lint:styles-props && npm run lint:coverage && npm run lint:a11y && npm run lint:circular && npm run lint:drift && npm run lint:rtl && npm run lint:touch-target && npm run lint:meeting-affordance && npm run lint:security && npm run lint:form-state && npm run lint:ticket-severity && npm run lint:reply-completion && npm run lint:save-announcement && npm run test",
+    "lint:all": "npm run lint && npm run lint:css && npm run lint:stories && npm run lint:story-syntax && npm run lint:styles-props && npm run lint:coverage && npm run lint:a11y && npm run lint:circular && npm run lint:drift && npm run lint:rtl && npm run lint:touch-target && npm run lint:meeting-affordance && npm run lint:security && npm run lint:form-state && npm run lint:ticket-severity && npm run lint:reply-completion && npm run lint:save-announcement && npm run lint:task-status-identity && npm run test",
     "knip": "knip",
     "chromatic": "chromatic",
     "format": "prettier --write \"src/**/*.{ts,tsx,json,css,md}\"",
     "storybook": "storybook dev -p 6006",
-    "build-storybook": "storybook build"
+    "build-storybook": "storybook build",
+    "lint:task-status-identity": "bun scripts/lint-task-status-identity.ts --selftest && bun scripts/lint-task-status-identity.ts"
   },
   "dependencies": {
     "date-fns": "^4.4.0",
