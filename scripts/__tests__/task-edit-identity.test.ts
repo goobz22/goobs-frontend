@@ -964,3 +964,147 @@ test('a knowledge-base link on article titles that match several articles is ref
   expect(calls).toEqual([])
   expect(alertText()).toContain('more than one article')
 })
+
+// ---------------------------------------------------------------------------
+// Code review round 6 of goobs-frontend#87: per-task state follows the task.
+// ---------------------------------------------------------------------------
+const hasButton = (label: string) =>
+  Array.from(host!.querySelectorAll('button')).some(
+    node => node.textContent?.trim() === label
+  )
+const otherTask = (values: InlineShowTaskProps): InlineShowTaskProps => ({
+  ...values,
+  taskId: 'ticket-other',
+  taskTitle: 'Other task',
+})
+
+test('opening another task closes every editor the last task had open', async () => {
+  const values = notesEditors[0].withNotes(
+    props(() => new Promise<void>(() => {})),
+    () => {}
+  )
+  await mount(values)
+  await click('Edit Note')
+  await click('Edit')
+  await click('Save')
+  await rerender(otherTask(values))
+  // Nobody opened an editor on this task.
+  expect(hasButton('Save')).toBe(false)
+  expect(hasButton('Edit')).toBe(true)
+  expect(host!.querySelector(notesEditors[0].textarea)).toBeNull()
+})
+
+test('the resolution editor never stays open on another task', async () => {
+  const values = props(() => {})
+  await mount(values)
+  await click('Resolution')
+  await click('+ Add Resolution')
+  await rerender(otherTask(values))
+  expect(host!.querySelector('#resolution-writeup')).toBeNull()
+})
+
+test('Cancel never shows an unsaved resolution as saved', async () => {
+  await mount(props(() => {}))
+  await click('Resolution')
+  await click('+ Add Resolution')
+  typeInto('#resolution-writeup', 'Draft text')
+  await act(async () => {})
+  await click('Cancel')
+  expect(host!.textContent).not.toContain('Draft text')
+  expect(hasButton('+ Add Resolution')).toBe(true)
+})
+
+test('another task never shows or saves the last task resolution', async () => {
+  const calls: Record<string, unknown>[] = []
+  const values = props(value => {
+    calls.push(value as Record<string, unknown>)
+  })
+  await mount(values)
+  await click('Resolution')
+  await click('+ Add Resolution')
+  typeInto('#resolution-writeup', 'Restarted service')
+  await act(async () => {})
+  await click('Save Resolution')
+  expect(host!.textContent).toContain('Restarted service')
+  await rerender(otherTask(values))
+  expect(host!.textContent).not.toContain('Restarted service')
+  expect(hasButton('+ Add Resolution')).toBe(true)
+  await click('+ Add Resolution')
+  expect(host!.querySelector<HTMLTextAreaElement>('#resolution-writeup')?.value).toBe('')
+})
+
+test("a stored resolution is shown, and edited from the host's values", async () => {
+  const calls: Record<string, unknown>[] = []
+  await mount({
+    ...props(value => {
+      calls.push(value as Record<string, unknown>)
+    }),
+    resolutionReason: 'Hardware failure',
+    resolutionPrevention: 'Replace annually',
+    resolutionRecurring: 'No',
+    resolutionWriteup: 'Stored fix',
+  })
+  await click('Resolution')
+  expect(host!.textContent).toContain('Stored fix')
+  expect(host!.textContent).toContain('Hardware failure')
+  await click('Edit Resolution')
+  expect(host!.querySelector<HTMLTextAreaElement>('#resolution-writeup')?.value).toBe(
+    'Stored fix'
+  )
+  typeInto('#resolution-writeup', 'Stored fix, verified')
+  await act(async () => {})
+  await click('Save Resolution')
+  expect(calls.at(-1)).toEqual({
+    resolutionReason: 'Hardware failure',
+    resolutionPrevention: 'Replace annually',
+    resolutionRecurring: 'No',
+    resolutionWriteup: 'Stored fix, verified',
+  })
+  // The host has not refreshed its props: the saved resolution still shows.
+  expect(host!.textContent).toContain('Stored fix, verified')
+})
+
+test('a comment draft never follows the form to another task', async () => {
+  const values = props(() => {})
+  await mount(values)
+  await click('Comments')
+  typeInto('textarea[placeholder^="Add a"]', 'Draft reply for the first task')
+  await act(async () => {})
+  await rerender(otherTask(values))
+  expect(host!.querySelector<HTMLTextAreaElement>('textarea[placeholder^="Add a"]')?.value).toBe(
+    ''
+  )
+})
+
+test('the meeting form never follows the form to another task', async () => {
+  const values = {
+    ...props(() => {}),
+    meetings: [],
+    onScheduleMeeting: () => {},
+  }
+  await mount(values)
+  await click('Scheduling')
+  await click('Schedule Meeting')
+  expect(host!.querySelector('#meeting-title')).not.toBeNull()
+  await rerender(otherTask(values))
+  expect(host!.querySelector('#meeting-title')).toBeNull()
+})
+
+test('a knowledge-base search never follows the form to another task', async () => {
+  const values = withKnowledgebase(props(() => {}))
+  await mount(values)
+  await click('Knowledgebase')
+  const search = () =>
+    host!.querySelector<HTMLInputElement>('input[placeholder^="Search by title"]')
+  const setValue = Object.getOwnPropertyDescriptor(
+    HTMLInputElement.prototype,
+    'value'
+  )!.set!
+  await act(async () => {
+    setValue.call(search()!, 'reset')
+    search()!.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  expect(search()?.value).toBe('reset')
+  await rerender(otherTask(values))
+  expect(search()?.value ?? '').toBe('')
+})

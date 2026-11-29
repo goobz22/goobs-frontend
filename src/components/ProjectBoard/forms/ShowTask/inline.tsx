@@ -77,9 +77,9 @@ export interface InlineShowTaskProps {
   /**
    * Persisted queue id. Pass it, and the three ids below: two catalog rows
    * can share a name, and a label cannot say which one the task has. Without
-   * an id the editor resolves the label as before (a queue or region to the
-   * first row with that name, a topic or article label to every row with
-   * that name). An empty id or id list is treated as not set.
+   * an id the editor shows the label, and a save writes the field only when
+   * each label names exactly one catalog row or the user changed it (a guess
+   * is never saved). An empty id or id list is treated as not set.
    */
   schedulingQueueId?: string
   /** Persisted region id; see `schedulingQueueId`. */
@@ -88,6 +88,18 @@ export interface InlineShowTaskProps {
   topicIds?: string[]
   /** Persisted knowledge-base article ids; see `schedulingQueueId`. */
   articleIds?: string[]
+  /**
+   * The saved resolution (the same keys Save Resolution sends to `onEdit`).
+   * The Resolution tab shows it and edits from it; without it the tab starts
+   * empty and shows only what this form saved.
+   */
+  resolutionReason?: string | undefined
+  /** The saved "Anything we can do to prevent this?" answer; see `resolutionReason`. */
+  resolutionPrevention?: string | undefined
+  /** The saved "Is this a recurring issue?" answer; see `resolutionReason`. */
+  resolutionRecurring?: string | undefined
+  /** The saved resolution write-up; see `resolutionReason`. */
+  resolutionWriteup?: string | undefined
   topics: string[]
   knowledgebaseArticles: string[]
   teamMemberAssigned: string
@@ -500,6 +512,19 @@ function CustomerStatusPicker({
   )
 }
 
+/** The four resolution answers, edited and saved together. */
+type ResolutionValues = {
+  reason: string
+  prevention: string
+  recurring: string
+  writeup: string
+}
+const sameResolution = (a: ResolutionValues, b: ResolutionValues) =>
+  a.reason === b.reason &&
+  a.prevention === b.prevention &&
+  a.recurring === b.recurring &&
+  a.writeup === b.writeup
+
 const AMBIGUOUS_ARTICLE_LINKS =
   "This task's knowledge-base articles are named by titles that match no article or more than one article, so its links cannot be changed here."
 
@@ -522,6 +547,10 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
   regionId: storedRegionId,
   topicIds: storedTopicIds,
   articleIds: storedArticleIds,
+  resolutionReason: storedResolutionReason,
+  resolutionPrevention: storedResolutionPrevention,
+  resolutionRecurring: storedResolutionRecurring,
+  resolutionWriteup: storedResolutionWriteup,
   topics,
   knowledgebaseArticles,
   teamMemberAssigned,
@@ -1000,13 +1029,65 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
 
   // Resolution tab state
   const [isEditingResolution, setIsEditingResolution] = useState(false)
-  const [resolutionReason, setResolutionReason] = useState('')
-  const [resolutionPrevention, setResolutionPrevention] = useState('')
-  const [resolutionRecurring, setResolutionRecurring] = useState('')
-  const [resolutionWriteup, setResolutionWriteup] = useState('')
+  // The resolution is a record field like the others: shown from the host's
+  // saved values (or this form's own write), edited as a draft that Cancel
+  // drops, and never carried to another task.
+  const resolutionField = useEditableField<ResolutionValues>(
+    {
+      reason: storedResolutionReason ?? '',
+      prevention: storedResolutionPrevention ?? '',
+      recurring: storedResolutionRecurring ?? '',
+      writeup: storedResolutionWriteup ?? '',
+    },
+    taskId,
+    sameResolution
+  )
+  const savedResolution = resolutionField.stored
+  const resolutionDraft = resolutionField.value
+  const setResolutionDraft = (patch: Partial<ResolutionValues>) =>
+    resolutionField.set({ ...resolutionField.value, ...patch })
 
   // Sidebar collapsed state
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false)
+
+  // Per-task UI state follows the task. A host may keep this form mounted and
+  // switch records (a router moving between tickets): the editors the last
+  // task had open, its drafts (a comment, a meeting form, a cancel reason, a
+  // reschedule) and its selections and searches never carry over. Record
+  // values have record-keyed homes (useEditableField, useWriteBoundary); view
+  // preferences (the tab, the comment section, the sidebar) are kept.
+  // Adjusted during render, so the last task's state is never painted.
+  const [uiTaskId, setUiTaskId] = useState(taskId)
+  if (uiTaskId !== taskId) {
+    setUiTaskId(taskId)
+    setIsEditMode(false)
+    setIsEditingCompanyNotes(false)
+    setIsEditingCustomerNotes(false)
+    setIsEditingResolution(false)
+    setNewCommentText('')
+    setEditingCommentId(null)
+    setEditingCommentText('')
+    setCommentError(null)
+    setEditCommentError(null)
+    setViewingRevisionHistoryId(null)
+    setSchedulingView('list')
+    setSelectedMeeting(null)
+    setMeetingTitle('')
+    setMeetingAttendeeName('')
+    setMeetingAttendeeEmail('')
+    setMeetingDate(null)
+    setMeetingTime(null)
+    setMeetingDuration('30')
+    setMeetingType('video')
+    setMeetingLocation('')
+    setMeetingNotes('')
+    setCancelReason('')
+    setRescheduleDate(null)
+    setRescheduleTime(null)
+    setRescheduleDuration('30')
+    setKbSearchTerm('')
+    setSelectedArticleForView(null)
+  }
 
   useEffect(() => {
     if (typeof window === 'undefined') return
@@ -1340,8 +1421,10 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
           label: (id: string) => string | undefined,
           hostLabel: string
         ) => (id ? (label(id) ?? hostLabel) : hostLabel || 'None')
-        const nowLabel = (id: string, label: (id: string) => string | undefined) =>
-          id ? label(id) || 'Unknown' : 'None'
+        const nowLabel = (
+          id: string,
+          label: (id: string) => string | undefined
+        ) => (id ? label(id) || 'Unknown' : 'None')
 
         if (sent.status.statusId !== was.status.statusId) {
           const oldStatus = wasLabel(was.status.statusId, statusLabel, status)
@@ -1588,9 +1671,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
             : shownSubStatus && (
                 <div className={cssStyles.fieldRow}>
                   <div className={cssStyles.fieldLabel}>Substatus</div>
-                  <div className={cssStyles.fieldValue}>
-                    {shownSubStatus}
-                  </div>
+                  <div className={cssStyles.fieldValue}>{shownSubStatus}</div>
                 </div>
               )}
 
@@ -2170,9 +2251,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
           editCommentSession.current === session &&
           commentTask.current === taskId
         ) {
-          setEditCommentError(
-            refusalMessage(error, 'Reply could not be saved')
-          )
+          setEditCommentError(refusalMessage(error, 'Reply could not be saved'))
         }
       } finally {
         editCommentPending.current = false
@@ -2240,9 +2319,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
         if (commentRevision.current === revision) setNewCommentText('')
       } catch (error) {
         if (commentTask.current === taskId) {
-          setCommentError(
-            refusalMessage(error, 'Reply could not be saved')
-          )
+          setCommentError(refusalMessage(error, 'Reply could not be saved'))
         }
       } finally {
         commentPending.current = false
@@ -3485,11 +3562,15 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 className={cx(
                   cssStyles.button,
                   cssStyles.amberButton,
-                  (meetingWrite.pending || !rescheduleDate || !rescheduleTime) &&
+                  (meetingWrite.pending ||
+                    !rescheduleDate ||
+                    !rescheduleTime) &&
                     cssStyles.buttonDisabled
                 )}
               >
-                {meetingWrite.pending ? 'Rescheduling...' : 'Confirm Reschedule'}
+                {meetingWrite.pending
+                  ? 'Rescheduling...'
+                  : 'Confirm Reschedule'}
               </button>
             )}
           </div>
@@ -4038,10 +4119,16 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
               {!isEditingResolution && canEditCompanyFields && (
                 <button
                   data-action="edit"
-                  onClick={() => setIsEditingResolution(true)}
+                  onClick={() => {
+                    // The editor opens on the saved resolution.
+                    resolutionField.reset()
+                    setIsEditingResolution(true)
+                  }}
                   className={cssStyles.notesEditButton}
                 >
-                  {resolutionWriteup ? 'Edit Resolution' : '+ Add Resolution'}
+                  {savedResolution.writeup
+                    ? 'Edit Resolution'
+                    : '+ Add Resolution'}
                 </button>
               )}
             </div>
@@ -4052,8 +4139,8 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 <div className={cssStyles.kbSection}>
                   <Dropdown
                     label="Reason for Case Being Opened"
-                    value={resolutionReason}
-                    onChange={value => setResolutionReason(value)}
+                    value={resolutionDraft.reason}
+                    onChange={value => setResolutionDraft({ reason: value })}
                     options={[
                       { value: 'Technical Issue', _id: 'technical' },
                       { value: 'Billing Question', _id: 'billing' },
@@ -4075,8 +4162,10 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 <div className={cssStyles.kbSection}>
                   <Dropdown
                     label="Anything We Can Do to Prevent This?"
-                    value={resolutionPrevention}
-                    onChange={value => setResolutionPrevention(value)}
+                    value={resolutionDraft.prevention}
+                    onChange={value =>
+                      setResolutionDraft({ prevention: value })
+                    }
                     options={[
                       { value: 'Better Documentation', _id: 'docs' },
                       { value: 'Improved Training', _id: 'training' },
@@ -4097,8 +4186,8 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 <div className={cssStyles.kbSection}>
                   <Dropdown
                     label="Is This a Recurring Issue With This Customer?"
-                    value={resolutionRecurring}
-                    onChange={value => setResolutionRecurring(value)}
+                    value={resolutionDraft.recurring}
+                    onChange={value => setResolutionDraft({ recurring: value })}
                     options={[
                       { value: 'No - First Time', _id: 'first-time' },
                       { value: 'Yes - Second Occurrence', _id: 'second' },
@@ -4121,8 +4210,10 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                   </label>
                   <textarea
                     id="resolution-writeup"
-                    value={resolutionWriteup}
-                    onChange={e => setResolutionWriteup(e.target.value)}
+                    value={resolutionDraft.writeup}
+                    onChange={e =>
+                      setResolutionDraft({ writeup: e.target.value })
+                    }
                     readOnly={taskWrite.pending}
                     placeholder="Describe how this case was resolved, what steps were taken, and any follow-up actions needed..."
                     className={cssStyles.resolutionTextarea}
@@ -4135,6 +4226,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                     data-action="cancel"
                     onClick={() => {
                       taskWrite.setError(null)
+                      resolutionField.reset()
                       setIsEditingResolution(false)
                     }}
                     disabled={taskWrite.pending}
@@ -4147,25 +4239,30 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                     disabled={taskWrite.pending}
                     onClick={async () => {
                       if (!canEditCompanyFields) return
+                      // Exactly what this Save sends becomes the saved
+                      // resolution (the editor is read-only meanwhile).
+                      const sent = resolutionField.value
+                      const since = resolutionField.writeStart
                       await taskWrite.run(
                         () =>
                           onEdit({
-                            resolutionReason,
-                            resolutionPrevention,
-                            resolutionRecurring,
-                            resolutionWriteup,
+                            resolutionReason: sent.reason,
+                            resolutionPrevention: sent.prevention,
+                            resolutionRecurring: sent.recurring,
+                            resolutionWriteup: sent.writeup,
                           }),
                         context => {
+                          resolutionField.commit(sent, { since })
                           // The write succeeded: close the editor first, so
                           // a history failure cannot invite a duplicate save.
                           if (context.current) setIsEditingResolution(false)
                           logCaseUpdate(
                             context.report,
                             'resolution_update',
-                            `Updated resolution: ${resolutionReason || 'No reason specified'}`,
+                            `Updated resolution: ${sent.reason || 'No reason specified'}`,
                             'resolution',
                             undefined,
-                            `Reason: ${resolutionReason}, Prevention: ${resolutionPrevention}, Recurring: ${resolutionRecurring}`
+                            `Reason: ${sent.reason}, Prevention: ${sent.prevention}, Recurring: ${sent.recurring}`
                           )
                         }
                       )
@@ -4176,43 +4273,43 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                   </button>
                 </div>
               </>
-            ) : resolutionWriteup || resolutionReason ? (
+            ) : savedResolution.writeup || savedResolution.reason ? (
               /* Display saved resolution */
               <>
-                {resolutionReason && (
+                {savedResolution.reason && (
                   <div className={cssStyles.resolutionFieldBlock}>
                     <div className={cssStyles.resolutionFieldLabel}>
                       Reason for Case
                     </div>
                     <div className={cssStyles.resolutionFieldValue}>
-                      {resolutionReason}
+                      {savedResolution.reason}
                     </div>
                   </div>
                 )}
 
-                {resolutionPrevention && (
+                {savedResolution.prevention && (
                   <div className={cssStyles.resolutionFieldBlock}>
                     <div className={cssStyles.resolutionFieldLabel}>
                       Prevention
                     </div>
                     <div className={cssStyles.resolutionFieldValue}>
-                      {resolutionPrevention}
+                      {savedResolution.prevention}
                     </div>
                   </div>
                 )}
 
-                {resolutionRecurring && (
+                {savedResolution.recurring && (
                   <div className={cssStyles.resolutionFieldBlock}>
                     <div className={cssStyles.resolutionFieldLabel}>
                       Recurring Issue
                     </div>
                     <div className={cssStyles.resolutionFieldValue}>
-                      {resolutionRecurring}
+                      {savedResolution.recurring}
                     </div>
                   </div>
                 )}
 
-                {resolutionWriteup && (
+                {savedResolution.writeup && (
                   <div className={cssStyles.resolutionFieldBlock}>
                     <div
                       className={cx(
@@ -4223,7 +4320,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                       Resolution Details
                     </div>
                     <div className={cssStyles.resolutionDetailsBox}>
-                      {resolutionWriteup}
+                      {savedResolution.writeup}
                     </div>
                   </div>
                 )}

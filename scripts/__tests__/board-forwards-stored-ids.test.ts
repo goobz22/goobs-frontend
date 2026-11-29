@@ -51,6 +51,8 @@ const task: Task = {
   schedulingQueue: 'Support',
   regionId: 'region-2',
   region: 'East',
+  resolutionReason: 'Hardware failure',
+  resolutionWriteup: 'Replaced the igniter',
   status: 'Open',
   subStatus: 'Ready',
   topicLabels: ['Billing'],
@@ -145,4 +147,8 @@ test('the board forwards stored ids, so Save keeps the right same-named rows', a
     schedulingQueueId: 'queue-2',
     regionId: 'region-2',
   })
+  // The saved resolution reaches the Resolution tab.
+  await press(buttonNamed('Resolution'))
+  expect(host.textContent).toContain('Replaced the igniter')
+  expect(host.textContent).toContain('Hardware failure')
 })

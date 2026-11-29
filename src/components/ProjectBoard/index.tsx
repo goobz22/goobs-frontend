@@ -574,6 +574,10 @@ function ProjectBoardContent(props: ProjectBoardProps) {
         regionId={currentShowTask.regionId}
         topicIds={currentShowTask.topicIds}
         articleIds={currentShowTask.articleIds}
+        resolutionReason={currentShowTask.resolutionReason}
+        resolutionPrevention={currentShowTask.resolutionPrevention}
+        resolutionRecurring={currentShowTask.resolutionRecurring}
+        resolutionWriteup={currentShowTask.resolutionWriteup}
         topics={currentShowTask.topicLabels}
         knowledgebaseArticles={currentShowTask.kbArticles}
         teamMemberAssigned={currentShowTask.teamMember}

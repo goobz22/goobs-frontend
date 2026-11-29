@@ -177,6 +177,14 @@ export type Task = {
   regionId: string
   /** Region text (e.g. "North America"). */
   region: string
+  /** The saved resolution's reason (what Save Resolution sends to onEdit). */
+  resolutionReason?: string | undefined
+  /** The saved resolution's prevention answer. */
+  resolutionPrevention?: string | undefined
+  /** The saved resolution's recurring-issue answer. */
+  resolutionRecurring?: string | undefined
+  /** The saved resolution write-up. */
+  resolutionWriteup?: string | undefined
   /** High-level status text (e.g. "Open"). */
   status: string
   /** Sub-status text (e.g. "In Progress"). */
