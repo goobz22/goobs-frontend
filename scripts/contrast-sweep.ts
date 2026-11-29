@@ -87,7 +87,8 @@ const MIME: Record<string, string> = {
 
 function serveStatic(): Promise<{ server: http.Server; port: number }> {
   const server = http.createServer((req, res) => {
-    const urlPath = decodeURIComponent((req.url ?? '/').split('?')[0])
+    const [rawPath = '/'] = (req.url ?? '/').split('?')
+    const urlPath = decodeURIComponent(rawPath)
     const filePath = join(STATIC_DIR, urlPath === '/' ? 'index.html' : urlPath)
     try {
       const body = readFileSync(filePath)
@@ -256,9 +257,8 @@ async function main() {
   const worker = async (workerId: number) => {
     let page = await context.newPage()
     for (;;) {
-      const i = cursor++
-      if (i >= stories.length) break
-      const story = stories[i]
+      const story = stories[cursor++]
+      if (!story) break
       // Hard watchdog: nothing inside auditStory may hang the worker (evaluate
       // calls like axe.run have no protocol timeout of their own).
       let r: StoryResult

@@ -155,24 +155,22 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
     img.src = dataUrl
   }, [])
 
-  // Initial setup + resize handling.
+  // Prepare the canvas on mount, again whenever the pen/background colour
+  // changes (setupCanvas is rebuilt from both), and on every resize. Each
+  // re-prepare clears the backing store, so the current signature is
+  // repainted. The initial/external value is painted by the effect below.
   useEffect(() => {
-    setupCanvas()
-    if (value) {
-      lastEmittedRef.current = value
-      paintValue(value)
-    }
-    const canvas = canvasRef.current
-    if (!canvas || typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(() => {
+    const prepare = () => {
       setupCanvas()
       if (lastEmittedRef.current) paintValue(lastEmittedRef.current)
-    })
+    }
+    prepare()
+    const canvas = canvasRef.current
+    if (!canvas || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(prepare)
     observer.observe(canvas)
     return () => observer.disconnect()
-    // Run once on mount; value sync is handled by the effect below.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [setupCanvas, paintValue])
 
   // External value changes (initial edit value, programmatic reset) repaint
   // the canvas. Skip our own echoes (value === lastEmitted). An empty value
