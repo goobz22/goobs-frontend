@@ -10,9 +10,12 @@
  * already drifted from the rest. refusalMessage is the one home.
  *
  * This guard reds on a `.message` read within three lines after an
- * `instanceof Error` test, or on `(x as Error).message`, in any src file
- * except the helper itself and stories, printing file:line and always the
- * files-scanned denominator.
+ * `instanceof Error` test, and on a `.message` read (also through `?.`) of
+ * any value typed as an Error within three lines of that typing: a cast
+ * (`(x as Error).message`, `const err = e as Error`) or an annotation
+ * (`.catch((e: Error) => ...)`). It scans every src file except the helper
+ * itself and stories, printing file:line and always the files-scanned
+ * denominator.
  *
  * Usage: bun scripts/lint-refusal-message.ts [--selftest]
  */
@@ -24,14 +27,29 @@ const ROOT = resolve(import.meta.dir, '..')
 const HELPER = 'src/utils/refusalMessage.ts'
 const WINDOW = 3
 
+/** A `.message` read, direct or optional (`?.message`). */
+const MESSAGE_READ = String.raw`\s*\??\.message\b`
+/** Names a line types as an Error: a cast, or an annotation. */
+const ERROR_TYPED = [
+  /\b(\w+)\s*=\s*[\w.$]+\s+as\s+Error\b/g,
+  /\b(\w+)\s*\??\s*:\s*Error\b(?!\w)/g,
+]
+
 export function findHandRolledMessages(source: string): number[] {
   const lines = source.split(/\r?\n/)
   const hits = new Set<number>()
   lines.forEach((line, index) => {
-    if (/\bas Error\)\s*\.message\b/.test(line)) hits.add(index + 1)
-    if (!/\binstanceof Error\b/.test(line)) return
     const window = lines.slice(index, index + WINDOW + 1).join('\n')
-    if (/\.message\b/.test(window)) hits.add(index + 1)
+    if (new RegExp(String.raw`\bas Error\)${MESSAGE_READ}`).test(line))
+      hits.add(index + 1)
+    if (/\binstanceof Error\b/.test(line) && /\.message\b/.test(window))
+      hits.add(index + 1)
+    for (const typing of ERROR_TYPED) {
+      for (const [, name] of line.matchAll(typing)) {
+        if (new RegExp(String.raw`\b${name}${MESSAGE_READ}`).test(window))
+          hits.add(index + 1)
+      }
+    }
   })
   return [...hits].sort((a, b) => a - b)
 }
@@ -52,6 +70,10 @@ function selftest(): void {
     "setError(\n  raised instanceof Error && raised.message\n    ? raised.message\n    : 'Try again.'\n)",
     "const text =\n  failure instanceof Error\n    ? failure.message\n    : fallback",
     "setError((error as Error).message)",
+    "setError((error as Error)?.message ?? 'Could not save')",
+    'const err = e as Error\nsetError(err.message)',
+    '.catch((e: Error) => setError(e.message))',
+    'function show(failure: Error) {\n  setError(failure?.message)\n}',
   ]
   for (const source of planted)
     assert.equal(findHandRolledMessages(source).length, 1, `missed: ${source}`)
@@ -59,6 +81,9 @@ function selftest(): void {
     "setError(refusalMessage(error, 'Could not save'))",
     'if (raised instanceof Error) throw raised',
     "const message = 'The status message is shown below'",
+    'onError?: (error: Error) => void',
+    'const err = e as Error\nthrow err',
+    "const notice = { message: 'Saved' }\nshow(notice.message)",
   ].join('\n')
   assert.deepEqual(findHandRolledMessages(clean), [])
   console.log(

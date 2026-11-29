@@ -76,7 +76,11 @@
   --goobs-gold-a70: rgba(var(--goobs-gold-rgb), 0.7); /* focused field border */
   --goobs-gold-a80: rgba(var(--goobs-gold-rgb), 0.8); /* intense hover border */
   --goobs-gold-a90: rgba(var(--goobs-gold-rgb), 0.9); /* near-solid text/icon */
-  /* Sacred gold gradient stops either side of --goobs-gold (ProgressBar). */
+  /* Sacred gold gradient stops either side of --goobs-gold (ProgressBar).
+     They share their values with the warn tokens (--goobs-dark-warn-text,
+     --goobs-warn) ON PURPOSE and do not reference them: like every
+     semantic token in this file, each carries its own value, so retuning a
+     severity colour never moves the brand gradient (and vice versa). */
   --goobs-gold-amber: #fbbf24;
   --goobs-gold-amber-deep: #f59e0b;
 
