@@ -95,7 +95,12 @@ export interface SaveButtonProps extends Omit<
    * announces `unknownLabel`. Finishing an attempt cannot imply a saved write.
    */
   outcome?: 'success' | 'error'
-  /** Neutral end-of-attempt announcement when no outcome is reported. */
+  /**
+   * Neutral end-of-attempt announcement when no outcome is reported. Default
+   * `'Save attempt finished'`, or `''` when `completedLabel` is `''`: a caller
+   * that silenced the completion cue (it announces its own result) stays
+   * silent when it reports no outcome.
+   */
   unknownLabel?: string
   /**
    * Announcement pushed to the polite live region when a save finishes and the
@@ -132,7 +137,7 @@ const SaveButton: React.FC<SaveButtonProps> = ({
   pendingLabel = 'Saving…',
   completedLabel = 'Save complete',
   outcome,
-  unknownLabel = 'Save attempt finished',
+  unknownLabel = completedLabel === '' ? '' : 'Save attempt finished',
   failedLabel = '',
   subject,
   styles,

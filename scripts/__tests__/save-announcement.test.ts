@@ -61,6 +61,14 @@ for (const scenario of [
     unknownLabel: '',
     expected: '',
   },
+  {
+    // A caller that silenced the completion cue (it announces its own
+    // success) stays silent when it reports no outcome.
+    name: 'completion cue suppressed by the caller',
+    outcome: undefined,
+    completedLabel: '',
+    expected: '',
+  },
 ]) {
   test(`real SaveButton pending lifecycle: ${scenario.name}`, () => {
     host = document.createElement('div')
@@ -78,6 +86,9 @@ for (const scenario of [
             ...(scenario.failedLabel === undefined
               ? {}
               : { failedLabel: scenario.failedLabel }),
+            ...(scenario.completedLabel === undefined
+              ? {}
+              : { completedLabel: scenario.completedLabel }),
             ...(scenario.unknownLabel === undefined
               ? {}
               : { unknownLabel: scenario.unknownLabel }),
@@ -99,7 +110,8 @@ for (const scenario of [
     render(true)
     render(false)
     expect(host.querySelector('[role="status"]')?.textContent).toBe(
-      scenario.unknownLabel ?? 'Save attempt finished'
+      scenario.unknownLabel ??
+        (scenario.completedLabel === '' ? '' : 'Save attempt finished')
     )
   })
 }
