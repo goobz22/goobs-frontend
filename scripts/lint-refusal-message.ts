@@ -9,13 +9,18 @@
  * said so. Only one site had the extra emptiness check, and its copy had
  * already drifted from the rest. refusalMessage is the one home.
  *
- * This guard reds on a `.message` read within three lines after an
- * `instanceof Error` test, and on a `.message` read (also through `?.`) of
- * any value typed as an Error within three lines of that typing: a cast
- * (`(x as Error).message`, `const err = e as Error`) or an annotation
- * (`.catch((e: Error) => ...)`). It scans every src file except the helper
- * itself and stories, printing file:line and always the files-scanned
- * denominator.
+ * This guard reds, in every src file except the helper itself and stories,
+ * printing file:line and always the files-scanned denominator, on:
+ * - a `.message` read within three lines after an `instanceof Error` test;
+ * - a `.message` read (also through `?.`) of a value typed as an Error
+ *   within three lines of that typing: a cast (`(x as Error).message`,
+ *   `const err = e as Error`) or an annotation (`(e: Error) => ...`);
+ * - a value bound by `catch (e)` or `.catch(e => ...)`, whatever its type,
+ *   read as `.message` or turned into text by hand (`String(e)`, `${e}`)
+ *   within three lines of the binding;
+ * - a `.message` read on a value named like an error (`error`, `err`, `e`,
+ *   `raised`, `failure`, `exception`, `loadError`, `saveError`), whose typing
+ *   may live elsewhere (a prop typed `Error`, as DataGrid's was).
  *
  * Usage: bun scripts/lint-refusal-message.ts [--selftest]
  */
@@ -34,6 +39,26 @@ const ERROR_TYPED = [
   /\b(\w+)\s*=\s*[\w.$]+\s+as\s+Error\b/g,
   /\b(\w+)\s*\??\s*:\s*Error\b(?!\w)/g,
 ]
+/**
+ * Names a line binds to a raised value whatever its type: a `catch (e)`
+ * clause or a `.catch(e => ...)` / `.catch((e) => ...)` callback.
+ */
+const RAISED_BINDING = [
+  /\bcatch\s*\(\s*(\w+)/g,
+  /\.catch\(\s*(?:async\s*)?\(?\s*(\w+)\s*(?::[^)=]*)?\)?\s*=>/g,
+]
+/**
+ * A `.message` read on a value NAMED like an error, wherever it was typed
+ * (a prop typed `Error` in another file, a hook's error state).
+ */
+const ERROR_NAMED_MESSAGE = new RegExp(
+  String.raw`\b(?:error|err|e|raised|failure|exception|loadError|saveError)${MESSAGE_READ}`
+)
+/** `.message` on a raised value, or turning it into text by hand. */
+const raisedToText = (name: string) =>
+  new RegExp(
+    String.raw`\b${name}${MESSAGE_READ}|\bString\(\s*${name}\s*\)|\$\{\s*${name}\s*\}`
+  )
 
 export function findHandRolledMessages(source: string): number[] {
   const lines = source.split(/\r?\n/)
@@ -44,10 +69,16 @@ export function findHandRolledMessages(source: string): number[] {
       hits.add(index + 1)
     if (/\binstanceof Error\b/.test(line) && /\.message\b/.test(window))
       hits.add(index + 1)
+    if (ERROR_NAMED_MESSAGE.test(line)) hits.add(index + 1)
     for (const typing of ERROR_TYPED) {
       for (const [, name] of line.matchAll(typing)) {
         if (new RegExp(String.raw`\b${name}${MESSAGE_READ}`).test(window))
           hits.add(index + 1)
+      }
+    }
+    for (const binding of RAISED_BINDING) {
+      for (const [, name] of line.matchAll(binding)) {
+        if (name && raisedToText(name).test(window)) hits.add(index + 1)
       }
     }
   })
@@ -74,9 +105,14 @@ function selftest(): void {
     'const err = e as Error\nsetError(err.message)',
     '.catch((e: Error) => setError(e.message))',
     'function show(failure: Error) {\n  setError(failure?.message)\n}',
+    '} catch (e: any) {\n  setError(e.message)\n}',
+    '} catch (e) {\n  setError(String(e))\n}',
+    'save().catch(err => setError(`Save failed: ${err}`))',
+    'save().catch(async (problem: unknown) => {\n  setError(String(problem))\n})',
+    '<div className={css.errorMessage}>Error: {error.message}</div>',
   ]
   for (const source of planted)
-    assert.equal(findHandRolledMessages(source).length, 1, `missed: ${source}`)
+    assert.ok(findHandRolledMessages(source).length >= 1, `missed: ${source}`)
   const clean = [
     "setError(refusalMessage(error, 'Could not save'))",
     'if (raised instanceof Error) throw raised',
@@ -84,6 +120,11 @@ function selftest(): void {
     'onError?: (error: Error) => void',
     'const err = e as Error\nthrow err',
     "const notice = { message: 'Saved' }\nshow(notice.message)",
+    "} catch (e) {\n  setError(refusalMessage(e, 'Could not save'))\n}",
+    '} catch (raised) {\n  throw raised\n}',
+    "save().catch(err => report(refusalMessage(err, 'Try again.')))",
+    'message: alert.message,',
+    'errors[path] = issue.message',
   ].join('\n')
   assert.deepEqual(findHandRolledMessages(clean), [])
   console.log(

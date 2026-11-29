@@ -103,6 +103,7 @@ import type { DatagridProps, RowData } from './types'
 import { ColumnVisibilityProvider } from './context/ColumnVisibilityContext'
 import cssStyles from './DataGrid.module.css'
 import { resolveOptionId } from '../Field/Dropdown/optionId'
+import { refusalMessage } from '../../utils/refusalMessage'
 
 /**
  * DEFAULT PDF EXPORT HANDLER
@@ -1227,7 +1228,9 @@ function DataGridContent({
         data-grid-status="error"
       >
         <div className={cssStyles.error} role="alert">
-          <div className={cssStyles.errorMessage}>Error: {error.message}</div>
+          <div className={cssStyles.errorMessage}>
+            Error: {refusalMessage(error, 'The data could not be loaded.')}
+          </div>
         </div>
       </div>
     )
