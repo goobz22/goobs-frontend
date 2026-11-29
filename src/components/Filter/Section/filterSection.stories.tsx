@@ -56,7 +56,6 @@ const meta: Meta<typeof FilterSection> = {
   parameters: {
     layout: 'padded',
   },
-  tags: ['autodocs'],
   decorators: [
     Story => (
       <div style={{ width: '760px', maxWidth: '100%', padding: '1rem' }}>

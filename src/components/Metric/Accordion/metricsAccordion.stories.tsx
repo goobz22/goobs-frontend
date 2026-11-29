@@ -131,7 +131,6 @@ const meta: Meta<typeof MetricsAccordion> = {
   parameters: {
     layout: 'centered',
   },
-  tags: ['autodocs'],
   decorators: [
     Story => (
       <div style={{ width: '680px', padding: '1rem' }}>

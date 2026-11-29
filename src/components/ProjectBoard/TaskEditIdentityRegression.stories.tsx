@@ -219,6 +219,9 @@ export function TaskEditIdentityHarness({
 const meta = {
   title: 'ProjectBoard/Task edit identity',
   component: TaskEditIdentityHarness,
+  // The harness is exported for scripts/test-task-edit-identity.ts; it is
+  // the component under the stories below, not a story of its own.
+  excludeStories: ['TaskEditIdentityHarness'],
 } satisfies Meta<typeof TaskEditIdentityHarness>
 export default meta
 type Story = StoryObj<typeof meta>

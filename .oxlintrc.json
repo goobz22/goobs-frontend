@@ -33,16 +33,16 @@
 //              not implemented in oxlint. These were OPERATOR-AUTHORED house
 //              bans, so they are NOT lost: reimplemented as
 //              scripts/lint-story-restricted-syntax.ts (same two selectors,
-//              same carve-out, planted-defect selftest), wired into lint:all.
+//              planted-defect selftest, no carve-out), wired into lint:all.
 //         jsdoc/no-types, jsdoc/check-alignment
 //              not implemented in oxlint. Cost: JSDoc hygiene only --
 //              jsdoc/check-tag-names, which is what enforces the house
 //              @fileoverview tag, is native and still on.
 //
-// The four DELIBERATE "off" decisions from eslint.config.mjs are preserved
-// verbatim and are marked at their rule below: typescript/no-explicit-any,
-// react/purity, and (for the three peer-authored stories)
-// storybook/no-renderer-packages + storybook/no-redundant-story-name.
+// The two DELIBERATE "off" decisions from eslint.config.mjs are preserved
+// verbatim and are marked at their rule below: typescript/no-explicit-any and
+// react/purity. (The per-file carve-out for three peer-authored stories was
+// removed once they were migrated; every story gets every story rule.)
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["nextjs", "typescript", "react", "import", "jsx-a11y", "jsdoc"],

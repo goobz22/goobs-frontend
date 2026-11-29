@@ -508,8 +508,8 @@
    external consumers that referenced them.)
    ========================================================================== */
 
-/* DataGrid currency cell (Table/Rows): the large-value pulse and shimmer. These were \3c style>
-   elements rendered inside the cell, which a host page's nonce-only style-src-elem refuses. */
+/* DataGrid currency cell (Table/Rows): the large-value pulse and shimmer. These were inline
+   style elements rendered inside the cell, which a host page's nonce-only style-src-elem refuses. */
 @keyframes pulse-datagrid-currency {
   0%,
   100% {

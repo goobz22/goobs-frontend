@@ -20,7 +20,7 @@
  * So the file list is enumerated here and handed to oxlint explicitly. The
  * per-file rule set still comes from .oxlintrc.json — the story overrides
  * (eslint-plugin-storybook via jsPlugins, the no-restricted-globals /
- * no-restricted-properties story bans, the three peer-authored carve-outs)
+ * no-restricted-properties story bans)
  * match on the file PATH, so an explicit list resolves identically to a
  * directory walk.
  *

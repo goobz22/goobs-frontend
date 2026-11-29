@@ -7,9 +7,10 @@
  * in the tool's config with its written reason, where it is visible). This
  * guard reds on any such directive in src/, scripts/, .storybook/,
  * .design-sync/, fonts/ and the repo-root config files (every
- * .ts/.tsx/.js/.jsx/.mjs/.cjs/.css file), and on a bulk-suppression file
- * (stylelint applies a root `stylelint-suppressions.json` automatically; the
- * ESLint equivalent is checked too), printing file:line and the directive,
+ * .ts/.tsx/.js/.jsx/.mjs/.cjs/.css file), and on a bulk-suppression file at
+ * the repo root (oxlint, the JS/TS linter here, and stylelint each apply theirs
+ * automatically once `--suppress-all` writes it; the ESLint name is checked
+ * too), printing file:line and the directive,
  * and always printing the files-scanned denominator. Matching ignores case:
  * TypeScript honours an upper- or mixed-case nocheck pragma as readily as the
  * lowercase spelling.
@@ -20,16 +21,29 @@
  * Usage: bun scripts/lint-no-suppressions.ts [--selftest]
  */
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 
 const ROOT = resolve(import.meta.dir, '..')
 const SCAN_ROOTS = ['src', 'scripts', '.storybook', '.design-sync', 'fonts']
 const SKIP_DIRS = new Set(['node_modules', 'dist', 'storybook-static', '.next'])
 const EXTENSIONS = /\.(?:tsx?|jsx?|mjs|cjs|css)$/
-const BULK_SUPPRESSION_FILES = ['stylelint', 'eslint'].map(
+export const BULK_SUPPRESSION_FILES = ['oxlint', 'stylelint', 'eslint'].map(
   tool => `${tool}-${'suppressions'}.json`
 )
+
+/** The bulk-suppression files present at `root`. */
+export function findBulkSuppressionFiles(root: string): string[] {
+  return BULK_SUPPRESSION_FILES.filter(name => existsSync(join(root, name)))
+}
 
 const DIRECTIVES: Array<{ name: string; pattern: RegExp }> = [
   ...['eslint', 'oxlint', 'stylelint'].map(tool => ({
@@ -101,8 +115,29 @@ function selftest(): void {
     'type Ignore = never',
   ].join('\n')
   assert.equal(findSuppressions(clean).length, 0)
+
+  // Every bulk-suppression file is caught when planted at a root, and an
+  // unrelated JSON file is not.
+  const scratch = mkdtempSync(join(tmpdir(), 'lint-no-suppressions-'))
+  try {
+    assert.deepEqual(findBulkSuppressionFiles(scratch), [])
+    writeFileSync(join(scratch, 'package.json'), '{}')
+    for (const name of BULK_SUPPRESSION_FILES) {
+      writeFileSync(join(scratch, name), '{}')
+    }
+    assert.deepEqual(
+      findBulkSuppressionFiles(scratch).sort(),
+      [...BULK_SUPPRESSION_FILES].sort()
+    )
+    assert.ok(
+      BULK_SUPPRESSION_FILES.includes(`oxlint-${'suppressions'}.json`),
+      'the JS/TS linter this repo runs (oxlint) must be covered'
+    )
+  } finally {
+    rmSync(scratch, { recursive: true, force: true })
+  }
   console.log(
-    `lint-no-suppressions selftest: ${planted.length} planted directives detected; clean input passes`
+    `lint-no-suppressions selftest: ${planted.length} planted directives and ${BULK_SUPPRESSION_FILES.length} planted bulk-suppression files detected; clean input passes`
   )
 }
 
@@ -118,13 +153,11 @@ if (import.meta.main) {
       ...SCAN_ROOTS.flatMap(root => listFiles(join(ROOT, root))),
     ]
     let count = 0
-    for (const name of BULK_SUPPRESSION_FILES) {
-      if (existsSync(join(ROOT, name))) {
-        console.error(
-          `${name}: bulk-suppression file — delete it and fix the findings it hides`
-        )
-        count++
-      }
+    for (const name of findBulkSuppressionFiles(ROOT)) {
+      console.error(
+        `${name}: bulk-suppression file — delete it and fix the findings it hides`
+      )
+      count++
     }
     for (const file of files) {
       for (const f of findSuppressions(readFileSync(file, 'utf8'))) {
