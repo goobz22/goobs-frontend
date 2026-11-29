@@ -29,8 +29,10 @@ const task: Task = {
   title: 'Duplicate names task',
   description: 'Two catalog rows share each name.',
   severityId: '',
-  statusId: 'open',
-  substatusId: '',
+  // Two statuses are both named 'Open', each with a 'Ready' child: only the
+  // forwarded ids say which pair the task has.
+  statusId: 'open-2',
+  substatusId: 'open-2-ready',
   schedulingQueueId: 'queue-2',
   topicIds: ['topic-2'],
   commentIds: [],
@@ -50,7 +52,7 @@ const task: Task = {
   regionId: 'region-2',
   region: 'East',
   status: 'Open',
-  subStatus: '',
+  subStatus: 'Ready',
   topicLabels: ['Billing'],
   kbArticles: ['Reset password'],
   teamMember: '',
@@ -80,10 +82,19 @@ test('the board forwards stored ids, so Save keeps the right same-named rows', a
       createElement(ProjectBoard, {
         variant: 'company',
         boardType: 'status',
-        columns: [{ _id: 'open', title: 'Open', description: '' }],
+        columns: [
+          { _id: 'open', title: 'Open', description: '' },
+          { _id: 'open-2', title: 'Open', description: '' },
+        ],
         tasks: [task],
-        rawStatuses: [{ _id: 'open', status: 'Open' }],
-        rawSubStatuses: [],
+        rawStatuses: [
+          { _id: 'open', status: 'Open' },
+          { _id: 'open-2', status: 'Open' },
+        ],
+        rawSubStatuses: [
+          { _id: 'open-ready', statusId: 'open', subStatus: 'Ready' },
+          { _id: 'open-2-ready', statusId: 'open-2', subStatus: 'Ready' },
+        ],
         rawTopics: [
           { _id: 'topic-1', topic: 'Billing' },
           { _id: 'topic-2', topic: 'Billing' },
@@ -127,6 +138,8 @@ test('the board forwards stored ids, so Save keeps the right same-named rows', a
   await press(buttonNamed('Edit'))
   await press(buttonNamed('Save'))
   expect(calls[0]).toMatchObject({
+    statusId: 'open-2',
+    substatusId: 'open-2-ready',
     articleIds: ['kb-2'],
     topicIds: ['topic-2'],
     schedulingQueueId: 'queue-2',

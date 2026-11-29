@@ -5,8 +5,8 @@ import { refusalMessage } from '../../../../utils/refusalMessage'
 
 /**
  * One write's completion and error boundary, shared by every save in the task
- * form (the task edit, a knowledge-base link, the resolution, and the company
- * and customer notes), so they cannot drift apart:
+ * form (the task edit, a knowledge-base link, the resolution, the company and
+ * customer notes, and the meeting actions), so they cannot drift apart:
  *
  * - A write in flight blocks a second one for the same record synchronously
  *   (a ref, so two clicks before React re-renders still write once) and in
@@ -20,7 +20,8 @@ import { refusalMessage } from '../../../../utils/refusalMessage'
  * - Everything belongs to the RECORD the write started on (`recordId`). A
  *   host may keep the form mounted and switch records while a write is in
  *   flight: the new record is not pending, does not show the old record's
- *   refusal, and `afterWrite` is told the form has moved on (`current`).
+ *   refusal (each record keeps its own message), and `afterWrite` is told the
+ *   form has moved on (`current`).
  * - A problem that surfaces after the write succeeded (its case history
  *   failed) is reported through `afterWrite`'s `report`, which shows it only
  *   while that write is still the latest for its record: a late failure from
@@ -42,15 +43,32 @@ export interface WriteBoundary {
   setError: (message: string | null) => void
   /** Synchronous pending check, for handlers that run before a re-render. */
   isPending: () => boolean
+  /**
+   * Run one write. `actionFallback` replaces the boundary's sentence for a
+   * refusal that carries no readable text, so one boundary can serve several
+   * actions (schedule, confirm, reschedule or cancel a meeting).
+   */
   run: (
     write: () => Promise<void> | void,
-    afterWrite: (context: WriteContext) => void
+    afterWrite: (context: WriteContext) => void,
+    actionFallback?: string
   ) => Promise<void>
 }
 
 type BoundaryState = {
   pending: readonly string[]
-  error: { recordId: string; message: string } | null
+  /** One message per record: a late message for one never replaces another's. */
+  errors: Readonly<Record<string, string>>
+}
+
+function withoutRecord(
+  errors: Readonly<Record<string, string>>,
+  recordId: string
+): Readonly<Record<string, string>> {
+  if (!(recordId in errors)) return errors
+  const next = { ...errors }
+  delete next[recordId]
+  return next
 }
 
 export function useWriteBoundary(
@@ -67,23 +85,23 @@ export function useWriteBoundary(
   })
   const [state, setState] = useState<BoundaryState>({
     pending: [],
-    error: null,
+    errors: {},
   })
 
   const showFor = useCallback(
     (forRecord: string, message: string) =>
-      setState(s => ({ ...s, error: { recordId: forRecord, message } })),
+      setState(s => ({ ...s, errors: { ...s.errors, [forRecord]: message } })),
     []
   )
   const setError = useCallback(
     (message: string | null) =>
-      setState(s =>
-        message !== null
-          ? { ...s, error: { recordId, message } }
-          : s.error?.recordId === recordId
-            ? { ...s, error: null }
-            : s
-      ),
+      setState(s => ({
+        ...s,
+        errors:
+          message === null
+            ? withoutRecord(s.errors, recordId)
+            : { ...s.errors, [recordId]: message },
+      })),
     [recordId]
   )
   const isPending = useCallback(
@@ -93,7 +111,8 @@ export function useWriteBoundary(
   const run = useCallback(
     async (
       write: () => Promise<void> | void,
-      afterWrite: (context: WriteContext) => void
+      afterWrite: (context: WriteContext) => void,
+      actionFallback?: string
     ) => {
       const forRecord = recordId
       if (pendingRef.current.has(forRecord)) return
@@ -104,14 +123,17 @@ export function useWriteBoundary(
         latestWriteRef.current.get(forRecord) === writeNumber
       setState(s => ({
         pending: [...s.pending, forRecord],
-        error: s.error?.recordId === forRecord ? null : s.error,
+        errors: withoutRecord(s.errors, forRecord),
       }))
       let saved = false
       try {
         await write()
         saved = true
       } catch (failure) {
-        showFor(forRecord, refusalMessage(failure, fallbackMessage))
+        showFor(
+          forRecord,
+          refusalMessage(failure, actionFallback ?? fallbackMessage)
+        )
       } finally {
         pendingRef.current.delete(forRecord)
         setState(s => ({
@@ -131,7 +153,7 @@ export function useWriteBoundary(
   )
   return {
     pending: state.pending.includes(recordId),
-    error: state.error?.recordId === recordId ? state.error.message : null,
+    error: state.errors[recordId] ?? null,
     setError,
     isPending,
     run,
@@ -140,10 +162,10 @@ export function useWriteBoundary(
 
 /**
  * Latest-only reporting for a surface whose writes have their own pending
- * and error handling (comments, meetings). `begin()` marks a new write and
- * returns its reporter, which shows a message only while that write is still
- * the surface's newest, so a late post-write failure never covers a newer
- * write's state.
+ * and error handling (comments). `begin()` marks a new write and returns its
+ * reporter, which shows a message only while that write is still the
+ * surface's newest, so a late post-write failure never covers a newer write's
+ * state.
  */
 export function useLatestReporter(
   show: (message: string) => void

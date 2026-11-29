@@ -128,7 +128,9 @@ export function useEditableField<T>(
       ),
     [same]
   )
-  const stored = current.committed ? current.committed.value : propsValue
+  // The basis, not the raw props value: a host that rebuilds an equal value
+  // every render (an id list) keeps one identity, so memos keyed on it hold.
+  const stored = current.committed ? current.committed.value : current.basis
   return {
     stored,
     value: current.draft ? current.draft.value : stored,

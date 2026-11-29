@@ -382,10 +382,14 @@ for (const editor of notesEditors) {
     await click('Edit Note')
     typeInto(editor.textarea, 'New note')
     await act(async () => {})
-    await click('Save Note')
-    expect(button('Save Note').disabled).toBe(true)
-    await click('Save Note')
+    // Two clicks in one turn, before React re-renders the button disabled:
+    // only the synchronous in-flight guard can stop the second.
+    await act(async () => {
+      button('Save Note').click()
+      button('Save Note').click()
+    })
     expect(writes).toEqual(['New note'])
+    expect(button('Save Note').disabled).toBe(true)
     await act(async () => finish!())
     // The host has not refreshed the notes prop: the saved note still shows.
     expect(host!.textContent).toContain('New note')
@@ -397,7 +401,15 @@ for (const editor of notesEditors) {
 // ---------------------------------------------------------------------------
 // Code review round 2 of goobs-frontend#87.
 // ---------------------------------------------------------------------------
-const editControlLabels = ['Queue', 'Region', 'Status', 'Substatus', 'Topics', 'KB Articles']
+const editControlLabels = [
+  'Queue',
+  'Region',
+  'Status',
+  'Substatus',
+  'Assigned To',
+  'Topics',
+  'KB Articles',
+]
 function editControl(label: string): HTMLElement {
   const found = host!.querySelector<HTMLElement>(`[role="combobox"][aria-label="${label}"]`)
   if (!found) throw new Error('Expected edit control: ' + label)
@@ -723,10 +735,232 @@ for (const action of [
       },
     })
     await click('Scheduling')
-    await click(action.button)
-    expect(button(action.button).disabled).toBe(true)
-    await click(action.button)
+    // Two clicks in one turn, before React re-renders the button disabled:
+    // only the synchronous in-flight guard can stop the second.
+    await act(async () => {
+      button(action.button).click()
+      button(action.button).click()
+    })
     expect(writes).toEqual(['meeting-1'])
+    expect(button(action.button).disabled).toBe(true)
     await act(async () => finish!())
   })
 }
+
+// ---------------------------------------------------------------------------
+// Code review round 5 of goobs-frontend#87, and the multi-lens review.
+// ---------------------------------------------------------------------------
+type HistoryEntry = { updateType: string; description: string }
+function withHistory(values: InlineShowTaskProps, into: HistoryEntry[]): InlineShowTaskProps {
+  return {
+    ...values,
+    onCaseUpdate: (_taskId: string, update: HistoryEntry) => {
+      into.push(update)
+    },
+  }
+}
+
+test('two Save clicks in one turn write the task once', async () => {
+  const calls: unknown[] = []
+  await mount(
+    props(value => {
+      calls.push(value)
+      return new Promise<void>(() => {})
+    })
+  )
+  await click('Edit')
+  await act(async () => {
+    button('Save').click()
+    button('Save').click()
+  })
+  expect(calls).toHaveLength(1)
+})
+
+test('the resolution editor is read-only while its save is pending, and Cancel clears a refusal', async () => {
+  let refuse: ((error: Error) => void) | undefined
+  await mount(props(() => new Promise<void>((_resolve, reject) => (refuse = reject))))
+  await click('Resolution')
+  await click('+ Add Resolution')
+  typeInto('#resolution-writeup', 'Restarted service')
+  await act(async () => {})
+  await click('Save Resolution')
+  // Text typed now would never be sent, yet would show as the saved resolution.
+  const writeup = host!.querySelector<HTMLTextAreaElement>('#resolution-writeup')!
+  expect(writeup.readOnly || writeup.disabled).toBe(true)
+  for (const label of [
+    'Reason for Case Being Opened',
+    'Anything We Can Do to Prevent This?',
+    'Is This a Recurring Issue With This Customer?',
+  ]) {
+    expect(isReadOnly(editControl(label))).toBe(true)
+  }
+  await act(async () => refuse!(new Error('Resolution refused')))
+  expect(alertText()).toContain('Resolution refused')
+  await click('Cancel')
+  expect(alertText()).toBe('')
+})
+
+test('a save never hides a sub-status it could not identify and left out', async () => {
+  const calls: Record<string, unknown>[] = []
+  await mount({
+    ...props(value => {
+      calls.push(value as Record<string, unknown>)
+    }),
+    substatusId: '',
+    subStatus: 'Waiting on customer',
+  })
+  expect(sidebarValue('Substatus')).toBe('Waiting on customer')
+  await click('Edit')
+  await click('Save')
+  expect(calls[0]).not.toHaveProperty('substatusId')
+  expect(sidebarValue('Substatus')).toBe('Waiting on customer')
+})
+
+test('a cleared region shows as not set, and history records it as None', async () => {
+  const history: HistoryEntry[] = []
+  await mount(
+    withHistory(
+      {
+        ...props(() => {}),
+        regionOptions: [
+          { _id: 'region-1', regionName: 'East' },
+          { _id: 'region-2', regionName: 'West' },
+        ],
+        region: 'East',
+        regionId: 'region-1',
+      },
+      history
+    )
+  )
+  await click('Edit')
+  await choose('Region', '')
+  await click('Save')
+  expect(sidebarValue('Region')).toBe('Not set')
+  expect(history.map(entry => entry.description)).toContain(
+    'Changed region from "East" to "None"'
+  )
+})
+
+test('a meeting write that settles after the form moved to another task stays with its task', async () => {
+  let refuse: ((error: Error) => void) | undefined
+  const first = {
+    ...props(() => {}),
+    meetings: [bookingRequest, { ...bookingRequest, _id: 'meeting-2', taskId: 'ticket-other' }],
+    onCancelMeeting: () => new Promise<void>((_resolve, reject) => (refuse = reject)),
+  }
+  await mount(first)
+  await click('Scheduling')
+  await click('Decline')
+  await rerender({ ...first, taskId: 'ticket-other', taskTitle: 'Other task' })
+  // The other task's meeting is not waiting on the first task's write ...
+  expect(button('Decline').disabled).toBe(false)
+  await act(async () => refuse!(new Error('Calendar refused')))
+  // ... and the first task's refusal is not shown on it.
+  expect(alertText()).toBe('')
+})
+
+test("a refusal that settles for an earlier task never replaces the shown task's own", async () => {
+  let refuseFirst: ((error: Error) => void) | undefined
+  let writes = 0
+  const first = withKnowledgebase(
+    props(() => {
+      writes++
+      // The first task's link waits; the other task's Save is refused.
+      if (writes === 1)
+        return new Promise<void>((_resolve, reject) => (refuseFirst = reject))
+      return Promise.reject(new Error('Other task refused'))
+    })
+  )
+  await mount(first)
+  await linkArticleFromKnowledgebaseTab()
+  await rerender({ ...first, taskId: 'ticket-other', taskTitle: 'Other task' })
+  await click('Edit')
+  await click('Save')
+  expect(alertText()).toContain('Other task refused')
+  await act(async () => refuseFirst!(new Error('Link refused')))
+  expect(alertText()).toContain('Other task refused')
+  expect(alertText()).not.toContain('Link refused')
+})
+
+test('the customer status picker writes once and never carries a pending change to another ticket', async () => {
+  const writes: string[] = []
+  let refuse: ((error: Error) => void) | undefined
+  const customer = {
+    ...props(() => {}),
+    variant: 'customer' as const,
+    customerAllowedStatuses: [statuses[0]!],
+    customerAllowedSubStatuses: [],
+    onCustomerSetStatus: (args: { taskId: string }) => {
+      writes.push(args.taskId)
+      return new Promise<void>((_resolve, reject) => (refuse = reject))
+    },
+  }
+  await mount(customer)
+  await clickElement(
+    host!.querySelector('[role="combobox"][aria-label^="Change status"]')
+  )
+  await clickElement(
+    Array.from(document.querySelectorAll('[role="option"]')).find(
+      node => node.textContent?.trim() === 'Open'
+    ) ?? null
+  )
+  await act(async () => {
+    button('Update status').click()
+    button('Update status').click()
+  })
+  expect(writes).toEqual(['ticket-identity'])
+  await rerender({ ...customer, taskId: 'ticket-other' })
+  await act(async () => refuse!(new Error('Status refused')))
+  expect(alertText()).not.toContain('Status refused')
+})
+
+test('an ambiguous label-only field is never written unless the user changes it', async () => {
+  const calls: Record<string, unknown>[] = []
+  await mount({
+    ...withKnowledgebase(
+      props(value => {
+        calls.push(value as Record<string, unknown>)
+      })
+    ),
+    topicOptions: [
+      { _id: 'topic-1', topic: 'Billing' },
+      { _id: 'topic-2', topic: 'Billing' },
+    ],
+    topics: ['Billing'],
+    schedulingQueueOptions: [
+      { _id: 'queue-1', queueName: 'Support' },
+      { _id: 'queue-2', queueName: 'Support' },
+    ],
+    schedulingQueue: 'Support',
+  })
+  await click('Edit')
+  await click('Save')
+  // A guess would tag the task with a second Billing topic, or move it to
+  // the wrong Support queue.
+  expect(calls[0]).not.toHaveProperty('topicIds')
+  expect(calls[0]).not.toHaveProperty('schedulingQueueId')
+  await linkArticleFromKnowledgebaseTab()
+  expect(calls[1]).toHaveProperty('articleIds', ['kb-reset'])
+  expect(calls[1]).not.toHaveProperty('topicIds')
+  expect(calls[1]).not.toHaveProperty('schedulingQueueId')
+})
+
+test('a knowledge-base link on article titles that match several articles is refused, not guessed', async () => {
+  const calls: unknown[] = []
+  await mount({
+    ...props(value => {
+      calls.push(value)
+    }),
+    knowledgebaseArticleOptions: [
+      article,
+      { _id: 'kb-reset-2', articleTitle: 'Reset password' },
+      { _id: 'kb-rotate', articleTitle: 'Rotate keys' },
+    ],
+    knowledgebaseArticles: ['Reset password'],
+  })
+  await click('Knowledgebase (1)')
+  await clickElement(host!.querySelector('[aria-label^="View article: Rotate keys"]'))
+  await act(async () => buttonContaining('Link to Case').click())
+  expect(calls).toEqual([])
+  expect(alertText()).toContain('more than one article')
+})
