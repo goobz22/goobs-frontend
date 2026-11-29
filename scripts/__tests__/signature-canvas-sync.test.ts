@@ -26,6 +26,10 @@ type RecordingContext = {
   fillStyle: string
   fills: string[]
   content: string
+  /** What the canvas shows, bottom to top, since the last clear: image srcs and 'ink'. */
+  layers: string[]
+  /** The layers at each toDataURL call: what each captured value contains. */
+  captures: string[][]
   [method: string]: unknown
 }
 const contexts = new WeakMap<HTMLCanvasElement, RecordingContext>()
@@ -35,19 +39,24 @@ function recordingContext(): RecordingContext {
     fillStyle: '',
     fills: [],
     content: '',
+    layers: [],
+    captures: [],
     setTransform() {},
     fillRect() {
       ctx.fills.push(ctx.fillStyle)
       ctx.content = ''
+      ctx.layers = []
     },
     drawImage(image: FakeImage) {
       ctx.content = image.src
+      ctx.layers.push(image.src)
     },
     beginPath() {},
     moveTo() {},
     lineTo() {},
     stroke() {
       ctx.content = 'stroke'
+      if (ctx.layers.at(-1) !== 'ink') ctx.layers.push('ink')
     },
   }
   return ctx
@@ -66,7 +75,11 @@ Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
 const STROKE_PNG = 'data:image/png;base64,STROKE'
 Object.defineProperty(HTMLCanvasElement.prototype, 'toDataURL', {
   configurable: true,
-  value: () => STROKE_PNG,
+  value(this: HTMLCanvasElement) {
+    const ctx = contexts.get(this)
+    ctx?.captures.push([...ctx.layers])
+    return STROKE_PNG
+  },
 })
 
 /** Image whose load the test controls: it "loads" only on flushImages(). */
@@ -271,5 +284,40 @@ test('a colour change mid-stroke never erases the stroke being drawn', async () 
   expect(canvasContext().strokeStyle).toBe('#ff0000')
   await flushImages()
   expect(canvasContext().content).toBe(STROKE_PNG)
+  expectStateMatchesCanvas()
+})
+
+test('a value that arrives mid-stroke lands under the stroke, and the capture holds both', async () => {
+  const NEWER = 'data:image/png;base64,NEWER'
+  const emitted: string[] = []
+  const onChange = (value: string) => emitted.push(value)
+  await render({ label: 'Signature', value: SAVED, onChange })
+  await flushImages()
+  await pointer('pointerdown', 5, 5)
+  // The host replaces the value (a refetch, a programmatic reset) while the
+  // pointer is still down.
+  await render({ label: 'Signature', value: NEWER, onChange })
+  await pointer('pointermove', 20, 20)
+  await pointer('pointerup', 20, 20)
+  await flushImages()
+  expect(canvasContext().layers).toEqual([NEWER, 'ink'])
+  expect(emitted).toEqual([STROKE_PNG])
+  expect(canvasContext().captures.at(-1)).toEqual([NEWER, 'ink'])
+  expectStateMatchesCanvas()
+})
+
+test('a repaint still decoding when a stroke starts lands under the stroke, and the capture waits for it', async () => {
+  const emitted: string[] = []
+  const onChange = (value: string) => emitted.push(value)
+  await render({ label: 'Signature', value: SAVED, onChange })
+  await flushImages()
+  // A resize clears the canvas and repaints the signature; the image is
+  // still decoding when the user starts drawing.
+  await resize()
+  await drawStroke()
+  await flushImages()
+  expect(canvasContext().layers).toEqual([SAVED, 'ink'])
+  expect(emitted).toEqual([STROKE_PNG])
+  expect(canvasContext().captures.at(-1)).toEqual([SAVED, 'ink'])
   expectStateMatchesCanvas()
 })
