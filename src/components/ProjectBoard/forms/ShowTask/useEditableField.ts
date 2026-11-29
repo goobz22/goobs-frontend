@@ -1,0 +1,94 @@
+'use client'
+
+import { useCallback, useState } from 'react'
+
+/**
+ * One editable task field, holding the three values an edit form has to keep
+ * apart:
+ *
+ * - `stored`: what is saved. This is the value the form last wrote
+ *   successfully, until the host's props for the field change (the host
+ *   refreshed, or someone else edited the record). Then it is the props value
+ *   again. Without this, an edit opened before the host refreshes would start
+ *   from the lagging props and write the old value back.
+ * - `value`: what the editor shows and Save sends. This is the user's draft if
+ *   they changed the field, else `stored`, so an untouched field always
+ *   follows the record (a change made elsewhere is never overwritten).
+ * - `dirty`: whether the user has an unsaved draft.
+ *
+ * A new record (`recordId`) drops both the draft and the committed value. A
+ * prop change keeps the user's draft (their explicit intent), and drops a
+ * committed value.
+ *
+ * `same` compares two props values. Derived values that are rebuilt on every
+ * render (an id list) need a content comparison, or every render would look
+ * like a prop change.
+ *
+ * The prop-change adjustment runs during render (React's "adjusting state when
+ * a prop changes" pattern), so a stale value is never painted.
+ */
+export interface EditableField<T> {
+  stored: T
+  value: T
+  dirty: boolean
+  /** The user changed the field in the editor. */
+  set: (value: T) => void
+  /** Drop the user's draft: the field shows `stored` again. */
+  reset: () => void
+  /** A write of `value` succeeded: it is the stored value until props change. */
+  commit: (value: T) => void
+}
+
+type FieldState<T> = {
+  recordId: string
+  basis: T
+  committed: { value: T } | null
+  draft: { value: T } | null
+}
+
+export function useEditableField<T>(
+  propsValue: T,
+  recordId: string,
+  same: (a: T, b: T) => boolean = Object.is
+): EditableField<T> {
+  const [state, setState] = useState<FieldState<T>>(() => ({
+    recordId,
+    basis: propsValue,
+    committed: null,
+    draft: null,
+  }))
+  let current = state
+  if (current.recordId !== recordId) {
+    current = { recordId, basis: propsValue, committed: null, draft: null }
+  } else if (!same(current.basis, propsValue)) {
+    current = { ...current, basis: propsValue, committed: null }
+  }
+  if (current !== state) setState(current)
+
+  const set = useCallback(
+    (value: T) => setState(s => ({ ...s, draft: { value } })),
+    []
+  )
+  const reset = useCallback(
+    () => setState(s => (s.draft ? { ...s, draft: null } : s)),
+    []
+  )
+  const commit = useCallback(
+    (value: T) => setState(s => ({ ...s, committed: { value }, draft: null })),
+    []
+  )
+  const stored = current.committed ? current.committed.value : propsValue
+  return {
+    stored,
+    value: current.draft ? current.draft.value : stored,
+    dirty: current.draft !== null,
+    set,
+    reset,
+    commit,
+  }
+}
+
+/** Order-insensitive id-list equality, for `useEditableField`'s `same`. */
+export function sameIds(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every(id => b.includes(id))
+}
