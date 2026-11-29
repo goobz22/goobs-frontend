@@ -99,6 +99,15 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
   // The last data-URL THIS component emitted, so the value→canvas sync effect
   // can tell an external/initial value (repaint) from our own echo (skip).
   const lastEmittedRef = useRef<string>('')
+  // The value PROP the canvas was last synced to (null = not yet), so the
+  // value→canvas sync effect acts on a real value change only — never on a
+  // pen/background colour change, which re-runs it with the same value. This
+  // is the effect-side twin of `syncedValue` below (render cannot read refs;
+  // effects must not set state), and both move only when the value prop moves.
+  const syncedPropRef = useRef<string | null>(null)
+  // Bumped by every canvas (re)setup. A paint captures it, and an image that
+  // finishes loading after a later setup cleared the canvas is stale: dropped.
+  const canvasGenerationRef = useRef(0)
   const [hasInk, setHasInk] = useState<boolean>(Boolean(value))
   // External value changes (initial edit value, programmatic reset) decide the
   // signed/empty state during render, React's "adjust state when a prop
@@ -122,6 +131,7 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
   // stay crisp, and scale the context so we can draw in CSS pixels. Repaints the
   // current value after a resize (the backing store is cleared by a size change).
   const setupCanvas = useCallback(() => {
+    canvasGenerationRef.current += 1
     const canvas = canvasRef.current
     if (!canvas) return
     const ctx = canvas.getContext('2d')
@@ -141,14 +151,17 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
     ctx.strokeStyle = penColor
   }, [backgroundColor, penColor])
 
-  // Paint a data-URL onto the (already-sized) canvas.
+  // Paint a data-URL onto the (already-sized) canvas. Image loading is async:
+  // if the canvas was set up again before this image loaded, it is stale.
   const paintValue = useCallback((dataUrl: string) => {
     const canvas = canvasRef.current
     if (!canvas) return
     const ctx = canvas.getContext('2d')
     if (!ctx) return
+    const generation = canvasGenerationRef.current
     const img = new Image()
     img.onload = () => {
+      if (generation !== canvasGenerationRef.current) return
       const rect = canvas.getBoundingClientRect()
       ctx.drawImage(img, 0, 0, rect.width, rect.height)
     }
@@ -173,10 +186,15 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
   }, [setupCanvas, paintValue])
 
   // External value changes (initial edit value, programmatic reset) repaint
-  // the canvas. Skip our own echoes (value === lastEmitted). An empty value
-  // clears the surface. The matching hasInk update happens during render above.
+  // the canvas. A re-run with an unchanged value (a colour change rebuilt
+  // setupCanvas) is skipped: the setup effect above already repainted what
+  // the user sees. Our own echoes (value === lastEmitted) are skipped too. An
+  // empty value clears the surface. The matching hasInk update happens during
+  // render above, on the same value-prop change.
   useEffect(() => {
     const current = value ?? ''
+    if (syncedPropRef.current === current) return
+    syncedPropRef.current = current
     if (current === lastEmittedRef.current) return
     lastEmittedRef.current = current
     setupCanvas()

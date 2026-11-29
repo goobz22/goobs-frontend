@@ -4,10 +4,17 @@
  *  - a changed penColor / backgroundColor re-prepares the canvas (it used to
  *    apply only after a resize, because the setup effect ran once on mount);
  *  - an external value (edit mode, programmatic reset) sets the signed/empty
- *    state, which drives data-signed, the placeholder and the Clear button.
+ *    state, which drives data-signed, the placeholder and the Clear button;
+ *  - a colour change never re-syncs the canvas to the value prop (that would
+ *    resurrect a signature the user cleared, or drop one they drew, while the
+ *    signed/empty state said otherwise), and an image that finishes loading
+ *    after a later canvas reset is never drawn.
  *
- * happy-dom has no 2D canvas, so getContext returns a recording stand-in: the
- * oracle is the stroke and fill style the component last set on it.
+ * happy-dom has no 2D canvas, image decoding or resize events, so the test
+ * supplies recording stand-ins: getContext returns a context that records its
+ * styles and what the canvas currently shows (`content`: '' after a clear, the
+ * data-URL after a drawImage, 'stroke' after a pen stroke); Image loads only
+ * when the test flushes it (in either order); ResizeObserver fires on demand.
  */
 import { afterAll, afterEach, expect, test } from 'bun:test'
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
@@ -18,6 +25,7 @@ type RecordingContext = {
   strokeStyle: string
   fillStyle: string
   fills: string[]
+  content: string
   [method: string]: unknown
 }
 const contexts = new WeakMap<HTMLCanvasElement, RecordingContext>()
@@ -26,15 +34,21 @@ function recordingContext(): RecordingContext {
     strokeStyle: '',
     fillStyle: '',
     fills: [],
+    content: '',
     setTransform() {},
     fillRect() {
       ctx.fills.push(ctx.fillStyle)
+      ctx.content = ''
     },
-    drawImage() {},
+    drawImage(image: FakeImage) {
+      ctx.content = image.src
+    },
     beginPath() {},
     moveTo() {},
     lineTo() {},
-    stroke() {},
+    stroke() {
+      ctx.content = 'stroke'
+    },
   }
   return ctx
 }
@@ -49,6 +63,42 @@ Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
     return ctx
   },
 })
+const STROKE_PNG = 'data:image/png;base64,STROKE'
+Object.defineProperty(HTMLCanvasElement.prototype, 'toDataURL', {
+  configurable: true,
+  value: () => STROKE_PNG,
+})
+
+/** Image whose load the test controls: it "loads" only on flushImages(). */
+const pendingImages: FakeImage[] = []
+class FakeImage {
+  onload: (() => void) | null = null
+  #src = ''
+  get src(): string {
+    return this.#src
+  }
+  set src(value: string) {
+    this.#src = value
+    pendingImages.push(this)
+  }
+}
+Object.assign(globalThis, { Image: FakeImage })
+
+/** ResizeObserver the test fires on demand. */
+const observers = new Set<FakeResizeObserver>()
+class FakeResizeObserver {
+  constructor(private readonly callback: () => void) {}
+  observe(): void {
+    observers.add(this)
+  }
+  disconnect(): void {
+    observers.delete(this)
+  }
+  fire(): void {
+    this.callback()
+  }
+}
+Object.assign(globalThis, { ResizeObserver: FakeResizeObserver })
 
 const { act, createElement } = await import('react')
 const { createRoot } = await import('react-dom/client')
@@ -63,6 +113,8 @@ afterEach(() => {
   host?.remove()
   root = undefined
   host = undefined
+  pendingImages.length = 0
+  observers.clear()
 })
 afterAll(async () => GlobalRegistrator.unregister())
 
@@ -74,15 +126,53 @@ async function render(props: SignatureFieldProps): Promise<void> {
   }
   await act(async () => root!.render(createElement(SignatureField, props)))
 }
+function canvas(): HTMLCanvasElement {
+  const found = host!.querySelector('canvas')
+  expect(found).not.toBeNull()
+  return found!
+}
 function canvasContext(): RecordingContext {
-  const canvas = host!.querySelector('canvas')
-  expect(canvas).not.toBeNull()
-  return contexts.get(canvas!)!
+  return contexts.get(canvas())!
+}
+/** Finish every pending image load, oldest first or newest first. */
+async function flushImages(order: 'oldest-first' | 'newest-first' = 'oldest-first') {
+  const batch = pendingImages.splice(0)
+  if (order === 'newest-first') batch.reverse()
+  await act(async () => batch.forEach(image => image.onload?.()))
+}
+async function resize(): Promise<void> {
+  await act(async () => observers.forEach(observer => observer.fire()))
+}
+async function pointer(type: string, x: number, y: number): Promise<void> {
+  const EventCtor = (globalThis.PointerEvent ?? MouseEvent) as typeof MouseEvent
+  await act(async () => {
+    canvas().dispatchEvent(
+      new EventCtor(type, { bubbles: true, clientX: x, clientY: y })
+    )
+  })
+}
+async function drawStroke(): Promise<void> {
+  await pointer('pointerdown', 5, 5)
+  await pointer('pointermove', 20, 20)
+  await pointer('pointerup', 20, 20)
+}
+async function clickClear(): Promise<void> {
+  await act(async () =>
+    host!.querySelector<HTMLButtonElement>('button[data-action="clear"]')!.click()
+  )
 }
 const signed = () => host!.querySelector('[data-signed]') !== null
 const clearDisabled = () =>
   host!.querySelector<HTMLButtonElement>('button[data-action="clear"]')!
     .disabled
+/** What the user sees must agree with the signed/empty state. */
+function expectStateMatchesCanvas(): void {
+  expect(signed()).toBe(canvasContext().content !== '')
+  expect(clearDisabled()).toBe(canvasContext().content === '')
+}
+
+const SAVED = 'data:image/png;base64,SAVED'
+const noop = () => {}
 
 test('a changed pen colour is applied to the canvas without a resize', async () => {
   await render({ label: 'Signature', penColor: '#111111' })
@@ -116,4 +206,54 @@ test('an initial edit value starts in the signed state', async () => {
   await render({ label: 'Signature', value: 'data:image/png;base64,AAAA' })
   expect(signed()).toBe(true)
   expect(clearDisabled()).toBe(false)
+})
+
+test('a colour change keeps a cleared signature cleared when the parent does not echo', async () => {
+  await render({ label: 'Signature', value: SAVED, onChange: noop })
+  await flushImages()
+  expect(canvasContext().content).toBe(SAVED)
+  expectStateMatchesCanvas()
+
+  await clickClear()
+  await flushImages()
+  expect(canvasContext().content).toBe('')
+  expectStateMatchesCanvas()
+
+  await render({ label: 'Signature', value: SAVED, onChange: noop, penColor: '#ff0000' })
+  await flushImages()
+  expect(canvasContext().content).toBe('')
+  expectStateMatchesCanvas()
+})
+
+test('a colour change keeps the signature the user drew (uncontrolled)', async () => {
+  await render({ label: 'Signature' })
+  await drawStroke()
+  expect(signed()).toBe(true)
+
+  await render({ label: 'Signature', penColor: '#ff0000' })
+  await flushImages()
+  await resize()
+  await flushImages()
+  expect(canvasContext().content).toBe(STROKE_PNG)
+  expectStateMatchesCanvas()
+})
+
+test('a colour change and a reset in one render leave no stale signature', async () => {
+  await render({ label: 'Signature', value: SAVED, onChange: noop })
+  await flushImages()
+  expect(canvasContext().content).toBe(SAVED)
+
+  await render({ label: 'Signature', value: '', onChange: noop, penColor: '#ff0000' })
+  await flushImages()
+  expect(canvasContext().content).toBe('')
+  expectStateMatchesCanvas()
+})
+
+test('an older image that finishes loading last is never drawn over a newer value', async () => {
+  const NEWER = 'data:image/png;base64,NEWER'
+  await render({ label: 'Signature', value: SAVED, onChange: noop })
+  await render({ label: 'Signature', value: NEWER, onChange: noop })
+  await flushImages('newest-first')
+  expect(canvasContext().content).toBe(NEWER)
+  expectStateMatchesCanvas()
 })
