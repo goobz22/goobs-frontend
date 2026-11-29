@@ -1108,3 +1108,40 @@ test('a knowledge-base search never follows the form to another task', async () 
   await rerender(otherTask(values))
   expect(search()?.value ?? '').toBe('')
 })
+
+test('a stored sub-status of another parent is never written back beside this parent', async () => {
+  const calls: Record<string, unknown>[] = []
+  await mount({
+    ...props(value => {
+      calls.push(value as Record<string, unknown>)
+    }),
+    // A stale pair: 'closed-ready' is a child of Closed, not of Open.
+    status: 'Open',
+    statusId: 'open',
+    subStatus: '',
+    substatusId: 'closed-ready',
+  })
+  await click('Edit')
+  await click('Save')
+  expect(calls[0]).toHaveProperty('statusId', 'open')
+  expect(calls[0]).not.toHaveProperty('substatusId')
+})
+
+test('storedTaskStatusPair accepts a stored sub-status only under its own parent', async () => {
+  const { storedTaskStatusPair } = await import(
+    '../../src/components/ProjectBoard/utils/storedTaskStatusPair'
+  )
+  const base = { statuses, subStatuses: children, status: 'Open', subStatus: 'Ready' }
+  // Mismatched id, a label that resolves under the parent: the label wins.
+  expect(
+    storedTaskStatusPair({ ...base, statusId: 'open', substatusId: 'closed-ready' })
+  ).toMatchObject({ statusId: 'open', substatusId: 'open-ready', substatusUnresolved: false })
+  // Mismatched id, no label: named but unidentified, so left out of writes.
+  expect(
+    storedTaskStatusPair({ ...base, subStatus: '', statusId: 'open', substatusId: 'closed-ready' })
+  ).toMatchObject({ substatusId: '', substatusUnresolved: true })
+  // A matching id is kept.
+  expect(
+    storedTaskStatusPair({ ...base, statusId: 'closed', substatusId: 'closed-ready' })
+  ).toMatchObject({ substatusId: 'closed-ready', substatusUnresolved: false })
+})
