@@ -100,6 +100,16 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
   // can tell an external/initial value (repaint) from our own echo (skip).
   const lastEmittedRef = useRef<string>('')
   const [hasInk, setHasInk] = useState<boolean>(Boolean(value))
+  // External value changes (initial edit value, programmatic reset) decide the
+  // signed/empty state during render, React's "adjust state when a prop
+  // changes" pattern: setting it from the canvas effect below would start a
+  // second, cascading render. Our own echoes (a stroke's data-URL or a clear's
+  // '') already match the state set by the event handler, so they are no-ops.
+  const [syncedValue, setSyncedValue] = useState<string>(value ?? '')
+  if ((value ?? '') !== syncedValue) {
+    setSyncedValue(value ?? '')
+    setHasInk(Boolean(value))
+  }
   // Screen-reader announcement channel. The signature surface is a pointer-only
   // <canvas> whose success/clear feedback is otherwise conveyed only by pixels
   // appearing — invisible to AT. This polite live region announces each state
@@ -164,19 +174,15 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // External value changes (initial edit value, programmatic reset). Skip our
-  // own echoes (value === lastEmitted). An empty value clears the surface.
+  // External value changes (initial edit value, programmatic reset) repaint
+  // the canvas. Skip our own echoes (value === lastEmitted). An empty value
+  // clears the surface. The matching hasInk update happens during render above.
   useEffect(() => {
     const current = value ?? ''
     if (current === lastEmittedRef.current) return
     lastEmittedRef.current = current
     setupCanvas()
-    if (current) {
-      paintValue(current)
-      setHasInk(true)
-    } else {
-      setHasInk(false)
-    }
+    if (current) paintValue(current)
   }, [value, setupCanvas, paintValue])
 
   const pointFromEvent = (
