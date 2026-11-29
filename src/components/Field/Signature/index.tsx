@@ -389,41 +389,6 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
     return { x: e.clientX - rect.left, y: e.clientY - rect.top }
   }
 
-  const handlePointerDown = useCallback(
-    (e: React.PointerEvent<HTMLCanvasElement>) => {
-      // A second pointer (a palm, another finger) while one is drawing is
-      // ignored: it would split the stroke or end it early.
-      if (disabled || drawingRef.current) return
-      const canvas = canvasRef.current
-      const ctx = canvas?.getContext('2d')
-      const point = pointFromEvent(e)
-      if (!canvas || !ctx || !point) return
-      try {
-        canvas.setPointerCapture(e.pointerId)
-      } catch {
-        // Pointer capture is a progressive enhancement — it keeps the stroke
-        // tracking the pointer if it leaves the canvas. It throws when there is
-        // no active native pointer for this id (e.g. synthetic pointer events
-        // dispatched by a Storybook play function / test); the stroke still
-        // works without capture, so this is safe to ignore.
-      }
-      drawingRef.current = true
-      activePointerRef.current = e.pointerId
-      setDrawing(true)
-      strokesRef.current.push({
-        color: ctx.strokeStyle,
-        points: [point],
-        box: boxRef.current,
-      })
-      // The dot makes a tap visible ink, so its capture holds what the pad
-      // shows (and a dotted i is drawn).
-      drawDot(ctx, point, ctx.strokeStyle)
-      ctx.beginPath()
-      ctx.moveTo(point.x, point.y)
-    },
-    [disabled]
-  )
-
   const handlePointerMove = useCallback(
     (e: React.PointerEvent<HTMLCanvasElement>) => {
       if (
@@ -483,6 +448,48 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
       }
     },
     [capture, paintBase]
+  )
+
+  const handlePointerDown = useCallback(
+    (e: React.PointerEvent<HTMLCanvasElement>) => {
+      if (disabled) return
+      if (drawingRef.current) {
+        // A second pointer (a palm, another finger) while one is drawing is
+        // ignored: it would split the stroke or end it early.
+        if (e.pointerId !== activePointerRef.current) return
+        // The same pointer pressing again means its stroke end was lost
+        // (released outside the window, capture lost): finish that stroke
+        // first, so it is captured and the pad never stays stuck.
+        endStroke(e)
+      }
+      const canvas = canvasRef.current
+      const ctx = canvas?.getContext('2d')
+      const point = pointFromEvent(e)
+      if (!canvas || !ctx || !point) return
+      try {
+        canvas.setPointerCapture(e.pointerId)
+      } catch {
+        // Pointer capture is a progressive enhancement — it keeps the stroke
+        // tracking the pointer if it leaves the canvas. It throws when there is
+        // no active native pointer for this id (e.g. synthetic pointer events
+        // dispatched by a Storybook play function / test); the stroke still
+        // works without capture, so this is safe to ignore.
+      }
+      drawingRef.current = true
+      activePointerRef.current = e.pointerId
+      setDrawing(true)
+      strokesRef.current.push({
+        color: ctx.strokeStyle,
+        points: [point],
+        box: boxRef.current,
+      })
+      // The dot makes a tap visible ink, so its capture holds what the pad
+      // shows (and a dotted i is drawn).
+      drawDot(ctx, point, ctx.strokeStyle)
+      ctx.beginPath()
+      ctx.moveTo(point.x, point.y)
+    },
+    [disabled, endStroke]
   )
 
   const handleClear = useCallback(() => {
@@ -577,6 +584,7 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
                 onPointerUp={endStroke}
                 onPointerLeave={endStroke}
                 onPointerCancel={endStroke}
+                onLostPointerCapture={endStroke}
                 {...canvasAriaProps}
               />
               {!signedNow && (

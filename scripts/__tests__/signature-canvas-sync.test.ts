@@ -566,3 +566,31 @@ test('the placeholder hides as soon as the first stroke starts', async () => {
   await pointer('pointerdown', 5, 5)
   expect(host!.textContent).not.toContain('Sign here')
 })
+
+test('a stroke whose end was lost never blocks the next stroke from the same pointer', async () => {
+  const emitted: string[] = []
+  await render({ label: 'Signature', onChange: value => emitted.push(value) })
+  await pointer('pointerdown', 5, 5, 1)
+  await pointer('pointermove', 20, 20, 1)
+  // The pointerup never arrives (released outside the window, capture lost).
+  await pointer('pointerdown', 50, 50, 1)
+  // The lost stroke is finished, not swallowed, and the new one starts here.
+  expect(emitted).toEqual([STROKE_PNG])
+  await pointer('pointermove', 60, 60, 1)
+  expect(canvasContext().path.slice(-2)).toEqual([
+    [50, 50],
+    [60, 60],
+  ])
+  await pointer('pointerup', 60, 60, 1)
+  expect(emitted).toEqual([STROKE_PNG, STROKE_PNG])
+})
+
+test('losing pointer capture ends the stroke and captures it', async () => {
+  const emitted: string[] = []
+  await render({ label: 'Signature', onChange: value => emitted.push(value) })
+  await pointer('pointerdown', 5, 5)
+  await pointer('pointermove', 20, 20)
+  await pointer('lostpointercapture', 20, 20)
+  expect(emitted).toEqual([STROKE_PNG])
+  expectStateMatchesCanvas()
+})
