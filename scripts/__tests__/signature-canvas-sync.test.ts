@@ -32,8 +32,18 @@ type RecordingContext = {
   captures: string[][]
   /** The stroke colour of every stroke() call, oldest first. */
   inkColors: string[]
+  /** Every drawImage call: its destination box. */
+  drawn: { x: number; y: number; width: number; height: number }[]
+  /** Every moveTo / lineTo point, oldest first. */
+  path: [number, number][]
   [method: string]: unknown
 }
+/** The canvas box getBoundingClientRect reports (happy-dom has no layout). */
+const box = { width: 0, height: 0 }
+Object.defineProperty(HTMLCanvasElement.prototype, "getBoundingClientRect", {
+  configurable: true,
+  value: () => ({ left: 0, top: 0, x: 0, y: 0, right: box.width, bottom: box.height, ...box }),
+})
 const contexts = new WeakMap<HTMLCanvasElement, RecordingContext>()
 function recordingContext(): RecordingContext {
   const ctx: RecordingContext = {
@@ -44,21 +54,34 @@ function recordingContext(): RecordingContext {
     layers: [],
     captures: [],
     inkColors: [],
+    drawn: [],
+    path: [],
     setTransform() {},
     fillRect() {
       ctx.fills.push(ctx.fillStyle)
       ctx.content = ''
       ctx.layers = []
     },
-    drawImage(image: FakeImage) {
+    drawImage(image: FakeImage, x = 0, y = 0, width = 0, height = 0) {
+      ctx.drawn.push({ x, y, width, height })
       ctx.content = image.src
       // The component draws a captured PNG, which is opaque (it holds the
       // background), over the whole canvas: it covers everything beneath.
       ctx.layers = [image.src]
     },
     beginPath() {},
-    moveTo() {},
-    lineTo() {},
+    moveTo(x: number, y: number) {
+      ctx.path.push([x, y])
+    },
+    lineTo(x: number, y: number) {
+      ctx.path.push([x, y])
+    },
+    arc() {},
+    fill() {
+      ctx.content = "stroke"
+      ctx.inkColors.push(ctx.fillStyle)
+      if (ctx.layers.at(-1) !== "ink") ctx.layers.push("ink")
+    },
     stroke() {
       ctx.content = 'stroke'
       ctx.inkColors.push(ctx.strokeStyle)
@@ -91,6 +114,9 @@ Object.defineProperty(HTMLCanvasElement.prototype, 'toDataURL', {
 /** Image whose load the test controls: it "loads" only on flushImages(). */
 const pendingImages: FakeImage[] = []
 class FakeImage {
+  /** The decoded size; 0 until a test sets it (unknown). */
+  naturalWidth = 0
+  naturalHeight = 0
   onload: (() => void) | null = null
   onerror: (() => void) | null = null
   #src = ''
@@ -135,6 +161,8 @@ afterEach(() => {
   host = undefined
   pendingImages.length = 0
   observers.clear()
+  box.width = 0
+  box.height = 0
 })
 afterAll(async () => GlobalRegistrator.unregister())
 
@@ -168,11 +196,15 @@ async function failImages() {
 async function resize(): Promise<void> {
   await act(async () => observers.forEach(observer => observer.fire()))
 }
-async function pointer(type: string, x: number, y: number): Promise<void> {
-  const EventCtor = (globalThis.PointerEvent ?? MouseEvent) as typeof MouseEvent
+async function pointer(
+  type: string,
+  x: number,
+  y: number,
+  pointerId = 1
+): Promise<void> {
   await act(async () => {
     canvas().dispatchEvent(
-      new EventCtor(type, { bubbles: true, clientX: x, clientY: y })
+      new PointerEvent(type, { bubbles: true, clientX: x, clientY: y, pointerId })
     )
   })
 }
@@ -383,4 +415,154 @@ test('ink waiting for a decoding image keeps the colour it was drawn in', async 
   expect(canvasContext().inkColors.at(-1)).toBe('#111111')
   // ... while the next stroke uses the new colour.
   expect(canvasContext().strokeStyle).toBe('#ff0000')
+})
+
+// ---------------------------------------------------------------------------
+// Code review round 5 of goobs-frontend#87, and the multi-lens review.
+// ---------------------------------------------------------------------------
+const { default: Form } = await import('../../src/components/Form')
+const { z } = await import('zod')
+
+test('an unreadable stored signature is a visible note, announced once, never an error', async () => {
+  await render({ label: 'Signature', value: 'data:image/png;base64,BROKEN', onChange: noop })
+  await failImages()
+  const note = host!.querySelector('[data-signature-notice="unreadable"]')
+  expect(note?.textContent).toContain('could not be shown')
+  // Described from the canvas, announced once by the persistent status region,
+  // and not an error: the field is still signed and valid.
+  expect(canvas().getAttribute('aria-describedby')?.split(' ')).toContain(note!.id)
+  expect(host!.querySelector('[data-signature-status]')?.textContent).toContain(
+    'could not be shown'
+  )
+  expect(canvas().hasAttribute('aria-invalid')).toBe(false)
+  expect(host!.querySelector('[role="alert"]')).toBeNull()
+})
+
+test("an explicit error={false} still wins over the form engine's error", async () => {
+  await act(async () => {
+    host = document.createElement('div')
+    document.body.appendChild(host)
+    root = createRoot(host)
+    root.render(
+      createElement(
+        Form,
+        {
+          schema: z.object({ signature: z.string().min(1, 'Please sign') }),
+          initialValues: { signature: SAVED },
+          onSubmit: noop,
+          children: createElement(SignatureField, {
+            name: 'signature',
+            label: 'Signature',
+            error: false,
+          }),
+        }
+      )
+    )
+  })
+  await flushImages()
+  // Clearing touches the field; the schema now rejects the empty value.
+  await clickClear()
+  expect(host!.textContent).not.toContain('Please sign')
+  expect(canvas().hasAttribute('aria-invalid')).toBe(false)
+})
+
+test('a tap draws a dot, and the captured signature holds it', async () => {
+  const emitted: string[] = []
+  await render({ label: 'Signature', onChange: value => emitted.push(value) })
+  await pointer('pointerdown', 5, 5)
+  await pointer('pointerup', 5, 5)
+  expect(canvasContext().layers).toEqual(['ink'])
+  expect(canvasContext().captures.at(-1)).toEqual(['ink'])
+  expect(emitted).toEqual([STROKE_PNG])
+  expectStateMatchesCanvas()
+})
+
+test('a second pointer never splits or ends the stroke in progress', async () => {
+  const emitted: string[] = []
+  await render({ label: 'Signature', onChange: value => emitted.push(value) })
+  await pointer('pointerdown', 5, 5, 1)
+  // A palm or second finger lands and lifts while the pen is still drawing.
+  await pointer('pointerdown', 60, 60, 2)
+  await pointer('pointermove', 20, 20, 1)
+  await pointer('pointerup', 60, 60, 2)
+  expect(emitted).toEqual([])
+  const pathBefore = canvasContext().path.length
+  await pointer('pointermove', 30, 30, 1)
+  expect(canvasContext().path.length).toBe(pathBefore + 1)
+  expect(canvasContext().path.at(-1)).toEqual([30, 30])
+  await pointer('pointerup', 30, 30, 1)
+  expect(emitted).toEqual([STROKE_PNG])
+  // The second contact never became a stroke start.
+  expect(canvasContext().path).not.toContainEqual([60, 60])
+})
+
+test('a cancelled pointer ends the stroke and captures it', async () => {
+  const emitted: string[] = []
+  await render({ label: 'Signature', onChange: value => emitted.push(value) })
+  await pointer('pointerdown', 5, 5)
+  await pointer('pointermove', 20, 20)
+  await pointer('pointercancel', 20, 20)
+  expect(emitted).toEqual([STROKE_PNG])
+  expectStateMatchesCanvas()
+})
+
+test('a stored signature keeps its proportions on a pad of another shape', async () => {
+  box.width = 200
+  box.height = 100
+  await render({ label: 'Signature', value: SAVED, onChange: noop })
+  const image = pendingImages[0]!
+  image.naturalWidth = 400
+  image.naturalHeight = 100
+  await flushImages()
+  // 4:1 into 2:1: full width, half height, centred.
+  expect(canvasContext().drawn.at(-1)).toEqual({ x: 0, y: 25, width: 200, height: 50 })
+})
+
+test('ink waiting for a decoding image stays on the signature when the pad resizes', async () => {
+  box.width = 200
+  box.height = 100
+  await render({ label: 'Signature', value: SAVED, onChange: noop })
+  pendingImages[0]!.naturalWidth = 200
+  pendingImages[0]!.naturalHeight = 100
+  await flushImages()
+  await resize()
+  // The stroke ends while the repaint decodes; then the pad doubles in size.
+  await drawStroke()
+  box.width = 400
+  box.height = 200
+  await resize()
+  for (const image of pendingImages) {
+    image.naturalWidth = 200
+    image.naturalHeight = 100
+  }
+  await flushImages()
+  expect(canvasContext().drawn.at(-1)).toEqual({ x: 0, y: 0, width: 400, height: 200 })
+  // The replayed stroke is scaled with the signature it was drawn on.
+  expect(canvasContext().path.slice(-2)).toEqual([
+    [10, 10],
+    [40, 40],
+  ])
+})
+
+test('the pad reads as signed while ink is being drawn, even after a reset', async () => {
+  await render({ label: 'Signature', value: SAVED, onChange: noop })
+  await flushImages()
+  await pointer('pointerdown', 5, 5)
+  // The host resets the value while the pointer is still down.
+  await render({ label: 'Signature', value: '', onChange: noop })
+  expect(signed()).toBe(true)
+  expect(clearDisabled()).toBe(false)
+  expect(canvas().getAttribute('aria-label')).toContain('signature present')
+  await pointer('pointermove', 20, 20)
+  await pointer('pointerup', 20, 20)
+  await flushImages()
+  expect(signed()).toBe(true)
+  expectStateMatchesCanvas()
+})
+
+test('the placeholder hides as soon as the first stroke starts', async () => {
+  await render({ label: 'Signature', placeholder: 'Sign here' })
+  expect(host!.textContent).toContain('Sign here')
+  await pointer('pointerdown', 5, 5)
+  expect(host!.textContent).not.toContain('Sign here')
 })

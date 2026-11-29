@@ -25,16 +25,51 @@
  * resize or new value waits for the stroke to end), an image still decoding
  * lands under the ink rather than over it, and a capture waits for it, so the
  * emitted value always holds everything the user sees.
+ *
+ * A stroke belongs to one pointer (a palm or second finger is ignored until
+ * it ends), a tap draws a dot (so a capture never holds less than the pad
+ * shows), and the stored image keeps its proportions on a pad of another
+ * shape, with any ink waiting for it scaled the same way.
  */
 
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useId, useRef, useState } from 'react'
 import cssStyles from './SignatureField.module.css'
 import FieldShell, { type FieldStyleOverrides } from '../Shell'
 import { useFieldBinding } from '../Shell/useFieldBinding'
 
 type Point = { x: number; y: number }
-/** A stroke not yet captured: its points, and the colour it was drawn in. */
-type Stroke = { color: CanvasRenderingContext2D['strokeStyle']; points: Point[] }
+type Box = { width: number; height: number }
+type InkColor = CanvasRenderingContext2D['strokeStyle']
+/**
+ * A stroke not yet captured: its points, the colour it was drawn in, and the
+ * pad size it was drawn on (so a replay after a resize can scale it).
+ */
+type Stroke = { color: InkColor; points: Point[]; box: Box }
+
+/**
+ * The largest uniform scale of `from` that fits inside `to`, centred: a
+ * stored signature keeps its proportions on a pad of another shape.
+ */
+function containFit(
+  from: Box,
+  to: Box
+): { scale: number; x: number; y: number } {
+  if (from.width <= 0 || from.height <= 0) return { scale: 1, x: 0, y: 0 }
+  const scale = Math.min(to.width / from.width, to.height / from.height)
+  return {
+    scale,
+    x: (to.width - from.width * scale) / 2,
+    y: (to.height - from.height * scale) / 2,
+  }
+}
+
+/** A round dot the width of the pen: what a tap, or a stroke's start, leaves. */
+function drawDot(ctx: CanvasRenderingContext2D, point: Point, color: InkColor) {
+  ctx.fillStyle = color
+  ctx.beginPath()
+  ctx.arc(point.x, point.y, ctx.lineWidth / 2, 0, Math.PI * 2)
+  ctx.fill()
+}
 
 const BASE_UNREADABLE_MESSAGE =
   'The saved signature could not be shown. Clear it and sign again.'
@@ -115,6 +150,10 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
 
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const drawingRef = useRef(false)
+  // The pointer drawing the current stroke: other pointers are ignored.
+  const activePointerRef = useRef<number | null>(null)
+  // The pad size the canvas was last set up at, in CSS pixels.
+  const boxRef = useRef<Box>({ width: 1, height: 1 })
   // A canvas re-prepare (colour change, resize) requested mid-stroke.
   const prepareAfterStrokeRef = useRef(false)
   // An external value that arrived mid-stroke. It is applied when the stroke
@@ -152,9 +191,15 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
   // finishes loading after a later setup cleared the canvas is stale: dropped.
   const canvasGenerationRef = useRef(0)
   const [hasInk, setHasInk] = useState<boolean>(Boolean(value))
+  // A stroke is being drawn: the pad holds ink whatever the value says (a
+  // reset that lands mid-stroke is applied when the stroke ends).
+  const [drawing, setDrawing] = useState(false)
+  const signedNow = hasInk || drawing
   // The stored value could not be decoded (see paintBase). Cleared by a new
-  // capture, a clear, or a new value.
+  // capture, a clear, or a new value. Shown as a note under the pad, never
+  // as an error: the field is still signed and valid.
   const [baseUnreadable, setBaseUnreadable] = useState(false)
+  const noticeId = useId()
   // External value changes (initial edit value, programmatic reset) decide the
   // signed/empty state during render, React's "adjust state when a prop
   // changes" pattern: setting it from the canvas effect below would start a
@@ -189,6 +234,7 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
     const cssHeight = rect.height || canvas.clientHeight || 1
     canvas.width = Math.round(cssWidth * dpr)
     canvas.height = Math.round(cssHeight * dpr)
+    boxRef.current = { width: cssWidth, height: cssHeight }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     ctx.fillStyle = backgroundColor
     ctx.fillRect(0, 0, cssWidth, cssHeight)
@@ -222,16 +268,26 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
     const canvas = canvasRef.current
     const ctx = canvas?.getContext('2d')
     if (!canvas || !ctx) return
+    const box = boxRef.current
     const land = () => {
       const penStyle = ctx.strokeStyle
-      for (const { color, points } of strokesRef.current) {
-        const [first, ...rest] = points
+      for (const { color, points, box: drawnOn } of strokesRef.current) {
+        // Drawn on a pad of another size: scaled with the signature under it.
+        const fit = containFit(drawnOn, box)
+        const placed = points.map(point => ({
+          x: fit.x + point.x * fit.scale,
+          y: fit.y + point.y * fit.scale,
+        }))
+        const [first, ...rest] = placed
         if (!first) continue
-        ctx.strokeStyle = color
-        ctx.beginPath()
-        ctx.moveTo(first.x, first.y)
-        for (const point of rest) ctx.lineTo(point.x, point.y)
-        ctx.stroke()
+        drawDot(ctx, first, color)
+        if (rest.length > 0) {
+          ctx.strokeStyle = color
+          ctx.beginPath()
+          ctx.moveTo(first.x, first.y)
+          for (const point of rest) ctx.lineTo(point.x, point.y)
+          ctx.stroke()
+        }
       }
       ctx.strokeStyle = penStyle
       paintingRef.current = false
@@ -249,8 +305,15 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
     const img = new Image()
     img.onload = () => {
       if (generation !== canvasGenerationRef.current) return
-      const rect = canvas.getBoundingClientRect()
-      ctx.drawImage(img, 0, 0, rect.width, rect.height)
+      // Never stretched: a signature captured on a pad of another shape (or
+      // before a resize) keeps its proportions, centred. An image of unknown
+      // size fills the pad.
+      const natural = { width: img.naturalWidth, height: img.naturalHeight }
+      const fit = containFit(natural.width > 0 ? natural : box, box)
+      const width = natural.width > 0 ? natural.width * fit.scale : box.width
+      const height =
+        natural.height > 0 ? natural.height * fit.scale : box.height
+      ctx.drawImage(img, fit.x, fit.y, width, height)
       land()
     }
     // A base that cannot be decoded (corrupt, truncated, or refused by the
@@ -328,7 +391,9 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
 
   const handlePointerDown = useCallback(
     (e: React.PointerEvent<HTMLCanvasElement>) => {
-      if (disabled) return
+      // A second pointer (a palm, another finger) while one is drawing is
+      // ignored: it would split the stroke or end it early.
+      if (disabled || drawingRef.current) return
       const canvas = canvasRef.current
       const ctx = canvas?.getContext('2d')
       const point = pointFromEvent(e)
@@ -343,7 +408,16 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
         // works without capture, so this is safe to ignore.
       }
       drawingRef.current = true
-      strokesRef.current.push({ color: ctx.strokeStyle, points: [point] })
+      activePointerRef.current = e.pointerId
+      setDrawing(true)
+      strokesRef.current.push({
+        color: ctx.strokeStyle,
+        points: [point],
+        box: boxRef.current,
+      })
+      // The dot makes a tap visible ink, so its capture holds what the pad
+      // shows (and a dotted i is drawn).
+      drawDot(ctx, point, ctx.strokeStyle)
       ctx.beginPath()
       ctx.moveTo(point.x, point.y)
     },
@@ -352,7 +426,12 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
 
   const handlePointerMove = useCallback(
     (e: React.PointerEvent<HTMLCanvasElement>) => {
-      if (!drawingRef.current || disabled) return
+      if (
+        !drawingRef.current ||
+        disabled ||
+        e.pointerId !== activePointerRef.current
+      )
+        return
       const ctx = canvasRef.current?.getContext('2d')
       const point = pointFromEvent(e)
       if (!ctx || !point) return
@@ -363,40 +442,48 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
     [disabled]
   )
 
-  const endStroke = useCallback(() => {
-    if (!drawingRef.current) return
-    drawingRef.current = false
-    setHasInk(true)
-    const replacement = valueAfterStrokeRef.current
-    if (replacement !== null) {
-      // A value that arrived mid-stroke replaces what was there. The stroke
-      // the user was drawing survives: it is drawn over the new value and
-      // captured with it.
-      valueAfterStrokeRef.current = null
-      prepareAfterStrokeRef.current = false
-      lastEmittedRef.current = replacement
-      strokesRef.current = strokesRef.current.slice(-1)
-      captureWhenPaintedRef.current = true
-      paintBase()
-      return
-    }
-    if (paintingRef.current) {
-      // The base image is still decoding under this ink, so a capture now
-      // would leave it out: capture once it has landed (paintBase replays
-      // the ink over it).
-      captureWhenPaintedRef.current = true
+  // Pointer up, leave or cancel of the pointer drawing the stroke. Another
+  // pointer's events never end it.
+  const endStroke = useCallback(
+    (e: React.PointerEvent<HTMLCanvasElement>) => {
+      if (!drawingRef.current || e.pointerId !== activePointerRef.current)
+        return
+      drawingRef.current = false
+      activePointerRef.current = null
+      setDrawing(false)
+      setHasInk(true)
+      const replacement = valueAfterStrokeRef.current
+      if (replacement !== null) {
+        // A value that arrived mid-stroke replaces what was there. The stroke
+        // the user was drawing survives: it is drawn over the new value and
+        // captured with it.
+        valueAfterStrokeRef.current = null
+        prepareAfterStrokeRef.current = false
+        lastEmittedRef.current = replacement
+        strokesRef.current = strokesRef.current.slice(-1)
+        captureWhenPaintedRef.current = true
+        paintBase()
+        return
+      }
+      if (paintingRef.current) {
+        // The base image is still decoding under this ink, so a capture now
+        // would leave it out: capture once it has landed (paintBase replays
+        // the ink over it).
+        captureWhenPaintedRef.current = true
+        if (prepareAfterStrokeRef.current) {
+          prepareAfterStrokeRef.current = false
+          paintBase()
+        }
+        return
+      }
+      capture()
       if (prepareAfterStrokeRef.current) {
         prepareAfterStrokeRef.current = false
         paintBase()
       }
-      return
-    }
-    capture()
-    if (prepareAfterStrokeRef.current) {
-      prepareAfterStrokeRef.current = false
-      paintBase()
-    }
-  }, [capture, paintBase])
+    },
+    [capture, paintBase]
+  )
 
   const handleClear = useCallback(() => {
     if (disabled) return
@@ -404,6 +491,11 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
     strokesRef.current = []
     captureWhenPaintedRef.current = false
     valueAfterStrokeRef.current = null
+    // A stroke in progress is cleared with everything else.
+    drawingRef.current = false
+    activePointerRef.current = null
+    prepareAfterStrokeRef.current = false
+    setDrawing(false)
     // Background only; an image still decoding is dropped.
     paintBase()
     setHasInk(false)
@@ -431,20 +523,21 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
   // 1.3.1, 4.1.2).
   const baseLabel = typeof label === 'string' && label ? label : 'Signature pad'
   const canvasAriaLabel = `${baseLabel}${required ? ', required' : ''}, ${
-    hasInk ? 'signature present' : 'no signature, draw to sign'
+    signedNow ? 'signature present' : 'no signature, draw to sign'
   }`
 
   return (
     <FieldShell
       label={label}
       helperText={helperText}
-      error={error || (baseUnreadable ? BASE_UNREADABLE_MESSAGE : undefined)}
+      error={error}
+      describedById={baseUnreadable ? noticeId : undefined}
       disabled={disabled}
       required={required}
       dataField={dataField}
       dataFieldName={dataFieldName}
       name={name}
-      filled={hasInk}
+      filled={signedNow}
       styles={styles}
     >
       {({ inputId, inputAriaProps }) => {
@@ -459,71 +552,83 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
         const canvasAriaProps = { ...inputAriaProps }
         delete canvasAriaProps['aria-required']
         return (
-        <div>
-          <div
-            className={cssStyles.surface}
-            data-disabled={disabled || undefined}
-            data-signed={hasInk || undefined}
-            style={surfaceStyle}
-          >
-            <canvas
-              ref={canvasRef}
-              id={inputId}
-              className={cssStyles.canvas}
-              role="img"
-              aria-label={canvasAriaLabel}
-              // Reachable by keyboard/AT so a non-pointer user can perceive the
-              // field's name, state, and error (aria-describedby) — the freehand
-              // drawing itself is an inherent pointer/handwriting gesture (no
-              // keyboard-draw is required), but the field must not be skippable.
-              // Not focusable while disabled.
-              tabIndex={disabled ? -1 : 0}
-              data-field-name={dataFieldName ?? name}
-              onPointerDown={handlePointerDown}
-              onPointerMove={handlePointerMove}
-              onPointerUp={endStroke}
-              onPointerLeave={endStroke}
-              {...canvasAriaProps}
-            />
-            {!hasInk && (
-              // Purely visual affordance — the same "draw to sign" instruction
-              // is in the canvas's accessible name, so hide the duplicate from AT.
-              <div className={cssStyles.placeholder} aria-hidden="true">
-                {placeholder}
-              </div>
-            )}
-          </div>
-          <div className={cssStyles.toolbar}>
-            <button
-              type="button"
-              className={cssStyles.clearButton}
-              onClick={handleClear}
-              disabled={disabled || !hasInk}
-              data-action="clear"
-              // The visible text ("Clear") names the button, but on its own it
-              // is ambiguous in a screen-reader element/rotor list where buttons
-              // are read out of their visual context (WCAG 2.4.6 Headings and
-              // Labels) — several fields could each expose a bare "Clear". Fold
-              // the field identity into the accessible name so it reads e.g.
-              // "Clear, Signature". Built from `clearText` first so the visible
-              // label text is always a substring of the accessible name (WCAG
-              // 2.5.3 Label in Name) even when a consumer customizes `clearText`.
-              aria-label={`${clearText}, ${baseLabel}`}
+          <div>
+            <div
+              className={cssStyles.surface}
+              data-disabled={disabled || undefined}
+              data-signed={signedNow || undefined}
+              style={surfaceStyle}
             >
-              {clearText}
-            </button>
-          </div>
-          {/* Polite live region: announces signed/cleared to screen readers
+              <canvas
+                ref={canvasRef}
+                id={inputId}
+                className={cssStyles.canvas}
+                role="img"
+                aria-label={canvasAriaLabel}
+                // Reachable by keyboard/AT so a non-pointer user can perceive the
+                // field's name, state, and error (aria-describedby) — the freehand
+                // drawing itself is an inherent pointer/handwriting gesture (no
+                // keyboard-draw is required), but the field must not be skippable.
+                // Not focusable while disabled.
+                tabIndex={disabled ? -1 : 0}
+                data-field-name={dataFieldName ?? name}
+                onPointerDown={handlePointerDown}
+                onPointerMove={handlePointerMove}
+                onPointerUp={endStroke}
+                onPointerLeave={endStroke}
+                onPointerCancel={endStroke}
+                {...canvasAriaProps}
+              />
+              {!signedNow && (
+                // Purely visual affordance — the same "draw to sign" instruction
+                // is in the canvas's accessible name, so hide the duplicate from AT.
+                <div className={cssStyles.placeholder} aria-hidden="true">
+                  {placeholder}
+                </div>
+              )}
+            </div>
+            <div className={cssStyles.toolbar}>
+              <button
+                type="button"
+                className={cssStyles.clearButton}
+                onClick={handleClear}
+                disabled={disabled || !signedNow}
+                data-action="clear"
+                // The visible text ("Clear") names the button, but on its own it
+                // is ambiguous in a screen-reader element/rotor list where buttons
+                // are read out of their visual context (WCAG 2.4.6 Headings and
+                // Labels) — several fields could each expose a bare "Clear". Fold
+                // the field identity into the accessible name so it reads e.g.
+                // "Clear, Signature". Built from `clearText` first so the visible
+                // label text is always a substring of the accessible name (WCAG
+                // 2.5.3 Label in Name) even when a consumer customizes `clearText`.
+                aria-label={`${clearText}, ${baseLabel}`}
+              >
+                {clearText}
+              </button>
+            </div>
+            {baseUnreadable && (
+              // Visible and described from the canvas; announced once, by the
+              // status region below.
+              <p
+                id={noticeId}
+                className={cssStyles.notice}
+                data-signature-notice="unreadable"
+              >
+                {BASE_UNREADABLE_MESSAGE}
+              </p>
+            )}
+            {/* Polite live region: announces signed/cleared to screen readers
               (visual users see the ink/placeholder change directly). */}
-          <div
-            role="status"
-            aria-live="polite"
-            className={cssStyles.srOnly}
-            data-signature-status=""
-          >
-            {announcement}
+            <div
+              role="status"
+              aria-live="polite"
+              className={cssStyles.srOnly}
+              data-signature-status=""
+            >
+              {announcement}
+            </div>
           </div>
-        </div>
         )
       }}
     </FieldShell>
