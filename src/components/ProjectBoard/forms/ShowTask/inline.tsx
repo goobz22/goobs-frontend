@@ -79,7 +79,7 @@ export interface InlineShowTaskProps {
    * can share a name, and a label cannot say which one the task has. Without
    * an id the editor resolves the label as before (a queue or region to the
    * first row with that name, a topic or article label to every row with
-   * that name). An empty id is treated as not set.
+   * that name). An empty id or id list is treated as not set.
    */
   schedulingQueueId?: string
   /** Persisted region id; see `schedulingQueueId`. */
@@ -756,6 +756,22 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     taskId,
     (a, b) => a.statusId === b.statusId && a.substatusId === b.substatusId
   )
+  // A status the host named but this form cannot identify (two parents share
+  // the label, no stored id) is left out of a write unless the user chose
+  // one: sending '' would clear the task's status on an unrelated save.
+  const statusForWrite = (
+    pair: { statusId: string; substatusId: string },
+    chosen: boolean
+  ) => {
+    const keepStatus =
+      chosen || pair.statusId !== '' || !storedPair.statusUnresolved
+    const keepSubstatus =
+      chosen || pair.substatusId !== '' || !storedPair.substatusUnresolved
+    return {
+      ...(keepStatus ? { statusId: pair.statusId } : {}),
+      ...(keepSubstatus ? { substatusId: pair.substatusId } : {}),
+    }
+  }
   // Stored ids first; labels only for a host that does not pass them.
   const queueField = useEditableField(
     storedQueueId ||
@@ -771,17 +787,21 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
   )
   const teamMemberField = useEditableField(teamMemberAssigned, taskId)
   const nextActionDateField = useEditableField(nextActionDate, taskId)
+  // An empty id list is not set, like an empty id: Task documents the labels
+  // as usable instead of the id lists, so [] must not erase them.
   const topicsField = useEditableField(
-    storedTopicIds ??
-      topicOptions.filter(t => topics.includes(t.topic)).map(t => t._id),
+    storedTopicIds?.length
+      ? storedTopicIds
+      : topicOptions.filter(t => topics.includes(t.topic)).map(t => t._id),
     taskId,
     sameIds
   )
   const articlesField = useEditableField(
-    storedArticleIds ??
-      knowledgebaseArticleOptions
-        .filter(a => knowledgebaseArticles.includes(a.articleTitle))
-        .map(a => a._id),
+    storedArticleIds?.length
+      ? storedArticleIds
+      : knowledgebaseArticleOptions
+          .filter(a => knowledgebaseArticles.includes(a.articleTitle))
+          .map(a => a._id),
     taskId,
     sameIds
   )
@@ -1094,6 +1114,28 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
       topicIds: topicsField.value,
       articleIds: articlesField.value,
     }
+    // History compares what was sent with what was stored BEFORE this write
+    // (the committed value, else the props), never with lagging props or a
+    // host refresh that lands mid-write, so a change made elsewhere is not
+    // logged as this user's and an optimistic host does not hide theirs.
+    const was = {
+      status: statusField.stored,
+      queueId: queueField.stored,
+      regionId: regionField.stored,
+      teamMember: teamMemberField.stored,
+      topicIds: topicsField.stored,
+    }
+    // The host's values as this write starts: a newer host value wins over
+    // what this write sent (useEditableField's commit).
+    const since = {
+      status: statusField.basis,
+      queueId: queueField.basis,
+      regionId: regionField.basis,
+      teamMember: teamMemberField.basis,
+      nextActionDate: nextActionDateField.basis,
+      topicIds: topicsField.basis,
+      articleIds: articlesField.basis,
+    }
     await completeTaskEditWrite(
       () =>
         onEdit(
@@ -1105,8 +1147,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
             : {
                 title: taskTitle,
                 description: description,
-                statusId: sent.status.statusId,
-                substatusId: sent.status.substatusId,
+                ...statusForWrite(sent.status, statusField.dirty),
                 schedulingQueueId: sent.queueId,
                 regionId: sent.regionId,
                 teamMember: sent.teamMember,
@@ -1118,23 +1159,15 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
       () => {
         setIsEditMode(false)
         if (!fieldsSent) return
-        // History compares what was sent with what was stored BEFORE this
-        // write (the committed value, else the props), never with lagging
-        // props, so a change made elsewhere is not logged as this user's.
-        const was = {
-          status: statusField.stored,
-          queueId: queueField.stored,
-          regionId: regionField.stored,
-          teamMember: teamMemberField.stored,
-          topicIds: topicsField.stored,
-        }
-        statusField.commit(sent.status)
-        queueField.commit(sent.queueId)
-        regionField.commit(sent.regionId)
-        teamMemberField.commit(sent.teamMember)
-        nextActionDateField.commit(sent.nextActionDate)
-        topicsField.commit(sent.topicIds)
-        articlesField.commit(sent.articleIds)
+        statusField.commit(sent.status, { since: since.status })
+        queueField.commit(sent.queueId, { since: since.queueId })
+        regionField.commit(sent.regionId, { since: since.regionId })
+        teamMemberField.commit(sent.teamMember, { since: since.teamMember })
+        nextActionDateField.commit(sent.nextActionDate, {
+          since: since.nextActionDate,
+        })
+        topicsField.commit(sent.topicIds, { since: since.topicIds })
+        articlesField.commit(sent.articleIds, { since: since.articleIds })
 
         const statusLabel = (id: string) =>
           statusOptions.find(s => s._id === id)?.status
@@ -1600,10 +1633,11 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
       const companyId = associatedCompanyId
       const previous = companyNotesField.stored
       const next = companyNotesField.value
+      const since = companyNotesField.basis
       await companyNotesWrite.run(
         () => onUpdateCompanyNotes(companyId, next),
         () => {
-          companyNotesField.commit(next)
+          companyNotesField.commit(next, { since })
           setIsEditingCompanyNotes(false)
           logCaseUpdate(
             'customer_notes_update',
@@ -1622,10 +1656,11 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
       const customerId = associatedCustomerId
       const previous = customerNotesField.stored
       const next = customerNotesField.value
+      const since = customerNotesField.basis
       await customerNotesWrite.run(
         () => onUpdateCustomerNotes(customerId, next),
         () => {
-          customerNotesField.commit(next)
+          customerNotesField.commit(next, { since })
           setIsEditingCustomerNotes(false)
           logCaseUpdate(
             'customer_notes_update',
@@ -3445,6 +3480,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
               ? [...ids]
               : [...ids, articleId]
         const newArticleIds = toggle(articlesField.stored)
+        const since = articlesField.basis
         // Only the article list changes: every other field is sent as STORED,
         // so an unsaved edit-mode draft is never saved by a KB link.
         await completeTaskEditWrite(
@@ -3452,8 +3488,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
             onEdit({
               title: taskTitle,
               description: description,
-              statusId: statusField.stored.statusId,
-              substatusId: statusField.stored.substatusId,
+              ...statusForWrite(statusField.stored, false),
               schedulingQueueId: queueField.stored,
               regionId: regionField.stored,
               teamMember: teamMemberField.stored,
@@ -3466,7 +3501,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
             // their choice and gains the same link (or loses the same
             // unlinked article), so their next Save neither drops it nor
             // undoes this link.
-            articlesField.commit(newArticleIds, toggle)
+            articlesField.commit(newArticleIds, { since, rebaseDraft: toggle })
             logCaseUpdate(
               isLinkedToCase
                 ? 'knowledgebase_removed'

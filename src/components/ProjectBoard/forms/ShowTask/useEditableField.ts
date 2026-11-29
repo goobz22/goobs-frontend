@@ -31,18 +31,32 @@ export interface EditableField<T> {
   stored: T
   value: T
   dirty: boolean
+  /**
+   * The host's value as of this render. A write captures it when it starts
+   * and passes it to `commit` as `since`.
+   */
+  basis: T
   /** The user changed the field in the editor. */
   set: (value: T) => void
   /** Drop the user's draft: the field shows `stored` again. */
   reset: () => void
   /**
    * A write of `value` succeeded: it is the stored value until props change.
+   *
+   * `since` is the `basis` captured when the write started. If the host's
+   * value has moved since then (it refreshed while the write was pending: an
+   * optimistic update, a server-normalised value, someone else's edit), the
+   * host's value is newer and stays the stored value.
+   *
    * The draft is dropped, unless `rebaseDraft` is given: then a draft the user
    * has open is kept, with the same change applied to it (a knowledge-base
    * link made while the editor is open must neither discard the user's
    * unsaved selection nor be undone by their next Save).
    */
-  commit: (value: T, rebaseDraft?: (draft: T) => T) => void
+  commit: (
+    value: T,
+    options: { since: T; rebaseDraft?: (draft: T) => T }
+  ) => void
 }
 
 type FieldState<T> = {
@@ -80,27 +94,38 @@ export function useEditableField<T>(
     []
   )
   const commit = useCallback(
-    (value: T, rebaseDraft?: (draft: T) => T) =>
+    (
+      value: T,
+      { since, rebaseDraft }: { since: T; rebaseDraft?: (draft: T) => T }
+    ) =>
       setState(s => ({
         ...s,
-        committed: { value },
+        committed: same(s.basis, since) ? { value } : s.committed,
         draft:
           s.draft && rebaseDraft ? { value: rebaseDraft(s.draft.value) } : null,
       })),
-    []
+    [same]
   )
   const stored = current.committed ? current.committed.value : propsValue
   return {
     stored,
     value: current.draft ? current.draft.value : stored,
     dirty: current.draft !== null,
+    basis: current.basis,
     set,
     reset,
     commit,
   }
 }
 
-/** Order-insensitive id-list equality, for `useEditableField`'s `same`. */
+const byCodeUnit = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
+
+/**
+ * Id-list equality for `useEditableField`'s `same`: the same ids the same
+ * number of times, in any order (a multiset comparison).
+ */
 export function sameIds(a: readonly string[], b: readonly string[]): boolean {
-  return a.length === b.length && a.every(id => b.includes(id))
+  if (a.length !== b.length) return false
+  const right = [...b].sort(byCodeUnit)
+  return [...a].sort(byCodeUnit).every((id, index) => id === right[index])
 }

@@ -511,3 +511,71 @@ test('stored ids decide which same-named article, topic, queue and region the ta
     regionId: 'region-2',
   })
 })
+
+// Code review round 3 of goobs-frontend#87.
+test('empty stored topic and article id lists fall back to the labels', async () => {
+  const calls: Record<string, unknown>[] = []
+  await mount({
+    ...props(value => {
+      calls.push(value as Record<string, unknown>)
+    }),
+    topicOptions: [{ _id: 'topic-1', topic: 'Billing' }],
+    topics: ['Billing'],
+    topicIds: [],
+    knowledgebaseArticleOptions: [article],
+    knowledgebaseArticles: ['Reset password'],
+    articleIds: [],
+  })
+  await click('Edit')
+  await click('Save')
+  expect(calls[0]).toMatchObject({ topicIds: ['topic-1'], articleIds: ['kb-reset'] })
+})
+
+test('a label-only status that names two parents is never cleared by an unrelated save', async () => {
+  const calls: Record<string, unknown>[] = []
+  const {
+    statusId: _statusId,
+    substatusId: _substatusId,
+    ...legacy
+  } = props(value => {
+    calls.push(value as Record<string, unknown>)
+  })
+  await mount({
+    ...withKnowledgebase(legacy),
+    statusOptions: [...statuses, { _id: 'closed-2', status: 'Closed' }],
+  })
+  await click('Edit')
+  await click('Save')
+  expect(calls[0]).not.toHaveProperty('statusId')
+  expect(calls[0]).not.toHaveProperty('substatusId')
+  await linkArticleFromKnowledgebaseTab()
+  expect(calls[1]).toHaveProperty('articleIds', ['kb-reset'])
+  expect(calls[1]).not.toHaveProperty('statusId')
+  expect(calls[1]).not.toHaveProperty('substatusId')
+})
+
+test('a host refresh that lands while a save is pending wins over the value the form sent', async () => {
+  const calls: Record<string, unknown>[] = []
+  let finish: (() => void) | undefined
+  const base = {
+    ...props(value => {
+      calls.push(value as Record<string, unknown>)
+      if (calls.length === 1) return new Promise<void>(resolve => (finish = resolve))
+    }),
+    regionOptions: [
+      { _id: 'region-1', regionName: 'East' },
+      { _id: 'region-2', regionName: 'West' },
+    ],
+    region: 'East',
+    regionId: 'region-1',
+  }
+  await mount(base)
+  await click('Edit')
+  await click('Save')
+  // Another user moves the task to West; the host refreshes mid-write.
+  await rerender({ ...base, region: 'West', regionId: 'region-2' })
+  await act(async () => finish!())
+  await click('Edit')
+  await click('Save')
+  expect(calls[1]).toHaveProperty('regionId', 'region-2')
+})
