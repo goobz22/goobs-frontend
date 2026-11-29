@@ -19,12 +19,20 @@
  * is `''` when empty so a `z.string().min(1)` / required schema rejects an
  * un-signed field. An incoming non-empty `value` (edit mode) is painted onto the
  * canvas so the existing signature shows and can be cleared/redrawn.
+ *
+ * The canvas is always background, then the stored image, then any ink not
+ * yet captured into it. Nothing clears the canvas mid-stroke (a colour change,
+ * resize or new value waits for the stroke to end), an image still decoding
+ * lands under the ink rather than over it, and a capture waits for it, so the
+ * emitted value always holds everything the user sees.
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import cssStyles from './SignatureField.module.css'
 import FieldShell, { type FieldStyleOverrides } from '../Shell'
 import { useFieldBinding } from '../Shell/useFieldBinding'
+
+type Point = { x: number; y: number }
 
 export interface SignatureFieldProps {
   /** The signature as a PNG data-URL, or '' when empty. */
@@ -42,7 +50,13 @@ export interface SignatureFieldProps {
   placeholder?: string
   /** Drawing-stroke color. Default '#111111'. */
   penColor?: string
-  /** Canvas background (also the exported PNG background). Default '#ffffff'. */
+  /**
+   * Canvas background, and the exported PNG's background. Default '#ffffff'.
+   * The background is part of the captured image, so a change re-colours an
+   * empty pad and every stroke after a clear, while a signature already on
+   * the pad keeps the background it was captured on: the pad always shows
+   * exactly the stored value, and never rewrites a signature on its own.
+   */
   backgroundColor?: string
   /** Text shown on the clear button. Default 'Clear'. */
   clearText?: string
@@ -98,9 +112,30 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
   const drawingRef = useRef(false)
   // A canvas re-prepare (colour change, resize) requested mid-stroke.
   const prepareAfterStrokeRef = useRef(false)
-  // The last data-URL THIS component emitted, so the value→canvas sync effect
-  // can tell an external/initial value (repaint) from our own echo (skip).
+  // An external value that arrived mid-stroke. It is applied when the stroke
+  // ends, under the stroke (see endStroke), never by clearing the canvas
+  // while the user is drawing.
+  const valueAfterStrokeRef = useRef<string | null>(null)
+  // The last data-URL THIS component emitted (or the external value it was
+  // given), so the value→canvas sync effect can tell an external/initial value
+  // (repaint) from our own echo (skip). It is also the image the canvas is
+  // built on: background, then this image, then the ink in strokesRef.
   const lastEmittedRef = useRef<string>('')
+  // Ink on the canvas that lastEmittedRef does not contain yet: the stroke in
+  // progress, and strokes that ended while the base image was still decoding.
+  // Every rebuild replays it over the base, so a repaint never loses ink and
+  // an image that finishes decoding never covers a stroke.
+  const strokesRef = useRef<Point[][]>([])
+  // The base image is still decoding: a capture now would leave it out.
+  const paintingRef = useRef(false)
+  // A stroke ended while the base was decoding or being replaced: capture
+  // once the base has landed under the ink.
+  const captureWhenPaintedRef = useRef(false)
+  // The latest handlers, for a capture that completes when an image decodes.
+  const emitRef = useRef({ onChange, onBlur })
+  useEffect(() => {
+    emitRef.current = { onChange, onBlur }
+  })
   // The value PROP the canvas was last synced to (null = not yet), so the
   // value→canvas sync effect acts on a real value change only — never on a
   // pen/background colour change, which re-runs it with the same value. This
@@ -153,22 +188,56 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
     ctx.strokeStyle = penColor
   }, [backgroundColor, penColor])
 
-  // Paint a data-URL onto the (already-sized) canvas. Image loading is async:
-  // if the canvas was set up again before this image loaded, it is stale.
-  const paintValue = useCallback((dataUrl: string) => {
+  // Capture the canvas as the field's value, and announce it.
+  const capture = useCallback(() => {
     const canvas = canvasRef.current
     if (!canvas) return
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return
+    captureWhenPaintedRef.current = false
+    const dataUrl = canvas.toDataURL('image/png')
+    lastEmittedRef.current = dataUrl
+    strokesRef.current = []
+    setHasInk(true)
+    setAnnouncement('Signature captured.')
+    emitRef.current.onChange?.(dataUrl)
+    emitRef.current.onBlur?.()
+  }, [])
+
+  // Rebuild the canvas: background, the base image (lastEmittedRef), then the
+  // ink the base does not contain yet. The image decodes asynchronously; if
+  // the canvas is rebuilt again before it loads, it is stale and dropped. A
+  // capture that waited for the base runs once the base has landed.
+  const paintBase = useCallback(() => {
+    setupCanvas()
+    const canvas = canvasRef.current
+    const ctx = canvas?.getContext('2d')
+    if (!canvas || !ctx) return
+    const land = () => {
+      for (const [first, ...rest] of strokesRef.current) {
+        if (!first) continue
+        ctx.beginPath()
+        ctx.moveTo(first.x, first.y)
+        for (const point of rest) ctx.lineTo(point.x, point.y)
+        ctx.stroke()
+      }
+      paintingRef.current = false
+      if (captureWhenPaintedRef.current) capture()
+    }
+    const base = lastEmittedRef.current
+    if (!base) {
+      land()
+      return
+    }
+    paintingRef.current = true
     const generation = canvasGenerationRef.current
     const img = new Image()
     img.onload = () => {
       if (generation !== canvasGenerationRef.current) return
       const rect = canvas.getBoundingClientRect()
       ctx.drawImage(img, 0, 0, rect.width, rect.height)
+      land()
     }
-    img.src = dataUrl
-  }, [])
+    img.src = base
+  }, [setupCanvas, capture])
 
   // Prepare the canvas on mount, again whenever the pen/background colour
   // changes (setupCanvas is rebuilt from both), and on every resize. Each
@@ -182,9 +251,8 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
       prepareAfterStrokeRef.current = true
       return
     }
-    setupCanvas()
-    if (lastEmittedRef.current) paintValue(lastEmittedRef.current)
-  }, [setupCanvas, paintValue])
+    paintBase()
+  }, [paintBase])
   useEffect(() => {
     prepareCanvas()
     const canvas = canvasRef.current
@@ -199,20 +267,29 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
   // setupCanvas) is skipped: the setup effect above already repainted what
   // the user sees. Our own echoes (value === lastEmitted) are skipped too. An
   // empty value clears the surface. The matching hasInk update happens during
-  // render above, on the same value-prop change.
+  // render above, on the same value-prop change. A value that arrives while
+  // the user is drawing waits for the stroke to end (endStroke).
   useEffect(() => {
     const current = value ?? ''
     if (syncedPropRef.current === current) return
     syncedPropRef.current = current
-    if (current === lastEmittedRef.current) return
+    if (current === lastEmittedRef.current) {
+      valueAfterStrokeRef.current = null
+      return
+    }
+    if (drawingRef.current) {
+      valueAfterStrokeRef.current = current
+      return
+    }
     lastEmittedRef.current = current
-    setupCanvas()
-    if (current) paintValue(current)
-  }, [value, setupCanvas, paintValue])
+    strokesRef.current = []
+    captureWhenPaintedRef.current = false
+    paintBase()
+  }, [value, paintBase])
 
   const pointFromEvent = (
     e: React.PointerEvent<HTMLCanvasElement>
-  ): { x: number; y: number } | null => {
+  ): Point | null => {
     const canvas = canvasRef.current
     if (!canvas) return null
     const rect = canvas.getBoundingClientRect()
@@ -236,6 +313,7 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
         // works without capture, so this is safe to ignore.
       }
       drawingRef.current = true
+      strokesRef.current.push([point])
       ctx.beginPath()
       ctx.moveTo(point.x, point.y)
     },
@@ -248,6 +326,7 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
       const ctx = canvasRef.current?.getContext('2d')
       const point = pointFromEvent(e)
       if (!ctx || !point) return
+      strokesRef.current.at(-1)?.push(point)
       ctx.lineTo(point.x, point.y)
       ctx.stroke()
     },
@@ -257,29 +336,51 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
   const endStroke = useCallback(() => {
     if (!drawingRef.current) return
     drawingRef.current = false
-    const canvas = canvasRef.current
-    if (!canvas) return
-    const dataUrl = canvas.toDataURL('image/png')
-    lastEmittedRef.current = dataUrl
+    setHasInk(true)
+    const replacement = valueAfterStrokeRef.current
+    if (replacement !== null) {
+      // A value that arrived mid-stroke replaces what was there. The stroke
+      // the user was drawing survives: it is drawn over the new value and
+      // captured with it.
+      valueAfterStrokeRef.current = null
+      prepareAfterStrokeRef.current = false
+      lastEmittedRef.current = replacement
+      strokesRef.current = strokesRef.current.slice(-1)
+      captureWhenPaintedRef.current = true
+      paintBase()
+      return
+    }
+    if (paintingRef.current) {
+      // The base image is still decoding under this ink, so a capture now
+      // would leave it out: capture once it has landed (paintBase replays
+      // the ink over it).
+      captureWhenPaintedRef.current = true
+      if (prepareAfterStrokeRef.current) {
+        prepareAfterStrokeRef.current = false
+        paintBase()
+      }
+      return
+    }
+    capture()
     if (prepareAfterStrokeRef.current) {
       prepareAfterStrokeRef.current = false
-      prepareCanvas()
+      paintBase()
     }
-    setHasInk(true)
-    setAnnouncement('Signature captured.')
-    onChange?.(dataUrl)
-    onBlur?.()
-  }, [onChange, onBlur, prepareCanvas])
+  }, [capture, paintBase])
 
   const handleClear = useCallback(() => {
     if (disabled) return
-    setupCanvas()
     lastEmittedRef.current = ''
+    strokesRef.current = []
+    captureWhenPaintedRef.current = false
+    valueAfterStrokeRef.current = null
+    // Background only; an image still decoding is dropped.
+    paintBase()
     setHasInk(false)
     setAnnouncement('Signature cleared.')
     onChange?.('')
     onBlur?.()
-  }, [disabled, setupCanvas, onChange, onBlur])
+  }, [disabled, paintBase, onChange, onBlur])
 
   const surfaceStyle: React.CSSProperties | undefined = styles?.height
     ? ({
