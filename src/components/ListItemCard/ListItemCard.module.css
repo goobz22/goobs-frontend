@@ -27,7 +27,7 @@
   border: 1px solid var(--list-border);
   border-radius: 8px;
   color: var(--list-text);
-  font-family: 'Cinzel', serif;
+  font-family: Cinzel, serif;
   box-sizing: border-box;
   transition:
     background-color 160ms ease,
@@ -44,7 +44,7 @@
   --list-subtitle: var(--goobs-light-text-muted);
   --list-text: #374151;
   --list-order-bg: rgba(25, 118, 210, 0.12);
-  font-family: 'Inter', system-ui, sans-serif;
+  font-family: Inter, system-ui, sans-serif;
 }
 
 .root[data-theme='dark'] {
@@ -56,7 +56,7 @@
   --list-subtitle: #94a3b8;
   --list-text: #cbd5e1;
   --list-order-bg: var(--goobs-blue-light-a15);
-  font-family: 'Inter', system-ui, sans-serif;
+  font-family: Inter, system-ui, sans-serif;
 }
 
 /* Left accent bar when accentColor is supplied. */
@@ -188,7 +188,7 @@
 .subtitle {
   font-size: 0.78rem;
   color: var(--list-subtitle);
-  font-family: 'Inter', system-ui, sans-serif;
+  font-family: Inter, system-ui, sans-serif;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

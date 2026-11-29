@@ -48,7 +48,7 @@
   border: 1px solid var(--card-border);
   border-radius: var(--card-radius);
   color: var(--card-text);
-  font-family: 'Cinzel', serif;
+  font-family: Cinzel, serif;
   box-sizing: border-box;
   container-type: inline-size;
   transition:
@@ -76,7 +76,7 @@
   --card-hover-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
   --card-selected-ring: rgba(25, 118, 210, 0.5);
 
-  font-family: 'Inter', system-ui, sans-serif;
+  font-family: Inter, system-ui, sans-serif;
 }
 
 /* --------------------------------------------------------------------------
@@ -103,7 +103,7 @@
   --card-hover-shadow: 0 4px 12px var(--goobs-black-a40);
   --card-selected-ring: rgba(96, 165, 250, 0.6);
 
-  font-family: 'Inter', system-ui, sans-serif;
+  font-family: Inter, system-ui, sans-serif;
 }
 
 /* --------------------------------------------------------------------------
@@ -279,7 +279,7 @@
   font-size: clamp(0.75rem, 2vw, 0.85rem);
   color: var(--card-subtitle);
   line-height: 1.4;
-  font-family: 'Inter', system-ui, sans-serif;
+  font-family: Inter, system-ui, sans-serif;
 }
 
 .headerBadges {
@@ -326,7 +326,7 @@
   font-size: clamp(0.8rem, 2vw, 0.9rem);
   color: var(--card-text);
   line-height: 1.5;
-  font-family: 'Inter', system-ui, sans-serif;
+  font-family: Inter, system-ui, sans-serif;
 }
 
 /* Metric badge row — flex-wrap of small key+value chips. */
@@ -346,7 +346,7 @@
   border-radius: 4px;
   font-size: clamp(0.7rem, 1.8vw, 0.78rem);
   color: var(--card-text);
-  font-family: 'Inter', system-ui, sans-serif;
+  font-family: Inter, system-ui, sans-serif;
   white-space: nowrap;
 }
 
@@ -388,7 +388,7 @@
   color: var(--card-meta);
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  font-family: 'Inter', system-ui, sans-serif;
+  font-family: Inter, system-ui, sans-serif;
 }
 
 .statValue {
@@ -411,7 +411,7 @@
   justify-content: space-between;
   font-size: clamp(0.7rem, 1.8vw, 0.78rem);
   color: var(--card-subtitle);
-  font-family: 'Inter', system-ui, sans-serif;
+  font-family: Inter, system-ui, sans-serif;
 }
 
 .progressTrack {
@@ -465,7 +465,7 @@
   font-size: clamp(0.65rem, 1.5vw, 0.72rem);
   color: var(--card-meta);
   margin-inline-start: auto;
-  font-family: 'Inter', system-ui, sans-serif;
+  font-family: Inter, system-ui, sans-serif;
 }
 
 /* --------------------------------------------------------------------------
@@ -490,7 +490,7 @@
   color: var(--card-meta);
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  font-family: 'Inter', system-ui, sans-serif;
+  font-family: Inter, system-ui, sans-serif;
   margin: 0;
 }
 
@@ -511,7 +511,7 @@
   gap: 8px;
   padding: 10px 12px;
   border-radius: 6px;
-  font-family: 'Inter', system-ui, sans-serif;
+  font-family: Inter, system-ui, sans-serif;
   font-size: clamp(0.78rem, 1.9vw, 0.85rem);
   line-height: 1.4;
 }
@@ -578,7 +578,7 @@
   font-size: clamp(0.65rem, 1.5vw, 0.72rem);
   color: var(--card-meta);
   margin-inline-start: auto;
-  font-family: 'Inter', system-ui, sans-serif;
+  font-family: Inter, system-ui, sans-serif;
   white-space: nowrap;
   align-self: flex-start;
 }
@@ -599,7 +599,7 @@
   color: var(--card-meta);
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  font-family: 'Inter', system-ui, sans-serif;
+  font-family: Inter, system-ui, sans-serif;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -637,13 +637,13 @@
   color: var(--card-meta);
 }
 .bigValueNumber[data-tone='gold'] {
-  color: #ffd700;
+  color: var(--goobs-gold);
 }
 
 .bigValueCaption {
   font-size: clamp(0.7rem, 1.7vw, 0.78rem);
   color: var(--card-subtitle);
-  font-family: 'Inter', system-ui, sans-serif;
+  font-family: Inter, system-ui, sans-serif;
 }
 
 /* --------------------------------------------------------------------------
@@ -652,7 +652,7 @@
    SNMP / OID cards.
    -------------------------------------------------------------------------- */
 .monoValue {
-  font-family: 'Consolas', 'Monaco', 'Courier New', monospace;
+  font-family: Consolas, Monaco, 'Courier New', monospace;
   font-size: 0.95em;
   letter-spacing: 0;
 }
@@ -673,7 +673,7 @@
 .confirmDeleteMessage {
   font-size: clamp(0.75rem, 1.8vw, 0.85rem);
   color: var(--card-danger-text);
-  font-family: 'Inter', system-ui, sans-serif;
+  font-family: Inter, system-ui, sans-serif;
   margin: 0;
 }
 
@@ -689,7 +689,7 @@
 .confirmDeleteActions > button[data-card-confirm-yes='true'] {
   padding: 5px 12px;
   border-radius: 6px;
-  border: 1px solid #ef4444;
+  border: 1px solid var(--goobs-danger);
   background-color: rgba(239, 68, 68, 0.8);
   color: white;
   font-family: inherit;
@@ -817,7 +817,7 @@
   border: 1px dashed color-mix(in srgb, var(--card-accent) 30%, transparent);
   border-radius: var(--card-radius, 8px);
   color: var(--card-text);
-  font-family: 'Cinzel', serif;
+  font-family: Cinzel, serif;
 }
 
 .emptyState[data-theme='light'] {
@@ -825,7 +825,7 @@
   --card-accent: #1976d2;
   --card-text: #374151;
   --card-title: #1f2937;
-  font-family: 'Inter', system-ui, sans-serif;
+  font-family: Inter, system-ui, sans-serif;
 }
 
 .emptyState[data-theme='dark'] {
@@ -833,7 +833,7 @@
   --card-accent: #60a5fa;
   --card-text: #cbd5e1;
   --card-title: #e2e8f0;
-  font-family: 'Inter', system-ui, sans-serif;
+  font-family: Inter, system-ui, sans-serif;
 }
 
 .emptyStateIcon {
@@ -855,7 +855,7 @@
   color: var(--card-text);
   margin: 0;
   max-width: 420px;
-  font-family: 'Inter', system-ui, sans-serif;
+  font-family: Inter, system-ui, sans-serif;
 }
 
 .emptyStateActions {
@@ -914,7 +914,7 @@
    the hand-rolled formSection titles used (uppercase, tracked, gold). */
 .root[data-theme='sacred'] .section .sectionLabel {
   color: #d4af37;
-  font-family: 'Cinzel', serif;
+  font-family: Cinzel, serif;
   letter-spacing: 0.08em;
 }
 

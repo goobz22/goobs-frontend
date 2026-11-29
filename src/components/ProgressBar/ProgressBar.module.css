@@ -112,11 +112,11 @@
 .bar[data-theme='sacred'] {
   background: linear-gradient(
     135deg,
-    #fbbf24 0%,
-    #f59e0b 25%,
+    var(--goobs-gold-amber) 0%,
+    var(--goobs-gold-amber-deep) 25%,
     var(--goobs-gold) 50%,
-    #f59e0b 75%,
-    #fbbf24 100%
+    var(--goobs-gold-amber-deep) 75%,
+    var(--goobs-gold-amber) 100%
   );
   box-shadow:
     0 0 16px var(--goobs-gold-a80),
@@ -246,11 +246,11 @@
     ),
     linear-gradient(
       135deg,
-      #fbbf24 0%,
-      #f59e0b 25%,
+      var(--goobs-gold-amber) 0%,
+      var(--goobs-gold-amber-deep) 25%,
       var(--goobs-gold) 50%,
-      #f59e0b 75%,
-      #fbbf24 100%
+      var(--goobs-gold-amber-deep) 75%,
+      var(--goobs-gold-amber) 100%
     );
   background-size: 16px 16px;
 }
@@ -361,15 +361,17 @@
    `themeConfig.pulse.animation` was undefined for sacred and the joined
    animation string began with `undefined`.
    -------------------------------------------------------------------------- */
-.bar[data-pulse='true']:not([data-variant='indeterminate']):not(
+.bar[data-pulse='true']:not(
+    [data-variant='indeterminate'],
     [data-theme='sacred']
   ) {
   animation: progressPulse 2s ease-in-out infinite;
 }
 
 .bar[data-pulse='true'][data-striped='true'][data-animated='true']:not(
-    [data-variant='indeterminate']
-  ):not([data-theme='sacred']) {
+    [data-variant='indeterminate'],
+    [data-theme='sacred']
+  ) {
   animation:
     progressPulse 2s ease-in-out infinite,
     progressStripes 1s linear infinite;
@@ -485,12 +487,14 @@
   .bar[data-striped='true'][data-animated='true'][data-theme='sacred']:not(
       [data-variant='indeterminate']
     ),
-  .bar[data-pulse='true']:not([data-variant='indeterminate']):not(
+  .bar[data-pulse='true']:not(
+      [data-variant='indeterminate'],
       [data-theme='sacred']
     ),
   .bar[data-pulse='true'][data-striped='true'][data-animated='true']:not(
-      [data-variant='indeterminate']
-    ):not([data-theme='sacred']) {
+      [data-variant='indeterminate'],
+      [data-theme='sacred']
+    ) {
     animation: none;
   }
 

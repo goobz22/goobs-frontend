@@ -57,33 +57,9 @@ const config = {
     'node_modules/**',
     'dist/**',
     'storybook-static/**',
-    // EXEMPT: global.css is the single source of truth that DEFINES every one
-    // of the forbidden literals (the --goobs-* token declarations). Linting it
-    // against the disallowed-list would flag its own definitions.
-    'src/styles/global.css',
-    // ---------------------------------------------------------------------
-    // In-flight component directories — under active concurrent edit by
-    // another agent/human at the time this config landed. They still contain
-    // raw literals pending their own tokenization pass; linting them here
-    // would either falsely fail the build or force edits to dirty files we
-    // are not allowed to touch. Deferred pending concurrent work; remove each
-    // entry once that directory's tokenization is committed.
-    // ---------------------------------------------------------------------
-    'src/components/Card/**',
-    'src/components/Field/USD/**',
-    'src/components/Field/Text/**',
-    'src/components/Button/SaveButton/**',
-    'src/components/EmptyState/**',
-    'src/components/Panel/**',
-    'src/components/SacredGlyphFrame/**',
-    'src/components/DetailField/**',
-    'src/components/FieldGrid/**',
-    'src/components/FileDropzone/**',
-    'src/components/ListItemCard/**',
-    // ProgressBar.module.css is git-dirty (under active concurrent edit) and
-    // its sacred gradient steps through #f59e0b as a gold-shade stop; deferred
-    // pending concurrent work — cannot edit a dirty file. Remove once committed.
-    'src/components/ProgressBar/ProgressBar.module.css',
+    // Build output only. Every authored stylesheet is linted: no file or
+    // directory is exempt (the old "in-flight" directory list was removed
+    // once its tokenization landed, and global.css is scoped below).
   ],
   overrides: [
     {
@@ -99,6 +75,15 @@ const config = {
               'Raw theme literal is disallowed — map it to the matching --goobs-* token defined in src/styles/global.css.',
           },
         ],
+      },
+    },
+    {
+      // global.css is the single source of truth that DEFINES every forbidden
+      // literal (the --goobs-* token declarations), so the token-literal rule
+      // alone cannot apply to it. Every other rule still lints the file.
+      files: ['src/styles/global.css'],
+      rules: {
+        'declaration-property-value-disallowed-list': null,
       },
     },
   ],
