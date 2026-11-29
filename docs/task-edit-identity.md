@@ -12,6 +12,27 @@ successful save. Case-history success messages follow successful persistence.
 Customer saves retain their title/description-only payload. Host server validation
 and authorization remain required and are not established by library tests.
 
+## Writes never guess, and a save shows only what it wrote
+
+- A field the host passed as labels only (no id) is written only when each
+  label names exactly one catalog row, or when the user changed that field:
+  status/sub-status (`statusForWrite`) and queue, region, topics and articles
+  (`fieldsForWrite`). A guess is shown but never saved. A knowledge-base link
+  over an article list that is a guess is refused with a message, because
+  the link rewrites that list.
+- Only fields the user changed become the form's own writes
+  (`useEditableField.commit`). An untouched field keeps following the host,
+  so a value left out of a write is never displayed as saved.
+- An own write that cleared a field shows as cleared ("Not set"), never the
+  host's previous label. Case history names a cleared value "None" and an id
+  the catalog cannot name "Unknown".
+- Every write (task edit, knowledge-base link, resolution, notes, meetings)
+  runs through `useWriteBoundary`, keyed to the record it started on:
+  single-flight per record (synchronously, two clicks in one turn write
+  once), one refusal message per record, and post-write effects that know
+  whether the form has moved to another record. Editors are read-only while
+  their write is pending.
+
 `scripts/lint-task-status-identity.ts` enumerates actual child-label find/filter
 predicates and requires parent scoping. Its selftest has both planted and clean
 controls. The ProjectBoard production scope also requires every immediate one-payload
