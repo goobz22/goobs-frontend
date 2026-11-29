@@ -29,7 +29,11 @@
  * A stroke belongs to one pointer (a palm or second finger is ignored until
  * it ends), a tap draws a dot (so a capture never holds less than the pad
  * shows), and the stored image keeps its proportions on a pad of another
- * shape, with any ink waiting for it scaled the same way.
+ * shape, with any ink waiting for it scaled the same way. A capture keeps the
+ * stored image's placement plus any ink outside it, never the empty bars
+ * around a letterboxed image (which would shrink it on every
+ * resize-and-sign). A field disabled mid-stroke, or while a capture waits,
+ * captures nothing: the uncaptured ink is dropped.
  */
 
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react'
@@ -62,6 +66,9 @@ function containFit(
     y: (to.height - from.height * scale) / 2,
   }
 }
+
+const PEN_WIDTH = 2.2
+type Region = { left: number; top: number; right: number; bottom: number }
 
 /** A round dot the width of the pen: what a tap, or a stroke's start, leaves. */
 function drawDot(ctx: CanvasRenderingContext2D, point: Point, color: InkColor) {
@@ -154,6 +161,12 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
   const activePointerRef = useRef<number | null>(null)
   // The pad size the canvas was last set up at, in CSS pixels.
   const boxRef = useRef<Box>({ width: 1, height: 1 })
+  // Where the stored image (lastEmittedRef) sits on the pad: the whole pad,
+  // or its letterboxed placement on a pad of another shape.
+  const baseRegionRef = useRef<Region>({ left: 0, top: 0, right: 1, bottom: 1 })
+  // Read by handlers that run after a re-render (a stroke end, an image that
+  // finishes decoding): a disabled field never captures.
+  const disabledRef = useRef(disabled)
   // A canvas re-prepare (colour change, resize) requested mid-stroke.
   const prepareAfterStrokeRef = useRef(false)
   // An external value that arrived mid-stroke. It is applied when the stroke
@@ -180,6 +193,7 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
   const emitRef = useRef({ onChange, onBlur })
   useEffect(() => {
     emitRef.current = { onChange, onBlur }
+    disabledRef.current = disabled
   })
   // The value PROP the canvas was last synced to (null = not yet), so the
   // value→canvas sync effect acts on a real value change only — never on a
@@ -238,7 +252,7 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     ctx.fillStyle = backgroundColor
     ctx.fillRect(0, 0, cssWidth, cssHeight)
-    ctx.lineWidth = 2.2
+    ctx.lineWidth = PEN_WIDTH
     ctx.lineCap = 'round'
     ctx.lineJoin = 'round'
     ctx.strokeStyle = penColor
@@ -249,7 +263,53 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
     const canvas = canvasRef.current
     if (!canvas) return
     captureWhenPaintedRef.current = false
-    const dataUrl = canvas.toDataURL('image/png')
+    // The region worth keeping: the stored image's placement, grown to hold
+    // every uncaptured stroke (plus the pen's reach).
+    const box = boxRef.current
+    const region = { ...baseRegionRef.current }
+    const reach = PEN_WIDTH / 2 + 1
+    for (const stroke of strokesRef.current) {
+      const fit = containFit(stroke.box, box)
+      for (const point of stroke.points) {
+        const x = fit.x + point.x * fit.scale
+        const y = fit.y + point.y * fit.scale
+        region.left = Math.min(region.left, x - reach)
+        region.top = Math.min(region.top, y - reach)
+        region.right = Math.max(region.right, x + reach)
+        region.bottom = Math.max(region.bottom, y + reach)
+      }
+    }
+    region.left = Math.max(0, region.left)
+    region.top = Math.max(0, region.top)
+    region.right = Math.min(box.width, region.right)
+    region.bottom = Math.min(box.height, region.bottom)
+    const wholePad =
+      region.left <= 0 &&
+      region.top <= 0 &&
+      region.right >= box.width &&
+      region.bottom >= box.height
+    let dataUrl = ''
+    if (!wholePad) {
+      // Copy just that region, at the canvas's own resolution.
+      const scale = canvas.width / box.width
+      const sx = Math.floor(region.left * scale)
+      const sy = Math.floor(region.top * scale)
+      const sw = Math.max(1, Math.ceil(region.right * scale) - sx)
+      const sh = Math.max(1, Math.ceil(region.bottom * scale) - sy)
+      const crop = document.createElement('canvas')
+      crop.width = sw
+      crop.height = sh
+      const cropCtx = crop.getContext('2d')
+      if (cropCtx) {
+        cropCtx.drawImage(canvas, sx, sy, sw, sh, 0, 0, sw, sh)
+        dataUrl = crop.toDataURL('image/png')
+      }
+    }
+    if (!dataUrl) dataUrl = canvas.toDataURL('image/png')
+    // The capture is the new stored image, and it sits where it was cut from.
+    baseRegionRef.current = wholePad
+      ? { left: 0, top: 0, right: box.width, bottom: box.height }
+      : region
     lastEmittedRef.current = dataUrl
     strokesRef.current = []
     setHasInk(true)
@@ -263,74 +323,100 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
   // ink the base does not contain yet. The image decodes asynchronously; if
   // the canvas is rebuilt again before it loads, it is stale and dropped. A
   // capture that waited for the base runs once the base has landed.
-  const paintBase = useCallback(() => {
-    setupCanvas()
-    const canvas = canvasRef.current
-    const ctx = canvas?.getContext('2d')
-    if (!canvas || !ctx) return
-    const box = boxRef.current
-    const land = () => {
-      const penStyle = ctx.strokeStyle
-      for (const { color, points, box: drawnOn } of strokesRef.current) {
-        // Drawn on a pad of another size: scaled with the signature under it.
-        const fit = containFit(drawnOn, box)
-        const placed = points.map(point => ({
-          x: fit.x + point.x * fit.scale,
-          y: fit.y + point.y * fit.scale,
-        }))
-        const [first, ...rest] = placed
-        if (!first) continue
-        drawDot(ctx, first, color)
-        if (rest.length > 0) {
-          ctx.strokeStyle = color
-          ctx.beginPath()
-          ctx.moveTo(first.x, first.y)
-          for (const point of rest) ctx.lineTo(point.x, point.y)
-          ctx.stroke()
+  const paintBase = useCallback(
+    function paintBase() {
+      setupCanvas()
+      const canvas = canvasRef.current
+      const ctx = canvas?.getContext('2d')
+      if (!canvas || !ctx) return
+      const box = boxRef.current
+      // Until an image lands (or with none), the base covers the whole pad.
+      baseRegionRef.current = {
+        left: 0,
+        top: 0,
+        right: box.width,
+        bottom: box.height,
+      }
+      const land = () => {
+        const penStyle = ctx.strokeStyle
+        for (const { color, points, box: drawnOn } of strokesRef.current) {
+          // Drawn on a pad of another size: scaled with the signature under it.
+          const fit = containFit(drawnOn, box)
+          const placed = points.map(point => ({
+            x: fit.x + point.x * fit.scale,
+            y: fit.y + point.y * fit.scale,
+          }))
+          const [first, ...rest] = placed
+          if (!first) continue
+          drawDot(ctx, first, color)
+          if (rest.length > 0) {
+            ctx.strokeStyle = color
+            ctx.beginPath()
+            ctx.moveTo(first.x, first.y)
+            for (const point of rest) ctx.lineTo(point.x, point.y)
+            ctx.stroke()
+          }
+        }
+        ctx.strokeStyle = penStyle
+        paintingRef.current = false
+        // Mid-stroke, the waiting capture is left to endStroke: capturing now
+        // would emit a half-drawn stroke (and a blur) while the user draws.
+        if (captureWhenPaintedRef.current && !drawingRef.current) {
+          // A field locked while the capture waited keeps its value: the ink
+          // is dropped and the stored image repainted without it.
+          if (disabledRef.current) {
+            strokesRef.current = []
+            captureWhenPaintedRef.current = false
+            paintBase()
+            return
+          }
+          capture()
         }
       }
-      ctx.strokeStyle = penStyle
-      paintingRef.current = false
-      // Mid-stroke, the waiting capture is left to endStroke: capturing now
-      // would emit a half-drawn stroke (and a blur) while the user draws.
-      if (captureWhenPaintedRef.current && !drawingRef.current) capture()
-    }
-    const base = lastEmittedRef.current
-    if (!base) {
-      land()
-      return
-    }
-    paintingRef.current = true
-    const generation = canvasGenerationRef.current
-    const img = new Image()
-    img.onload = () => {
-      if (generation !== canvasGenerationRef.current) return
-      // Never stretched: a signature captured on a pad of another shape (or
-      // before a resize) keeps its proportions, centred. An image of unknown
-      // size fills the pad.
-      const natural = { width: img.naturalWidth, height: img.naturalHeight }
-      const fit = containFit(natural.width > 0 ? natural : box, box)
-      const width = natural.width > 0 ? natural.width * fit.scale : box.width
-      const height =
-        natural.height > 0 ? natural.height * fit.scale : box.height
-      ctx.drawImage(img, fit.x, fit.y, width, height)
-      land()
-    }
-    // A base that cannot be decoded (corrupt, truncated, or refused by the
-    // page's img-src policy) cannot be shown. The stored value is KEPT, never
-    // erased on the pad's own initiative: a strict img-src would otherwise
-    // wipe every stored signature the moment it is edited. The field says it
-    // cannot show it (it still counts as signed), the pad continues from the
-    // background and the ink, and the next capture or clear replaces it.
-    img.onerror = () => {
-      if (generation !== canvasGenerationRef.current) return
-      lastEmittedRef.current = ''
-      setBaseUnreadable(true)
-      setAnnouncement(BASE_UNREADABLE_MESSAGE)
-      land()
-    }
-    img.src = base
-  }, [setupCanvas, capture])
+      const base = lastEmittedRef.current
+      if (!base) {
+        land()
+        return
+      }
+      paintingRef.current = true
+      const generation = canvasGenerationRef.current
+      const img = new Image()
+      img.onload = () => {
+        if (generation !== canvasGenerationRef.current) return
+        // Never stretched: a signature captured on a pad of another shape (or
+        // before a resize) keeps its proportions, centred. An image of unknown
+        // size fills the pad.
+        const natural = { width: img.naturalWidth, height: img.naturalHeight }
+        const fit = containFit(natural.width > 0 ? natural : box, box)
+        const width = natural.width > 0 ? natural.width * fit.scale : box.width
+        const height =
+          natural.height > 0 ? natural.height * fit.scale : box.height
+        ctx.drawImage(img, fit.x, fit.y, width, height)
+        baseRegionRef.current = {
+          left: fit.x,
+          top: fit.y,
+          right: fit.x + width,
+          bottom: fit.y + height,
+        }
+        land()
+      }
+      // A base that cannot be decoded (corrupt, truncated, or refused by the
+      // page's img-src policy) cannot be shown. The stored value is KEPT, never
+      // erased on the pad's own initiative: a strict img-src would otherwise
+      // wipe every stored signature the moment it is edited. The field says it
+      // cannot show it (it still counts as signed), the pad continues from the
+      // background and the ink, and the next capture or clear replaces it.
+      img.onerror = () => {
+        if (generation !== canvasGenerationRef.current) return
+        lastEmittedRef.current = ''
+        setBaseUnreadable(true)
+        setAnnouncement(BASE_UNREADABLE_MESSAGE)
+        land()
+      }
+      img.src = base
+    },
+    [setupCanvas, capture]
+  )
 
   // Prepare the canvas on mount, again whenever the pen/background colour
   // changes (setupCanvas is rebuilt from both), and on every resize. Each
@@ -416,6 +502,19 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
       drawingRef.current = false
       activePointerRef.current = null
       setDrawing(false)
+      if (disabledRef.current) {
+        // The field was locked mid-stroke (a form submitting): its value must
+        // not change, so the uncaptured ink is dropped, never captured, and
+        // the stored value (or one that arrived meanwhile) is repainted.
+        const replacement = valueAfterStrokeRef.current
+        valueAfterStrokeRef.current = null
+        if (replacement !== null) lastEmittedRef.current = replacement
+        strokesRef.current = []
+        captureWhenPaintedRef.current = false
+        prepareAfterStrokeRef.current = false
+        paintBase()
+        return
+      }
       setHasInk(true)
       const replacement = valueAfterStrokeRef.current
       if (replacement !== null) {

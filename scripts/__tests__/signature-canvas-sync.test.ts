@@ -631,8 +631,9 @@ test('ink drawn outside the stored signature is kept in the capture', async () =
   await pointer('pointerdown', 50, 5)
   await pointer('pointermove', 60, 10)
   await pointer('pointerup', 60, 10)
-  // From the ink's top (y 5, less the pen reach) to the signature's bottom (75).
-  expect(captureSizes.at(-1)).toEqual([200, 72])
+  // From the ink's top (y 5 less the pen's reach of 2.2 / 2 + 1 = 2.1, so
+  // pixel row 2) to the signature's bottom (75).
+  expect(captureSizes.at(-1)).toEqual([200, 73])
 })
 
 test('a fresh signature still captures the whole pad', async () => {
