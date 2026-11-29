@@ -339,6 +339,8 @@ test('a stored signature that cannot be decoded never stops the pad from capturi
   const onChange = (value: string) => emitted.push(value)
   await render({ label: 'Signature', value: 'data:image/png;base64,BROKEN', onChange })
   await failImages()
+  // Nothing could be shown: the pad says it is empty, as it looks.
+  expectStateMatchesCanvas()
   await drawStroke()
   expect(emitted).toEqual([STROKE_PNG])
   expectStateMatchesCanvas()

@@ -33,6 +33,8 @@ import FieldShell, { type FieldStyleOverrides } from '../Shell'
 import { useFieldBinding } from '../Shell/useFieldBinding'
 
 type Point = { x: number; y: number }
+/** A stroke not yet captured: its points, and the colour it was drawn in. */
+type Stroke = { color: CanvasRenderingContext2D['strokeStyle']; points: Point[] }
 
 export interface SignatureFieldProps {
   /** The signature as a PNG data-URL, or '' when empty. */
@@ -124,8 +126,9 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
   // Ink on the canvas that lastEmittedRef does not contain yet: the stroke in
   // progress, and strokes that ended while the base image was still decoding.
   // Every rebuild replays it over the base, so a repaint never loses ink and
-  // an image that finishes decoding never covers a stroke.
-  const strokesRef = useRef<Point[][]>([])
+  // an image that finishes decoding never covers a stroke. Each stroke keeps
+  // the colour it was drawn in, so a replay never re-colours it.
+  const strokesRef = useRef<Stroke[]>([])
   // The base image is still decoding: a capture now would leave it out.
   const paintingRef = useRef(false)
   // A stroke ended while the base was decoding or being replaced: capture
@@ -212,13 +215,17 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
     const ctx = canvas?.getContext('2d')
     if (!canvas || !ctx) return
     const land = () => {
-      for (const [first, ...rest] of strokesRef.current) {
+      const penStyle = ctx.strokeStyle
+      for (const { color, points } of strokesRef.current) {
+        const [first, ...rest] = points
         if (!first) continue
+        ctx.strokeStyle = color
         ctx.beginPath()
         ctx.moveTo(first.x, first.y)
         for (const point of rest) ctx.lineTo(point.x, point.y)
         ctx.stroke()
       }
+      ctx.strokeStyle = penStyle
       paintingRef.current = false
       if (captureWhenPaintedRef.current) capture()
     }
@@ -234,6 +241,15 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
       if (generation !== canvasGenerationRef.current) return
       const rect = canvas.getBoundingClientRect()
       ctx.drawImage(img, 0, 0, rect.width, rect.height)
+      land()
+    }
+    // A base that cannot be decoded (corrupt, truncated, blocked) cannot be
+    // shown. The pad continues from the background and the ink, and the next
+    // capture replaces the broken value; a capture waiting for it runs now.
+    img.onerror = () => {
+      if (generation !== canvasGenerationRef.current) return
+      lastEmittedRef.current = ''
+      setHasInk(strokesRef.current.length > 0)
       land()
     }
     img.src = base
@@ -313,7 +329,7 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
         // works without capture, so this is safe to ignore.
       }
       drawingRef.current = true
-      strokesRef.current.push([point])
+      strokesRef.current.push({ color: ctx.strokeStyle, points: [point] })
       ctx.beginPath()
       ctx.moveTo(point.x, point.y)
     },
@@ -326,7 +342,7 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
       const ctx = canvasRef.current?.getContext('2d')
       const point = pointFromEvent(e)
       if (!ctx || !point) return
-      strokesRef.current.at(-1)?.push(point)
+      strokesRef.current.at(-1)?.points.push(point)
       ctx.lineTo(point.x, point.y)
       ctx.stroke()
     },
