@@ -289,19 +289,6 @@
           }
         ]
       }
-    },
-    {
-      "files": [
-        "src/components/Card/card.stories.tsx",
-        "src/components/Filter/Section/filterSection.stories.tsx",
-        "src/components/Metric/Accordion/metricsAccordion.stories.tsx"
-      ],
-      "rules": {
-        "storybook/no-renderer-packages": "off",
-        "storybook/no-redundant-story-name": "off",
-        "no-restricted-properties": "off",
-        "no-restricted-globals": "off"
-      }
     }
   ]
 }

@@ -13,7 +13,7 @@
  * inventing an unsupported `theme: 'dark'` value.
  */
 import React from 'react'
-import type { Meta, StoryObj } from '@storybook/react'
+import type { Meta, StoryObj } from '@storybook/nextjs'
 import { userEvent, within, expect } from 'storybook/test'
 import FilterSection, {
   type FilterDropdownDef,
@@ -334,7 +334,6 @@ const ExclusiveRadioDemo = (): React.JSX.Element => {
 /** A representative filter row: search box, a create button, two dropdowns and
  *  three chip clusters (exclusive status + multi-select level/tags). */
 export const Default: Story = {
-  name: 'Default',
   render: () => <FilterSectionDemo />,
   globals: { backgrounds: { value: 'light' } },
 }

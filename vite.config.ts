@@ -46,7 +46,8 @@ export default defineConfig({
         // dominate wall-clock. For a library build that is ALWAYS the case:
         // unplugin-dts (declaration emit — required package output) is ~75%
         // of the build. The warning carries no actionable signal here.
-        pluginTimings: false,
+        // (`bundlerTimings` replaced the deprecated `pluginTimings` alias.)
+        bundlerTimings: false,
       },
       external: [/^react(\/.*)?$/, /^react-dom(\/.*)?$/, /^next(\/.*)?$/],
       output: {

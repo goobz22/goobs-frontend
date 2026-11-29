@@ -5,10 +5,14 @@
  * a TypeScript ignore / expect-error / nocheck) hides a finding instead of
  * fixing it. The fix belongs in the code (or, for a deliberate house decision,
  * in the tool's config with its written reason, where it is visible). This
- * guard reds on any such directive in src/, scripts/, .storybook/ and
- * .design-sync/ (every .ts/.tsx/.js/.jsx/.mjs/.cjs/.css file), printing
- * file:line and the directive, and always printing the files-scanned
- * denominator.
+ * guard reds on any such directive in src/, scripts/, .storybook/,
+ * .design-sync/, fonts/ and the repo-root config files (every
+ * .ts/.tsx/.js/.jsx/.mjs/.cjs/.css file), and on a bulk-suppression file
+ * (stylelint applies a root `stylelint-suppressions.json` automatically; the
+ * ESLint equivalent is checked too), printing file:line and the directive,
+ * and always printing the files-scanned denominator. Matching ignores case:
+ * TypeScript honours an upper- or mixed-case nocheck pragma as readily as the
+ * lowercase spelling.
  *
  * The directive spellings are assembled from fragments below so this file
  * never contains one itself (no carve-out for the guard).
@@ -16,23 +20,29 @@
  * Usage: bun scripts/lint-no-suppressions.ts [--selftest]
  */
 import assert from 'node:assert/strict'
-import { readFileSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 
 const ROOT = resolve(import.meta.dir, '..')
-const SCAN_ROOTS = ['src', 'scripts', '.storybook', '.design-sync']
+const SCAN_ROOTS = ['src', 'scripts', '.storybook', '.design-sync', 'fonts']
 const SKIP_DIRS = new Set(['node_modules', 'dist', 'storybook-static', '.next'])
 const EXTENSIONS = /\.(?:tsx?|jsx?|mjs|cjs|css)$/
+const BULK_SUPPRESSION_FILES = ['stylelint', 'eslint'].map(
+  tool => `${tool}-${'suppressions'}.json`
+)
 
 const DIRECTIVES: Array<{ name: string; pattern: RegExp }> = [
   ...['eslint', 'oxlint', 'stylelint'].map(tool => ({
     name: `${tool}-disable`,
-    pattern: new RegExp(`\\b${tool}-${'disable'}\\b`),
+    pattern: new RegExp(`\\b${tool}-${'disable'}\\b`, 'i'),
   })),
-  { name: `biome-${'ignore'}`, pattern: new RegExp(`\\bbiome-${'ignore'}\\b`) },
+  {
+    name: `biome-${'ignore'}`,
+    pattern: new RegExp(`\\bbiome-${'ignore'}\\b`, 'i'),
+  },
   ...['ignore', 'expect-error', 'nocheck'].map(kind => ({
     name: `@ts-${kind}`,
-    pattern: new RegExp(`@ts-${kind}\\b`),
+    pattern: new RegExp(`@ts-${kind}\\b`, 'i'),
   })),
 ]
 
@@ -77,6 +87,9 @@ function selftest(): void {
     `// ${ts('ignore')}`,
     `  // ${ts('expect-error')} axe injected above`,
     `// ${ts('nocheck')}`,
+    `// ${ts('nocheck').toUpperCase()}`,
+    `// @Ts-${'No'}${'Check'}`,
+    `/* ${d('ESLint')} */`,
   ]
   for (const line of planted)
     assert.equal(findSuppressions(line).length, 1, `missed: ${line}`)
@@ -97,8 +110,22 @@ if (import.meta.main) {
   if (process.argv.includes('--selftest')) {
     selftest()
   } else {
-    const files = SCAN_ROOTS.flatMap(root => listFiles(join(ROOT, root)))
+    const rootFiles = readdirSync(ROOT, { withFileTypes: true })
+      .filter(entry => entry.isFile() && EXTENSIONS.test(entry.name))
+      .map(entry => join(ROOT, entry.name))
+    const files = [
+      ...rootFiles,
+      ...SCAN_ROOTS.flatMap(root => listFiles(join(ROOT, root))),
+    ]
     let count = 0
+    for (const name of BULK_SUPPRESSION_FILES) {
+      if (existsSync(join(ROOT, name))) {
+        console.error(
+          `${name}: bulk-suppression file — delete it and fix the findings it hides`
+        )
+        count++
+      }
+    }
     for (const file of files) {
       for (const f of findSuppressions(readFileSync(file, 'utf8'))) {
         console.error(
@@ -108,7 +135,7 @@ if (import.meta.main) {
       }
     }
     console.log(
-      `lint-no-suppressions: ${count} suppressions across ${files.length} files (${SCAN_ROOTS.join(', ')})`
+      `lint-no-suppressions: ${count} suppressions across ${files.length} files (repo root, ${SCAN_ROOTS.join(', ')}) + ${BULK_SUPPRESSION_FILES.length} bulk-suppression file names`
     )
     process.exitCode = count ? 1 : 0
   }

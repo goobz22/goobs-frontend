@@ -17,14 +17,5 @@
     ".storybook/**/*.ts",
     ".storybook/**/*.tsx"
   ],
-  "exclude": [
-    "node_modules",
-    "dist",
-    // Peer-authored, still-untracked story batch (repo rule R13: flag, never
-    // edit another agent's in-flight files). Remove once their author commits
-    // + migrates them to the Wave-0/1 standard.
-    "src/components/Card/card.stories.tsx",
-    "src/components/Filter/Section/filterSection.stories.tsx",
-    "src/components/Metric/Accordion/metricsAccordion.stories.tsx"
-  ]
+  "exclude": ["node_modules", "dist"]
 }

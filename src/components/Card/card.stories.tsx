@@ -16,7 +16,7 @@
  * `CardProps.styles` in ./index.tsx), which defaults to `'sacred'`.
  */
 import React from 'react'
-import type { Meta, StoryObj } from '@storybook/react'
+import type { Meta, StoryObj } from '@storybook/nextjs'
 import Card, { type CardTheme } from './index'
 
 const meta: Meta<typeof Card> = {
