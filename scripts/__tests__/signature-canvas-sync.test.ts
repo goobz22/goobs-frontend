@@ -102,9 +102,12 @@ Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
   },
 })
 const STROKE_PNG = 'data:image/png;base64,STROKE'
+/** The pixel size of every captured canvas, oldest first. */
+const captureSizes: [number, number][] = []
 Object.defineProperty(HTMLCanvasElement.prototype, 'toDataURL', {
   configurable: true,
   value(this: HTMLCanvasElement) {
+    captureSizes.push([this.width, this.height])
     const ctx = contexts.get(this)
     ctx?.captures.push([...ctx.layers])
     return STROKE_PNG
@@ -163,6 +166,7 @@ afterEach(() => {
   observers.clear()
   box.width = 0
   box.height = 0
+  captureSizes.length = 0
 })
 afterAll(async () => GlobalRegistrator.unregister())
 
@@ -593,4 +597,80 @@ test('losing pointer capture ends the stroke and captures it', async () => {
   await pointer('lostpointercapture', 20, 20)
   expect(emitted).toEqual([STROKE_PNG])
   expectStateMatchesCanvas()
+})
+
+// ---------------------------------------------------------------------------
+// Code review round 6 of goobs-frontend#87.
+// ---------------------------------------------------------------------------
+/** Mount on a 200x100 pad with a stored 4:1 signature (placed at y 25..75). */
+async function wideSignatureOnPad(onChange: (value: string) => void) {
+  box.width = 200
+  box.height = 100
+  await render({ label: 'Signature', value: SAVED, onChange })
+  for (const image of pendingImages) {
+    image.naturalWidth = 400
+    image.naturalHeight = 100
+  }
+  await flushImages()
+}
+
+test('a capture on a pad of another shape keeps the stored signature its own size', async () => {
+  const emitted: string[] = []
+  await wideSignatureOnPad(value => emitted.push(value))
+  await pointer('pointerdown', 50, 40)
+  await pointer('pointermove', 60, 45)
+  await pointer('pointerup', 60, 45)
+  expect(emitted).toEqual([STROKE_PNG])
+  // The letterbox bars are not baked in: the capture is the signature's
+  // placement only, so it never shrinks on the next resize-and-sign.
+  expect(captureSizes.at(-1)).toEqual([200, 50])
+})
+
+test('ink drawn outside the stored signature is kept in the capture', async () => {
+  await wideSignatureOnPad(noop)
+  await pointer('pointerdown', 50, 5)
+  await pointer('pointermove', 60, 10)
+  await pointer('pointerup', 60, 10)
+  // From the ink's top (y 5, less the pen reach) to the signature's bottom (75).
+  expect(captureSizes.at(-1)).toEqual([200, 72])
+})
+
+test('a fresh signature still captures the whole pad', async () => {
+  box.width = 200
+  box.height = 100
+  await render({ label: 'Signature', onChange: noop })
+  await drawStroke()
+  expect(captureSizes.at(-1)).toEqual([200, 100])
+})
+
+test('a field disabled mid-stroke never captures the stroke', async () => {
+  const emitted: string[] = []
+  const onChange = (value: string) => emitted.push(value)
+  await render({ label: 'Signature', onChange })
+  await pointer('pointerdown', 5, 5)
+  await pointer('pointermove', 20, 20)
+  // The form locks the field (it is submitting) while the pen is down.
+  await render({ label: 'Signature', onChange, disabled: true })
+  await pointer('pointerup', 20, 20)
+  expect(emitted).toEqual([])
+  expect(host!.textContent).not.toContain('Signature captured')
+  // The dropped ink is gone from the pad.
+  expect(canvasContext().layers).toEqual([])
+  expect(signed()).toBe(false)
+})
+
+test('a capture waiting for a decoding image never fires once the field is disabled', async () => {
+  const emitted: string[] = []
+  const onChange = (value: string) => emitted.push(value)
+  await render({ label: 'Signature', value: SAVED, onChange })
+  await flushImages()
+  await resize()
+  // The stroke ends while the repaint decodes: its capture waits ...
+  await drawStroke()
+  // ... and the field is locked before the image lands.
+  await render({ label: 'Signature', value: SAVED, onChange, disabled: true })
+  await flushImages()
+  await flushImages()
+  expect(emitted).toEqual([])
+  expect(canvasContext().layers).toEqual([SAVED])
 })
