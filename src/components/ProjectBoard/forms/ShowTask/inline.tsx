@@ -75,15 +75,18 @@ export interface InlineShowTaskProps {
   statusId?: string
   substatusId?: string
   /**
-   * Persisted ids for the queue, region, topics and articles. Pass them: two
-   * catalog rows can share a name, and a label cannot say which one the task
-   * has. Without them the editor resolves the labels as before (a queue or
-   * region to the first row with that name, a topic or article label to
-   * every row with that name). An empty id is treated as not set.
+   * Persisted queue id. Pass it, and the three ids below: two catalog rows
+   * can share a name, and a label cannot say which one the task has. Without
+   * an id the editor resolves the label as before (a queue or region to the
+   * first row with that name, a topic or article label to every row with
+   * that name). An empty id is treated as not set.
    */
   schedulingQueueId?: string
+  /** Persisted region id; see `schedulingQueueId`. */
   regionId?: string
+  /** Persisted topic ids; see `schedulingQueueId`. */
   topicIds?: string[]
+  /** Persisted knowledge-base article ids; see `schedulingQueueId`. */
   articleIds?: string[]
   topics: string[]
   knowledgebaseArticles: string[]

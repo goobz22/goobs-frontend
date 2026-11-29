@@ -1,7 +1,6 @@
 {
  "src/components/Accordion/index.tsx": 10,
  "src/components/Card/index.tsx": 22,
- "src/components/ComplexTextEditor/index.tsx": 2,
  "src/components/ComplexTextEditor/RichEditor/index.tsx": 4,
  "src/components/ComplexTextEditor/theme.ts": 64,
  "src/components/ConfirmationCodeInput/index.tsx": 18,
