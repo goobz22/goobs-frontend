@@ -30,6 +30,8 @@ type RecordingContext = {
   layers: string[]
   /** The layers at each toDataURL call: what each captured value contains. */
   captures: string[][]
+  /** The stroke colour of every stroke() call, oldest first. */
+  inkColors: string[]
   [method: string]: unknown
 }
 const contexts = new WeakMap<HTMLCanvasElement, RecordingContext>()
@@ -41,6 +43,7 @@ function recordingContext(): RecordingContext {
     content: '',
     layers: [],
     captures: [],
+    inkColors: [],
     setTransform() {},
     fillRect() {
       ctx.fills.push(ctx.fillStyle)
@@ -58,6 +61,7 @@ function recordingContext(): RecordingContext {
     lineTo() {},
     stroke() {
       ctx.content = 'stroke'
+      ctx.inkColors.push(ctx.strokeStyle)
       if (ctx.layers.at(-1) !== 'ink') ctx.layers.push('ink')
     },
   }
@@ -88,6 +92,7 @@ Object.defineProperty(HTMLCanvasElement.prototype, 'toDataURL', {
 const pendingImages: FakeImage[] = []
 class FakeImage {
   onload: (() => void) | null = null
+  onerror: (() => void) | null = null
   #src = ''
   get src(): string {
     return this.#src
@@ -154,6 +159,11 @@ async function flushImages(order: 'oldest-first' | 'newest-first' = 'oldest-firs
   const batch = pendingImages.splice(0)
   if (order === 'newest-first') batch.reverse()
   await act(async () => batch.forEach(image => image.onload?.()))
+}
+/** Fail every pending image load (a corrupt, truncated or blocked data-URL). */
+async function failImages() {
+  const batch = pendingImages.splice(0)
+  await act(async () => batch.forEach(image => image.onerror?.()))
 }
 async function resize(): Promise<void> {
   await act(async () => observers.forEach(observer => observer.fire()))
@@ -322,4 +332,29 @@ test('a repaint still decoding when a stroke starts lands under the stroke, and 
   expect(emitted).toEqual([STROKE_PNG])
   expect(canvasContext().captures.at(-1)).toEqual([SAVED, 'ink'])
   expectStateMatchesCanvas()
+})
+
+test('a stored signature that cannot be decoded never stops the pad from capturing', async () => {
+  const emitted: string[] = []
+  const onChange = (value: string) => emitted.push(value)
+  await render({ label: 'Signature', value: 'data:image/png;base64,BROKEN', onChange })
+  await failImages()
+  await drawStroke()
+  expect(emitted).toEqual([STROKE_PNG])
+  expectStateMatchesCanvas()
+})
+
+test('ink waiting for a decoding image keeps the colour it was drawn in', async () => {
+  await render({ label: 'Signature', value: SAVED, onChange: noop, penColor: '#111111' })
+  await flushImages()
+  await resize()
+  await pointer('pointerdown', 5, 5)
+  await render({ label: 'Signature', value: SAVED, onChange: noop, penColor: '#ff0000' })
+  await pointer('pointermove', 20, 20)
+  await pointer('pointerup', 20, 20)
+  await flushImages()
+  // Replayed over the base in the colour the user drew it in ...
+  expect(canvasContext().inkColors.at(-1)).toBe('#111111')
+  // ... while the next stroke uses the new colour.
+  expect(canvasContext().strokeStyle).toBe('#ff0000')
 })
