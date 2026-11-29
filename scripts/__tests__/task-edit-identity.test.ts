@@ -176,3 +176,220 @@ test('stored raw IDs take precedence when presentation labels are stale', async 
   expect(calls[0]).toHaveProperty('statusId', 'closed')
   expect(calls[0]).toHaveProperty('substatusId', 'closed-ready')
 })
+
+// ---------------------------------------------------------------------------
+// Edit drafts follow the record (code review of goobs-frontend#87). Each field
+// holds the stored value from props, the value this form last wrote
+// successfully (until the host's props change), and the user's own draft.
+// ---------------------------------------------------------------------------
+type CaseUpdateCall = { updateType: string; description: string }
+async function rerender(values: InlineShowTaskProps) {
+  await act(async () => root!.render(createElement(InlineShowTask, values)))
+}
+function buttonContaining(text: string): HTMLButtonElement {
+  const found = Array.from(host!.querySelectorAll('button')).find(node =>
+    node.textContent?.includes(text)
+  )
+  if (!found) throw new Error('Expected visible button containing: ' + text)
+  return found
+}
+async function clickElement(element: Element | null) {
+  if (!element) throw new Error('Expected element to click')
+  await act(async () => (element as HTMLElement).click())
+}
+const article = { _id: 'kb-reset', articleTitle: 'Reset password' }
+function withKnowledgebase(values: InlineShowTaskProps): InlineShowTaskProps {
+  return { ...values, knowledgebaseArticleOptions: [article], knowledgebaseArticles: [] }
+}
+async function linkArticleFromKnowledgebaseTab() {
+  await click('Knowledgebase')
+  await clickElement(
+    host!.querySelector('[aria-label^="View article: Reset password"]')
+  )
+  await act(async () => buttonContaining('Link to Case').click())
+}
+const alertText = () => host!.querySelector('[role="alert"]')?.textContent ?? ''
+
+test('an untouched field follows a change made elsewhere while editing; Save never writes the old value back', async () => {
+  const calls: Record<string, unknown>[] = []
+  const caseUpdates: CaseUpdateCall[] = []
+  const base = {
+    ...props(value => {
+      calls.push(value as Record<string, unknown>)
+    }),
+    onCaseUpdate: (_taskId: string, update: CaseUpdateCall) => {
+      caseUpdates.push(update)
+    },
+  }
+  await mount(base)
+  await click('Edit')
+  // Another user reopens the task while this one is editing.
+  await rerender({
+    ...base,
+    status: 'Open',
+    subStatus: 'Ready',
+    statusId: 'open',
+    substatusId: 'open-ready',
+  })
+  await click('Save')
+  expect(calls).toHaveLength(1)
+  expect(calls[0]).toHaveProperty('statusId', 'open')
+  expect(calls[0]).toHaveProperty('substatusId', 'open-ready')
+  expect(caseUpdates.filter(u => u.updateType === 'status_change')).toEqual([])
+})
+
+test('a refused resolution save is announced while the sidebar is collapsed', async () => {
+  await mount(
+    props(async () => {
+      throw new Error('Task update refused')
+    })
+  )
+  await clickElement(host!.querySelector('[aria-label="Collapse sidebar"]'))
+  await click('Resolution')
+  await click('+ Add Resolution')
+  await click('Save Resolution')
+  expect(alertText()).toContain('Task update refused')
+})
+
+test('Edit right after linking an article keeps the article on the next Save', async () => {
+  const calls: Record<string, unknown>[] = []
+  await mount(
+    withKnowledgebase(
+      props(value => {
+        calls.push(value as Record<string, unknown>)
+      })
+    )
+  )
+  await linkArticleFromKnowledgebaseTab()
+  expect(calls[0]).toHaveProperty('articleIds', ['kb-reset'])
+  // The host has not refreshed knowledgebaseArticles yet.
+  expect(buttonContaining('Unlink from Case')).toBeTruthy()
+  await click('Edit')
+  await click('Save')
+  expect(calls).toHaveLength(2)
+  expect(calls[1]).toHaveProperty('articleIds', ['kb-reset'])
+})
+
+test('Edit is unavailable while a knowledge-base link save is pending', async () => {
+  let finish: (() => void) | undefined
+  await mount(
+    withKnowledgebase(
+      props(() => new Promise<void>(resolve => (finish = resolve)))
+    )
+  )
+  await linkArticleFromKnowledgebaseTab()
+  expect(button('Edit').disabled).toBe(true)
+  await clickElement(button('Edit'))
+  expect(host!.querySelector('[data-action="save"]')).toBeNull()
+  await act(async () => finish!())
+  expect(button('Edit').disabled).toBe(false)
+})
+
+test('a case-history failure after a successful save is not reported as a failed save', async () => {
+  const calls: unknown[] = []
+  await mount({
+    ...props(value => {
+      calls.push(value)
+    }),
+    onCaseUpdate: () => {
+      throw new Error('history service down')
+    },
+  })
+  await click('Resolution')
+  await click('+ Add Resolution')
+  await click('Save Resolution')
+  expect(calls).toHaveLength(1)
+  // The write succeeded: the editor closes instead of inviting a duplicate retry.
+  expect(Array.from(host!.querySelectorAll('button')).some(b => b.textContent?.includes('Save Resolution'))).toBe(false)
+  expect(alertText()).toContain('saved')
+  expect(alertText()).toContain('history service down')
+})
+
+test('an asynchronous case-history rejection is reported, never left unhandled', async () => {
+  await mount({
+    ...withKnowledgebase(props(() => {})),
+    onCaseUpdate: async () => {
+      throw new Error('history write rejected')
+    },
+  })
+  await linkArticleFromKnowledgebaseTab()
+  await act(async () => {
+    await new Promise(resolve => setTimeout(resolve, 0))
+  })
+  expect(alertText()).toContain('saved')
+  expect(alertText()).toContain('history write rejected')
+})
+
+// Internal notes editors (company and customer records) share the task
+// write boundary: awaited, single-flight, refusal kept with the draft.
+function typeInto(selector: string, text: string) {
+  const area = host!.querySelector<HTMLTextAreaElement>(selector)
+  if (!area) throw new Error('Expected textarea: ' + selector)
+  const setValue = Object.getOwnPropertyDescriptor(
+    HTMLTextAreaElement.prototype,
+    'value'
+  )!.set!
+  setValue.call(area, text)
+  area.dispatchEvent(new Event('input', { bubbles: true }))
+}
+const notesEditors = [
+  {
+    kind: 'company',
+    textarea: 'textarea[aria-label="Internal company notes"]',
+    withNotes: (values: InlineShowTaskProps, onUpdate: (id: string, notes: string) => Promise<void> | void) => ({
+      ...values,
+      associatedCompanyId: 'company-1',
+      companyInternalNotes: 'Old note',
+      onUpdateCompanyNotes: onUpdate,
+    }),
+  },
+  {
+    kind: 'customer',
+    textarea: 'textarea[aria-label="Internal customer notes"]',
+    withNotes: (values: InlineShowTaskProps, onUpdate: (id: string, notes: string) => Promise<void> | void) => ({
+      ...values,
+      associatedCustomerId: 'customer-1',
+      customerInternalNotes: 'Old note',
+      onUpdateCustomerNotes: onUpdate,
+    }),
+  },
+] as const
+
+for (const editor of notesEditors) {
+  test(`a refused ${editor.kind}-notes save keeps the editor and the draft, and is announced`, async () => {
+    await mount(
+      editor.withNotes(props(() => {}), async () => {
+        throw new Error('Notes refused')
+      })
+    )
+    await click('Edit Note')
+    typeInto(editor.textarea, 'New note')
+    await act(async () => {})
+    await click('Save Note')
+    expect(alertText()).toContain('Notes refused')
+    expect(host!.querySelector<HTMLTextAreaElement>(editor.textarea)?.value).toBe('New note')
+  })
+
+  test(`a pending ${editor.kind}-notes save stays open, writes once, and the saved note shows before the host refreshes`, async () => {
+    const writes: string[] = []
+    let finish: (() => void) | undefined
+    await mount(
+      editor.withNotes(props(() => {}), (_id, notes) => {
+        writes.push(notes)
+        return new Promise<void>(resolve => (finish = resolve))
+      })
+    )
+    await click('Edit Note')
+    typeInto(editor.textarea, 'New note')
+    await act(async () => {})
+    await click('Save Note')
+    expect(button('Save Note').disabled).toBe(true)
+    await click('Save Note')
+    expect(writes).toEqual(['New note'])
+    await act(async () => finish!())
+    // The host has not refreshed the notes prop: the saved note still shows.
+    expect(host!.textContent).toContain('New note')
+    await click('Edit Note')
+    expect(host!.querySelector<HTMLTextAreaElement>(editor.textarea)?.value).toBe('New note')
+  })
+}

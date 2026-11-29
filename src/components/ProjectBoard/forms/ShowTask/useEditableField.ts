@@ -37,6 +37,8 @@ export interface EditableField<T> {
   reset: () => void
   /** A write of `value` succeeded: it is the stored value until props change. */
   commit: (value: T) => void
+  /** A write of the field's current `value` succeeded (see `commit`). */
+  commitValue: () => void
 }
 
 type FieldState<T> = {
@@ -77,6 +79,15 @@ export function useEditableField<T>(
     (value: T) => setState(s => ({ ...s, committed: { value }, draft: null })),
     []
   )
+  const commitValue = useCallback(
+    () =>
+      setState(s => ({
+        ...s,
+        committed: { value: (s.draft ?? s.committed ?? { value: s.basis }).value },
+        draft: null,
+      })),
+    []
+  )
   const stored = current.committed ? current.committed.value : propsValue
   return {
     stored,
@@ -85,6 +96,7 @@ export function useEditableField<T>(
     set,
     reset,
     commit,
+    commitValue,
   }
 }
 
