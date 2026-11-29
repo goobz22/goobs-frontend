@@ -257,3 +257,19 @@ test('an older image that finishes loading last is never drawn over a newer valu
   expect(canvasContext().content).toBe(NEWER)
   expectStateMatchesCanvas()
 })
+
+test('a colour change mid-stroke never erases the stroke being drawn', async () => {
+  await render({ label: 'Signature', penColor: '#111111' })
+  await pointer('pointerdown', 5, 5)
+  const fillsBefore = canvasContext().fills.length
+  // The host changes the pen colour while the pointer is still down.
+  await render({ label: 'Signature', penColor: '#ff0000' })
+  expect(canvasContext().fills.length).toBe(fillsBefore)
+  await pointer('pointermove', 20, 20)
+  await pointer('pointerup', 20, 20)
+  // Once the stroke ends, the canvas takes the new colour and keeps the ink.
+  expect(canvasContext().strokeStyle).toBe('#ff0000')
+  await flushImages()
+  expect(canvasContext().content).toBe(STROKE_PNG)
+  expectStateMatchesCanvas()
+})

@@ -96,6 +96,8 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
 
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const drawingRef = useRef(false)
+  // A canvas re-prepare (colour change, resize) requested mid-stroke.
+  const prepareAfterStrokeRef = useRef(false)
   // The last data-URL THIS component emitted, so the value→canvas sync effect
   // can tell an external/initial value (repaint) from our own echo (skip).
   const lastEmittedRef = useRef<string>('')
@@ -172,18 +174,25 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
   // changes (setupCanvas is rebuilt from both), and on every resize. Each
   // re-prepare clears the backing store, so the current signature is
   // repainted. The initial/external value is painted by the effect below.
-  useEffect(() => {
-    const prepare = () => {
-      setupCanvas()
-      if (lastEmittedRef.current) paintValue(lastEmittedRef.current)
+  // While a stroke is in progress the re-prepare waits: clearing the canvas
+  // mid-stroke would erase the ink being drawn. endStroke runs it once the
+  // stroke is captured, so the new colours apply and the ink is repainted.
+  const prepareCanvas = useCallback(() => {
+    if (drawingRef.current) {
+      prepareAfterStrokeRef.current = true
+      return
     }
-    prepare()
+    setupCanvas()
+    if (lastEmittedRef.current) paintValue(lastEmittedRef.current)
+  }, [setupCanvas, paintValue])
+  useEffect(() => {
+    prepareCanvas()
     const canvas = canvasRef.current
     if (!canvas || typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(prepare)
+    const observer = new ResizeObserver(prepareCanvas)
     observer.observe(canvas)
     return () => observer.disconnect()
-  }, [setupCanvas, paintValue])
+  }, [prepareCanvas])
 
   // External value changes (initial edit value, programmatic reset) repaint
   // the canvas. A re-run with an unchanged value (a colour change rebuilt
@@ -252,11 +261,15 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
     if (!canvas) return
     const dataUrl = canvas.toDataURL('image/png')
     lastEmittedRef.current = dataUrl
+    if (prepareAfterStrokeRef.current) {
+      prepareAfterStrokeRef.current = false
+      prepareCanvas()
+    }
     setHasInk(true)
     setAnnouncement('Signature captured.')
     onChange?.(dataUrl)
     onBlur?.()
-  }, [onChange, onBlur])
+  }, [onChange, onBlur, prepareCanvas])
 
   const handleClear = useCallback(() => {
     if (disabled) return
