@@ -38,6 +38,7 @@ import TimeField from '../../../Field/Time/TimeField'
 import { storedTaskStatusPair } from '../../utils/storedTaskStatusPair'
 import { sameIds, useEditableField } from './useEditableField'
 import { useWriteBoundary } from './useWriteBoundary'
+import { refusalMessage } from '../../../../utils/refusalMessage'
 import cssStyles from './ShowTask.module.css'
 
 /**
@@ -299,9 +300,7 @@ function SeverityChange({
       clearDraft()
     } catch (raised) {
       setError(
-        raised instanceof Error && raised.message
-          ? raised.message
-          : 'The severity could not be changed. Try again.'
+        refusalMessage(raised, 'The severity could not be changed. Try again.')
       )
     } finally {
       inFlight.current = false
@@ -433,9 +432,7 @@ function CustomerStatusPicker({
       setSubStatusId('')
     } catch (raised) {
       setError(
-        raised instanceof Error
-          ? raised.message
-          : 'The status could not be changed. Try again.'
+        refusalMessage(raised, 'The status could not be changed. Try again.')
       )
     } finally {
       setBusy(false)
@@ -851,7 +848,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
   const reportCaseHistoryFailure = (error: unknown) => {
     setEditError(
       `Changes saved, but the case history could not be updated: ${
-        error instanceof Error ? error.message : String(error)
+        refusalMessage(error, 'no reason was given')
       }`
     )
   }
@@ -1888,7 +1885,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
           commentTask.current === taskId
         ) {
           setEditCommentError(
-            error instanceof Error ? error.message : 'Reply could not be saved'
+            refusalMessage(error, 'Reply could not be saved')
           )
         }
       } finally {
@@ -1952,7 +1949,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
       } catch (error) {
         if (commentTask.current === taskId) {
           setCommentError(
-            error instanceof Error ? error.message : 'Reply could not be saved'
+            refusalMessage(error, 'Reply could not be saved')
           )
         }
       } finally {
@@ -2456,7 +2453,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
       setSchedulingView('list')
     } catch (err) {
       setMeetingError(
-        err instanceof Error ? err.message : 'Failed to schedule meeting'
+        refusalMessage(err, 'Failed to schedule meeting')
       )
     } finally {
       setIsSubmittingMeeting(false)
@@ -2551,7 +2548,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
       setSchedulingView('list')
     } catch (err) {
       setMeetingError(
-        err instanceof Error ? err.message : 'Failed to reschedule meeting'
+        refusalMessage(err, 'Failed to reschedule meeting')
       )
     } finally {
       setIsSubmittingMeeting(false)
