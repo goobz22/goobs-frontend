@@ -570,6 +570,10 @@ function ProjectBoardContent(props: ProjectBoardProps) {
         subStatus={currentShowTask.subStatus}
         statusId={currentShowTask.statusId}
         substatusId={currentShowTask.substatusId}
+        schedulingQueueId={currentShowTask.schedulingQueueId}
+        regionId={currentShowTask.regionId}
+        topicIds={currentShowTask.topicIds}
+        articleIds={currentShowTask.articleIds}
         topics={currentShowTask.topicLabels}
         knowledgebaseArticles={currentShowTask.kbArticles}
         teamMemberAssigned={currentShowTask.teamMember}

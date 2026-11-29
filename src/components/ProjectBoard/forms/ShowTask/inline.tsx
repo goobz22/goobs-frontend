@@ -74,6 +74,17 @@ export interface InlineShowTaskProps {
   /** Persisted identity; labels remain presentation data. */
   statusId?: string
   substatusId?: string
+  /**
+   * Persisted ids for the queue, region, topics and articles. Pass them: two
+   * catalog rows can share a name, and a label cannot say which one the task
+   * has. Without them the editor resolves the labels as before (a queue or
+   * region to the first row with that name, a topic or article label to
+   * every row with that name). An empty id is treated as not set.
+   */
+  schedulingQueueId?: string
+  regionId?: string
+  topicIds?: string[]
+  articleIds?: string[]
   topics: string[]
   knowledgebaseArticles: string[]
   teamMemberAssigned: string
@@ -496,6 +507,10 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
   subStatus,
   statusId: storedStatusId,
   substatusId: storedSubstatusId,
+  schedulingQueueId: storedQueueId,
+  regionId: storedRegionId,
+  topicIds: storedTopicIds,
+  articleIds: storedArticleIds,
   topics,
   knowledgebaseArticles,
   teamMemberAssigned,
@@ -738,27 +753,32 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     taskId,
     (a, b) => a.statusId === b.statusId && a.substatusId === b.substatusId
   )
+  // Stored ids first; labels only for a host that does not pass them.
   const queueField = useEditableField(
-    schedulingQueueOptions.find(q => q.queueName === schedulingQueue)?._id ||
+    storedQueueId ||
+      schedulingQueueOptions.find(q => q.queueName === schedulingQueue)?._id ||
       '',
     taskId
   )
   const regionField = useEditableField(
-    regionOptions.find(r => r.regionName === region)?._id || '',
+    storedRegionId ||
+      regionOptions.find(r => r.regionName === region)?._id ||
+      '',
     taskId
   )
   const teamMemberField = useEditableField(teamMemberAssigned, taskId)
   const nextActionDateField = useEditableField(nextActionDate, taskId)
-  // Topics and articles arrive as labels; the editor and payload use ids.
   const topicsField = useEditableField(
-    topicOptions.filter(t => topics.includes(t.topic)).map(t => t._id),
+    storedTopicIds ??
+      topicOptions.filter(t => topics.includes(t.topic)).map(t => t._id),
     taskId,
     sameIds
   )
   const articlesField = useEditableField(
-    knowledgebaseArticleOptions
-      .filter(a => knowledgebaseArticles.includes(a.articleTitle))
-      .map(a => a._id),
+    storedArticleIds ??
+      knowledgebaseArticleOptions
+        .filter(a => knowledgebaseArticles.includes(a.articleTitle))
+        .map(a => a._id),
     taskId,
     sameIds
   )
@@ -1060,6 +1080,17 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     if (!canWriteTask) return
     // Title and description have no editor here: they are sent as stored.
     const fieldsSent = !viewerIsCustomer
+    // The exact values this Save sends. On success these, and nothing typed
+    // later, become the stored values (the editors are read-only meanwhile).
+    const sent = {
+      status: statusField.value,
+      queueId: queueField.value,
+      regionId: regionField.value,
+      teamMember: teamMemberField.value,
+      nextActionDate: nextActionDateField.value,
+      topicIds: topicsField.value,
+      articleIds: articlesField.value,
+    }
     await completeTaskEditWrite(
       () =>
         onEdit(
@@ -1071,14 +1102,14 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
             : {
                 title: taskTitle,
                 description: description,
-                statusId: editedStatusId,
-                substatusId: editedSubStatusId,
-                schedulingQueueId: editedQueueId,
-                regionId: editedRegionId,
-                teamMember: editedTeamMember,
-                nextActionDate: nextActionDateField.value,
-                topicIds: editedTopicIds,
-                articleIds: editedArticleIds,
+                statusId: sent.status.statusId,
+                substatusId: sent.status.substatusId,
+                schedulingQueueId: sent.queueId,
+                regionId: sent.regionId,
+                teamMember: sent.teamMember,
+                nextActionDate: sent.nextActionDate,
+                topicIds: sent.topicIds,
+                articleIds: sent.articleIds,
               }
         ),
       () => {
@@ -1094,7 +1125,13 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
           teamMember: teamMemberField.stored,
           topicIds: topicsField.stored,
         }
-        editFields.forEach(field => field.commitValue())
+        statusField.commit(sent.status)
+        queueField.commit(sent.queueId)
+        regionField.commit(sent.regionId)
+        teamMemberField.commit(sent.teamMember)
+        nextActionDateField.commit(sent.nextActionDate)
+        topicsField.commit(sent.topicIds)
+        articlesField.commit(sent.articleIds)
 
         const statusLabel = (id: string) =>
           statusOptions.find(s => s._id === id)?.status
@@ -1105,9 +1142,9 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
         const regionLabel = (id: string) =>
           regionOptions.find(r => r._id === id)?.regionName
 
-        if (editedStatusId !== was.status.statusId) {
+        if (sent.status.statusId !== was.status.statusId) {
           const oldStatus = statusLabel(was.status.statusId) ?? status
-          const newStatus = statusLabel(editedStatusId) || 'Unknown'
+          const newStatus = statusLabel(sent.status.statusId) || 'Unknown'
           logCaseUpdate(
             'status_change',
             `Changed status from "${oldStatus}" to "${newStatus}"`,
@@ -1117,10 +1154,10 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
           )
         }
 
-        if (editedSubStatusId !== was.status.substatusId) {
+        if (sent.status.substatusId !== was.status.substatusId) {
           const oldSubStatus =
             subStatusLabel(was.status.substatusId) ?? subStatus
-          const newSubStatus = subStatusLabel(editedSubStatusId) || 'Unknown'
+          const newSubStatus = subStatusLabel(sent.status.substatusId) || 'Unknown'
           logCaseUpdate(
             'substatus_change',
             `Changed sub-status from "${oldSubStatus}" to "${newSubStatus}"`,
@@ -1130,9 +1167,9 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
           )
         }
 
-        if (editedQueueId !== was.queueId) {
+        if (sent.queueId !== was.queueId) {
           const oldQueue = queueLabel(was.queueId) ?? schedulingQueue
-          const newQueue = queueLabel(editedQueueId) || 'Unknown'
+          const newQueue = queueLabel(sent.queueId) || 'Unknown'
           logCaseUpdate(
             'queue_change',
             `Changed scheduling queue from "${oldQueue}" to "${newQueue}"`,
@@ -1142,9 +1179,9 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
           )
         }
 
-        if (editedRegionId !== was.regionId) {
+        if (sent.regionId !== was.regionId) {
           const oldRegion = regionLabel(was.regionId) ?? region
-          const newRegion = regionLabel(editedRegionId) || 'Unknown'
+          const newRegion = regionLabel(sent.regionId) || 'Unknown'
           logCaseUpdate(
             'region_change',
             `Changed region from "${oldRegion}" to "${newRegion}"`,
@@ -1154,24 +1191,24 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
           )
         }
 
-        if (editedTeamMember !== was.teamMember) {
+        if (sent.teamMember !== was.teamMember) {
           logCaseUpdate(
             'assignment',
-            `Changed assignment from "${was.teamMember || 'Unassigned'}" to "${editedTeamMember || 'Unassigned'}"`,
+            `Changed assignment from "${was.teamMember || 'Unassigned'}" to "${sent.teamMember || 'Unassigned'}"`,
             'teamMember',
             was.teamMember || 'Unassigned',
-            editedTeamMember || 'Unassigned'
+            sent.teamMember || 'Unassigned'
           )
         }
 
-        if (!sameIds(editedTopicIds, was.topicIds)) {
+        if (!sameIds(sent.topicIds, was.topicIds)) {
           const topicLabels = (ids: readonly string[]) =>
             topicOptions
               .filter(t => ids.includes(t._id))
               .map(t => t.topic)
               .join(', ') || 'None'
           const oldTopics = topicLabels(was.topicIds)
-          const newTopics = topicLabels(editedTopicIds)
+          const newTopics = topicLabels(sent.topicIds)
           logCaseUpdate(
             'topic_change',
             `Changed topics from "${oldTopics}" to "${newTopics}"`,
@@ -1257,7 +1294,10 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 options={queueDropdownOptions}
                 value={editedQueueId}
                 onChange={value => queueField.set(value)}
-                styles={{ theme: styles?.theme || 'light' }}
+                styles={{
+                  theme: styles?.theme || 'light',
+                  disabled: isSavingEdit,
+                }}
               />
             </div>
           ) : (
@@ -1275,7 +1315,10 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 options={regionDropdownOptions}
                 value={editedRegionId}
                 onChange={value => regionField.set(value)}
-                styles={{ theme: styles?.theme || 'light' }}
+                styles={{
+                  theme: styles?.theme || 'light',
+                  disabled: isSavingEdit,
+                }}
               />
             </div>
           ) : (
@@ -1296,7 +1339,10 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                   // A new parent clears the child: the pair moves together.
                   statusField.set({ statusId: value, substatusId: '' })
                 }
-                styles={{ theme: styles?.theme || 'light' }}
+                styles={{
+                  theme: styles?.theme || 'light',
+                  disabled: isSavingEdit,
+                }}
               />
             </div>
           ) : (
@@ -1322,7 +1368,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                     }
                     styles={{
                       theme: styles?.theme || 'light',
-                      disabled: !editedStatusId,
+                      disabled: !editedStatusId || isSavingEdit,
                     }}
                   />
                 </div>
@@ -1379,7 +1425,10 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                     member ? `${member.firstName} ${member.lastName}` : ''
                   )
                 }}
-                styles={{ theme: styles?.theme || 'light' }}
+                styles={{
+                  theme: styles?.theme || 'light',
+                  disabled: isSavingEdit,
+                }}
               />
             </div>
           ) : (
@@ -1396,7 +1445,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
             <div className={cssStyles.editFieldWrap}>
               <MultiSelectChip
                 label="Topics"
-                defaultSelected={editedTopicIds}
+                value={editedTopicIds}
                 onChange={(selectedIds: string[]) =>
                   topicsField.set(selectedIds)
                 }
@@ -1404,7 +1453,10 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                   value: t.topic,
                   _id: t._id,
                 }))}
-                styles={{ theme: styles?.theme || 'light' }}
+                styles={{
+                  theme: styles?.theme || 'light',
+                  disabled: isSavingEdit,
+                }}
               />
             </div>
           ) : (
@@ -1421,7 +1473,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
             <div className={cssStyles.editFieldWrap}>
               <MultiSelectChip
                 label="KB Articles"
-                defaultSelected={editedArticleIds}
+                value={editedArticleIds}
                 onChange={(selectedIds: string[]) =>
                   articlesField.set(selectedIds)
                 }
@@ -1429,7 +1481,10 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                   value: a.articleTitle,
                   _id: a._id,
                 }))}
-                styles={{ theme: styles?.theme || 'light' }}
+                styles={{
+                  theme: styles?.theme || 'light',
+                  disabled: isSavingEdit,
+                }}
               />
             </div>
           ) : (
@@ -3361,12 +3416,12 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
 
   // Get linked articles (articles that are linked to this task): the stored
   // list, so a link this form just wrote shows before the host refreshes.
-  const storedArticleIds = articlesField.stored
+  const linkedArticleIds = articlesField.stored
   const linkedArticles = useMemo(() => {
     return knowledgebaseArticleOptions.filter(a =>
-      storedArticleIds.includes(a._id)
+      linkedArticleIds.includes(a._id)
     )
-  }, [knowledgebaseArticleOptions, storedArticleIds])
+  }, [knowledgebaseArticleOptions, linkedArticleIds])
 
   const renderKnowledgeBaseTab = () => {
     // If viewing a specific article
@@ -3379,9 +3434,14 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
 
       const handleToggleLinkCase = async () => {
         if (!canEditCompanyFields) return
-        const newArticleIds = isLinkedToCase
-          ? articlesField.stored.filter(id => id !== selectedArticleForView._id)
-          : [...articlesField.stored, selectedArticleForView._id]
+        const articleId = selectedArticleForView._id
+        const toggle = (ids: readonly string[]) =>
+          isLinkedToCase
+            ? ids.filter(id => id !== articleId)
+            : ids.includes(articleId)
+              ? [...ids]
+              : [...ids, articleId]
+        const newArticleIds = toggle(articlesField.stored)
         // Only the article list changes: every other field is sent as STORED,
         // so an unsaved edit-mode draft is never saved by a KB link.
         await completeTaskEditWrite(
@@ -3399,7 +3459,11 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
               articleIds: newArticleIds,
             }),
           () => {
-            articlesField.commit(newArticleIds)
+            // An article selection the user has open in the editor keeps
+            // their choice and gains the same link (or loses the same
+            // unlinked article), so their next Save neither drops it nor
+            // undoes this link.
+            articlesField.commit(newArticleIds, toggle)
             logCaseUpdate(
               isLinkedToCase
                 ? 'knowledgebase_removed'

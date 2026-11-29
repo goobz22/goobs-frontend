@@ -393,3 +393,121 @@ for (const editor of notesEditors) {
     expect(host!.querySelector<HTMLTextAreaElement>(editor.textarea)?.value).toBe('New note')
   })
 }
+
+// ---------------------------------------------------------------------------
+// Code review round 2 of goobs-frontend#87.
+// ---------------------------------------------------------------------------
+const editControlLabels = ['Queue', 'Region', 'Status', 'Substatus', 'Topics', 'KB Articles']
+function editControl(label: string): HTMLElement {
+  const found = host!.querySelector<HTMLElement>(`[role="combobox"][aria-label="${label}"]`)
+  if (!found) throw new Error('Expected edit control: ' + label)
+  return found
+}
+const isReadOnly = (control: HTMLElement) =>
+  control instanceof HTMLButtonElement ? control.disabled : control.tabIndex === -1
+
+test('every edit control is read-only while a Save is pending', async () => {
+  let finish: (() => void) | undefined
+  await mount({
+    ...withKnowledgebase(props(() => new Promise<void>(resolve => (finish = resolve)))),
+    topicOptions: [{ _id: 'topic-1', topic: 'Billing' }],
+  })
+  await click('Edit')
+  expect(editControlLabels.filter(label => isReadOnly(editControl(label)))).toEqual([])
+  await click('Save')
+  // A change made now would never be sent, yet would be kept as saved.
+  expect(editControlLabels.filter(label => !isReadOnly(editControl(label)))).toEqual([])
+  await act(async () => finish!())
+})
+
+test('linking an article while editing keeps the unsaved article selection, and Save sends both', async () => {
+  const calls: Record<string, unknown>[] = []
+  const rotate = { _id: 'kb-rotate', articleTitle: 'Rotate keys' }
+  await mount({
+    ...props(value => {
+      calls.push(value as Record<string, unknown>)
+    }),
+    knowledgebaseArticleOptions: [article, rotate],
+  })
+  await click('Edit')
+  await clickElement(editControl('KB Articles'))
+  await clickElement(
+    Array.from(document.querySelectorAll('[role="option"]')).find(option =>
+      option.textContent?.includes('Rotate keys')
+    ) ?? null
+  )
+  await linkArticleFromKnowledgebaseTab()
+  expect(calls[0]).toHaveProperty('articleIds', ['kb-reset'])
+  expect(editControl('KB Articles').textContent).toContain('Rotate keys')
+  expect(editControl('KB Articles').textContent).toContain('Reset password')
+  await click('Save')
+  expect(calls).toHaveLength(2)
+  expect([...(calls[1]!.articleIds as string[])].sort()).toEqual(['kb-reset', 'kb-rotate'])
+})
+
+test('a refusal with no message is still announced', async () => {
+  await mount(
+    props(async () => {
+      throw new Error()
+    })
+  )
+  await click('Edit')
+  await click('Save')
+  expect(alertText()).toContain('Unable to save task changes')
+})
+
+test('an empty stored status id falls back to the status label, like a missing one', async () => {
+  const calls: unknown[] = []
+  await mount({
+    ...props(value => {
+      calls.push(value)
+    }),
+    statusId: '',
+    substatusId: '',
+  })
+  await click('Edit')
+  await click('Save')
+  expect(calls[0]).toHaveProperty('statusId', 'closed')
+  expect(calls[0]).toHaveProperty('substatusId', 'closed-ready')
+})
+
+test('stored ids decide which same-named article, topic, queue and region the task has', async () => {
+  const calls: Record<string, unknown>[] = []
+  await mount({
+    ...props(value => {
+      calls.push(value as Record<string, unknown>)
+    }),
+    knowledgebaseArticleOptions: [
+      { _id: 'kb-1', articleTitle: 'Reset password' },
+      { _id: 'kb-2', articleTitle: 'Reset password' },
+    ],
+    knowledgebaseArticles: ['Reset password'],
+    articleIds: ['kb-2'],
+    topicOptions: [
+      { _id: 'topic-1', topic: 'Billing' },
+      { _id: 'topic-2', topic: 'Billing' },
+    ],
+    topics: ['Billing'],
+    topicIds: ['topic-2'],
+    schedulingQueueOptions: [
+      { _id: 'queue-1', queueName: 'Support' },
+      { _id: 'queue-2', queueName: 'Support' },
+    ],
+    schedulingQueue: 'Support',
+    schedulingQueueId: 'queue-2',
+    regionOptions: [
+      { _id: 'region-1', regionName: 'East' },
+      { _id: 'region-2', regionName: 'East' },
+    ],
+    region: 'East',
+    regionId: 'region-2',
+  })
+  await click('Edit')
+  await click('Save')
+  expect(calls[0]).toMatchObject({
+    articleIds: ['kb-2'],
+    topicIds: ['topic-2'],
+    schedulingQueueId: 'queue-2',
+    regionId: 'region-2',
+  })
+})

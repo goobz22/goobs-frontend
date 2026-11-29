@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useRef, useState } from 'react'
+import { refusalMessage } from '../../../../utils/refusalMessage'
 
 /**
  * One write's completion and error boundary, shared by every save in the task
@@ -44,7 +45,7 @@ export function useWriteBoundary(fallbackMessage: string): WriteBoundary {
         await write()
         saved = true
       } catch (failure) {
-        setError(failure instanceof Error ? failure.message : fallbackMessage)
+        setError(refusalMessage(failure, fallbackMessage))
       } finally {
         pendingRef.current = false
         setPending(false)

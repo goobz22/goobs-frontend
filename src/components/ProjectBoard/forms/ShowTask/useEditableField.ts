@@ -35,10 +35,14 @@ export interface EditableField<T> {
   set: (value: T) => void
   /** Drop the user's draft: the field shows `stored` again. */
   reset: () => void
-  /** A write of `value` succeeded: it is the stored value until props change. */
-  commit: (value: T) => void
-  /** A write of the field's current `value` succeeded (see `commit`). */
-  commitValue: () => void
+  /**
+   * A write of `value` succeeded: it is the stored value until props change.
+   * The draft is dropped, unless `rebaseDraft` is given: then a draft the user
+   * has open is kept, with the same change applied to it (a knowledge-base
+   * link made while the editor is open must neither discard the user's
+   * unsaved selection nor be undone by their next Save).
+   */
+  commit: (value: T, rebaseDraft?: (draft: T) => T) => void
 }
 
 type FieldState<T> = {
@@ -76,15 +80,12 @@ export function useEditableField<T>(
     []
   )
   const commit = useCallback(
-    (value: T) => setState(s => ({ ...s, committed: { value }, draft: null })),
-    []
-  )
-  const commitValue = useCallback(
-    () =>
+    (value: T, rebaseDraft?: (draft: T) => T) =>
       setState(s => ({
         ...s,
-        committed: { value: (s.draft ?? s.committed ?? { value: s.basis }).value },
-        draft: null,
+        committed: { value },
+        draft:
+          s.draft && rebaseDraft ? { value: rebaseDraft(s.draft.value) } : null,
       })),
     []
   )
@@ -96,7 +97,6 @@ export function useEditableField<T>(
     set,
     reset,
     commit,
-    commitValue,
   }
 }
 

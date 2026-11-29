@@ -9,6 +9,10 @@
  *
  * Every error-to-text conversion in src goes through here, so the rule cannot
  * fork (scripts/lint-refusal-message.ts).
+ *
+ * @param raised - Whatever the write rejected or threw with.
+ * @param fallback - The sentence to show when `raised` has no readable text.
+ * @returns The refusal's own message, or `fallback`.
  */
 export function refusalMessage(raised: unknown, fallback: string): string {
   if (raised instanceof Error && raised.message.trim()) return raised.message
