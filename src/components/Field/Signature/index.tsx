@@ -36,6 +36,9 @@ type Point = { x: number; y: number }
 /** A stroke not yet captured: its points, and the colour it was drawn in. */
 type Stroke = { color: CanvasRenderingContext2D['strokeStyle']; points: Point[] }
 
+const BASE_UNREADABLE_MESSAGE =
+  'The saved signature could not be shown. Clear it and sign again.'
+
 export interface SignatureFieldProps {
   /** The signature as a PNG data-URL, or '' when empty. */
   value?: string
@@ -149,6 +152,9 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
   // finishes loading after a later setup cleared the canvas is stale: dropped.
   const canvasGenerationRef = useRef(0)
   const [hasInk, setHasInk] = useState<boolean>(Boolean(value))
+  // The stored value could not be decoded (see paintBase). Cleared by a new
+  // capture, a clear, or a new value.
+  const [baseUnreadable, setBaseUnreadable] = useState(false)
   // External value changes (initial edit value, programmatic reset) decide the
   // signed/empty state during render, React's "adjust state when a prop
   // changes" pattern: setting it from the canvas effect below would start a
@@ -158,6 +164,7 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
   if ((value ?? '') !== syncedValue) {
     setSyncedValue(value ?? '')
     setHasInk(Boolean(value))
+    setBaseUnreadable(false)
   }
   // Screen-reader announcement channel. The signature surface is a pointer-only
   // <canvas> whose success/clear feedback is otherwise conveyed only by pixels
@@ -200,6 +207,7 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
     lastEmittedRef.current = dataUrl
     strokesRef.current = []
     setHasInk(true)
+    setBaseUnreadable(false)
     setAnnouncement('Signature captured.')
     emitRef.current.onChange?.(dataUrl)
     emitRef.current.onBlur?.()
@@ -227,7 +235,9 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
       }
       ctx.strokeStyle = penStyle
       paintingRef.current = false
-      if (captureWhenPaintedRef.current) capture()
+      // Mid-stroke, the waiting capture is left to endStroke: capturing now
+      // would emit a half-drawn stroke (and a blur) while the user draws.
+      if (captureWhenPaintedRef.current && !drawingRef.current) capture()
     }
     const base = lastEmittedRef.current
     if (!base) {
@@ -243,13 +253,17 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
       ctx.drawImage(img, 0, 0, rect.width, rect.height)
       land()
     }
-    // A base that cannot be decoded (corrupt, truncated, blocked) cannot be
-    // shown. The pad continues from the background and the ink, and the next
-    // capture replaces the broken value; a capture waiting for it runs now.
+    // A base that cannot be decoded (corrupt, truncated, or refused by the
+    // page's img-src policy) cannot be shown. The stored value is KEPT, never
+    // erased on the pad's own initiative: a strict img-src would otherwise
+    // wipe every stored signature the moment it is edited. The field says it
+    // cannot show it (it still counts as signed), the pad continues from the
+    // background and the ink, and the next capture or clear replaces it.
     img.onerror = () => {
       if (generation !== canvasGenerationRef.current) return
       lastEmittedRef.current = ''
-      setHasInk(strokesRef.current.length > 0)
+      setBaseUnreadable(true)
+      setAnnouncement(BASE_UNREADABLE_MESSAGE)
       land()
     }
     img.src = base
@@ -393,6 +407,7 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
     // Background only; an image still decoding is dropped.
     paintBase()
     setHasInk(false)
+    setBaseUnreadable(false)
     setAnnouncement('Signature cleared.')
     onChange?.('')
     onBlur?.()
@@ -423,7 +438,7 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
     <FieldShell
       label={label}
       helperText={helperText}
-      error={error}
+      error={error || (baseUnreadable ? BASE_UNREADABLE_MESSAGE : undefined)}
       disabled={disabled}
       required={required}
       dataField={dataField}

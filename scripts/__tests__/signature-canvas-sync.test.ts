@@ -334,15 +334,39 @@ test('a repaint still decoding when a stroke starts lands under the stroke, and 
   expectStateMatchesCanvas()
 })
 
-test('a stored signature that cannot be decoded never stops the pad from capturing', async () => {
+test('a stored signature that cannot be decoded is kept and flagged, and never blocks capture', async () => {
   const emitted: string[] = []
   const onChange = (value: string) => emitted.push(value)
   await render({ label: 'Signature', value: 'data:image/png;base64,BROKEN', onChange })
   await failImages()
-  // Nothing could be shown: the pad says it is empty, as it looks.
-  expectStateMatchesCanvas()
+  // The pad never erases a stored signature on its own (a strict img-src
+  // policy would otherwise wipe every signature on edit): the value stays,
+  // and the field says it cannot be shown.
+  expect(emitted).toEqual([])
+  expect(signed()).toBe(true)
+  expect(host!.textContent).toContain('could not be shown')
   await drawStroke()
   expect(emitted).toEqual([STROKE_PNG])
+  expect(host!.textContent).not.toContain('could not be shown')
+  expectStateMatchesCanvas()
+})
+
+test('a capture waiting for a decoding image never fires in the middle of the next stroke', async () => {
+  const emitted: string[] = []
+  const onChange = (value: string) => emitted.push(value)
+  await render({ label: 'Signature', value: SAVED, onChange })
+  await flushImages()
+  await resize()
+  // Stroke A ends while the repaint decodes: its capture waits.
+  await drawStroke()
+  // Stroke B starts, and the image lands while it is being drawn.
+  await pointer('pointerdown', 30, 30)
+  await flushImages()
+  expect(emitted).toEqual([])
+  await pointer('pointermove', 40, 40)
+  await pointer('pointerup', 40, 40)
+  expect(emitted).toEqual([STROKE_PNG])
+  expect(canvasContext().captures.at(-1)).toEqual([SAVED, 'ink'])
   expectStateMatchesCanvas()
 })
 
