@@ -49,7 +49,9 @@ function recordingContext(): RecordingContext {
     },
     drawImage(image: FakeImage) {
       ctx.content = image.src
-      ctx.layers.push(image.src)
+      // The component draws a captured PNG, which is opaque (it holds the
+      // background), over the whole canvas: it covers everything beneath.
+      ctx.layers = [image.src]
     },
     beginPath() {},
     moveTo() {},

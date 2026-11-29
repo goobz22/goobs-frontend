@@ -1,0 +1,17 @@
+/**
+ * The sentence to show for a refused write.
+ *
+ * A host may reject with an Error whose message is empty, or with something
+ * that is not an Error at all. Every caller renders its alert only when the
+ * text is non-empty, so passing such a message through would leave a refused
+ * save unannounced: the control re-enables and nothing says why. Anything
+ * without readable text therefore falls back to the caller's sentence.
+ *
+ * Every error-to-text conversion in src goes through here, so the rule cannot
+ * fork (scripts/lint-refusal-message.ts).
+ */
+export function refusalMessage(raised: unknown, fallback: string): string {
+  if (raised instanceof Error && raised.message.trim()) return raised.message
+  if (typeof raised === 'string' && raised.trim()) return raised
+  return fallback
+}
