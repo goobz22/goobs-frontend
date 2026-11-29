@@ -51,14 +51,11 @@
   "ignoreExportsUsedInFile": true,
 
   "entry": [
-    // THE PUBLISHED PACKAGE ENTRY. vite.config.ts builds `build.lib.entry` with
-    // `resolve(import.meta.dirname, 'src/index.ts')` — a computed expression, so knip's
-    // vite plugin cannot read the path out of it and reported src/index.ts (the barrel
-    // package.json `exports` points at) as an unused FILE, which in turn hid every public
-    // re-export from the graph. Declared here so the public API is a root: knip does not
-    // report exports OF an entry file, which is exactly right — src/index.ts IS the
-    // library's public surface.
-    "src/index.ts",
+    // THE PUBLISHED PACKAGE ENTRY (src/index.ts) is NOT listed: knip >= 6.49 resolves
+    // vite.config.ts's computed `build.lib.entry` itself and reported the hand-declared
+    // pattern as redundant (knip 6.38 could not, which is why it was listed before). It is
+    // still a root, so knip does not report exports OF it — src/index.ts IS the library's
+    // public surface. If a knip change ever drops it, it shows up as an unused FILE here.
 
     // package.json `lint:*` / `test` scripts shell these BY PATH (`bun scripts/lint-a11y.ts`
     // …), and the two runners then `import(pathToFileURL(join(dir, entry)))` every module in
