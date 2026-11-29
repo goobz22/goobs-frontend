@@ -27,15 +27,26 @@ import { useCallback, useState } from 'react'
  * The prop-change adjustment runs during render (React's "adjusting state when
  * a prop changes" pattern), so a stale value is never painted.
  */
+/** Where a write started: the record, and the host's value for the field then. */
+export interface WriteStart<T> {
+  recordId: string
+  basis: T
+}
+
 export interface EditableField<T> {
   stored: T
   value: T
   dirty: boolean
   /**
-   * The host's value as of this render. A write captures it when it starts
-   * and passes it to `commit` as `since`.
+   * `stored` is this form's own successful write, newer than the host's
+   * props: show it rather than the host's (lagging) labels.
    */
-  basis: T
+  ownWrite: boolean
+  /**
+   * Where a write starting now starts from. A write captures it when it
+   * starts and passes it to `commit` as `since`.
+   */
+  writeStart: WriteStart<T>
   /** The user changed the field in the editor. */
   set: (value: T) => void
   /** Drop the user's draft: the field shows `stored` again. */
@@ -43,10 +54,12 @@ export interface EditableField<T> {
   /**
    * A write of `value` succeeded: it is the stored value until props change.
    *
-   * `since` is the `basis` captured when the write started. If the host's
-   * value has moved since then (it refreshed while the write was pending: an
-   * optimistic update, a server-normalised value, someone else's edit), the
-   * host's value is newer and stays the stored value.
+   * `since` is the `writeStart` captured when the write started. A write for
+   * another record (the host switched records while it was pending) changes
+   * nothing here. If the host's value has moved since then (it refreshed
+   * while the write was pending: an optimistic update, a server-normalised
+   * value, someone else's edit), the host's value is newer and stays the
+   * stored value.
    *
    * The draft is dropped, unless `rebaseDraft` is given: then a draft the user
    * has open is kept, with the same change applied to it (a knowledge-base
@@ -55,7 +68,7 @@ export interface EditableField<T> {
    */
   commit: (
     value: T,
-    options: { since: T; rebaseDraft?: (draft: T) => T }
+    options: { since: WriteStart<T>; rebaseDraft?: (draft: T) => T }
   ) => void
 }
 
@@ -96,14 +109,23 @@ export function useEditableField<T>(
   const commit = useCallback(
     (
       value: T,
-      { since, rebaseDraft }: { since: T; rebaseDraft?: (draft: T) => T }
+      {
+        since,
+        rebaseDraft,
+      }: { since: WriteStart<T>; rebaseDraft?: (draft: T) => T }
     ) =>
-      setState(s => ({
-        ...s,
-        committed: same(s.basis, since) ? { value } : s.committed,
-        draft:
-          s.draft && rebaseDraft ? { value: rebaseDraft(s.draft.value) } : null,
-      })),
+      setState(s =>
+        s.recordId !== since.recordId
+          ? s
+          : {
+              ...s,
+              committed: same(s.basis, since.basis) ? { value } : s.committed,
+              draft:
+                s.draft && rebaseDraft
+                  ? { value: rebaseDraft(s.draft.value) }
+                  : null,
+            }
+      ),
     [same]
   )
   const stored = current.committed ? current.committed.value : propsValue
@@ -111,7 +133,8 @@ export function useEditableField<T>(
     stored,
     value: current.draft ? current.draft.value : stored,
     dirty: current.draft !== null,
-    basis: current.basis,
+    ownWrite: current.committed !== null,
+    writeStart: { recordId: current.recordId, basis: current.basis },
     set,
     reset,
     commit,

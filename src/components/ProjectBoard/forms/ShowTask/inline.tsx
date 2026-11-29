@@ -37,7 +37,7 @@ import DateField from '../../../Field/Date/DateField'
 import TimeField from '../../../Field/Time/TimeField'
 import { storedTaskStatusPair } from '../../utils/storedTaskStatusPair'
 import { sameIds, useEditableField } from './useEditableField'
-import { useWriteBoundary } from './useWriteBoundary'
+import { useLatestReporter, useWriteBoundary } from './useWriteBoundary'
 import { refusalMessage } from '../../../../utils/refusalMessage'
 import cssStyles from './ShowTask.module.css'
 
@@ -640,14 +640,12 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     requestAnimationFrame(() => tabRefs.current[next]?.focus())
   }
   const [isEditMode, setIsEditMode] = useState(false)
-  // Task writes (edit Save, KB link, resolution Save) share one boundary.
+  // Task writes (edit Save, KB link, resolution Save) share one boundary,
+  // keyed to the task: a host may switch tasks while a write is in flight.
   const taskWrite = useWriteBoundary(
-    'Unable to save task changes. Please retry.'
+    'Unable to save task changes. Please retry.',
+    taskId
   )
-  const isSavingEdit = taskWrite.pending
-  const editError = taskWrite.error
-  const setEditError = taskWrite.setError
-  const completeTaskEditWrite = taskWrite.run
 
   /**
    * The company's side of the ticket — status workflow, sub-status, assigned
@@ -672,6 +670,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
   const [editingCommentId, setEditingCommentId] = useState<string | null>(null)
   const [editingCommentText, setEditingCommentText] = useState('')
   const [commentError, setCommentError] = useState<string | null>(null)
+  const beginCommentReport = useLatestReporter(setCommentError)
   const [editCommentError, setEditCommentError] = useState<string | null>(null)
   const [isSubmittingComment, setIsSubmittingComment] = useState(false)
   const [isSavingComment, setIsSavingComment] = useState(false)
@@ -696,6 +695,10 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
   const [schedulingView, setSchedulingView] = useState<
     'list' | 'form' | 'details' | 'reschedule'
   >('list')
+  const goToSchedulingView = (view: typeof schedulingView) => {
+    setMeetingError(null)
+    setSchedulingView(view)
+  }
   const [selectedMeeting, setSelectedMeeting] = useState<TaskMeeting | null>(
     null
   )
@@ -712,6 +715,11 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
   const [meetingNotes, setMeetingNotes] = useState('')
   const [meetingError, setMeetingError] = useState<string | null>(null)
   const [isSubmittingMeeting, setIsSubmittingMeeting] = useState(false)
+  // One meeting write at a time, synchronously (two clicks before a
+  // re-render still write once); its refusal and history failure are shown
+  // in the scheduling tab, latest write only.
+  const meetingWritePending = useRef(false)
+  const beginMeetingReport = useLatestReporter(setMeetingError)
   const [cancelReason, setCancelReason] = useState('')
   // Reschedule state
   const [rescheduleDate, setRescheduleDate] = useState<Date | null>(null)
@@ -814,6 +822,40 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     topicsField,
     articlesField,
   ]
+  const statusLabel = (id: string) =>
+    statusOptions.find(s => s._id === id)?.status
+  const subStatusLabel = (id: string) =>
+    subStatusOptions.find(s => s._id === id)?.subStatus
+  const queueLabel = (id: string) =>
+    schedulingQueueOptions.find(q => q._id === id)?.queueName
+  const regionLabel = (id: string) =>
+    regionOptions.find(r => r._id === id)?.regionName
+  // What the read-only sidebar and details show: this form's own successful
+  // write until the host's props catch up (ownWrite), else the host's labels.
+  // Edit opens on the stored values, so what is shown is what is edited.
+  const shownStatus = statusField.ownWrite
+    ? (statusLabel(statusField.stored.statusId) ?? status)
+    : status
+  const shownSubStatus = statusField.ownWrite
+    ? (subStatusLabel(statusField.stored.substatusId) ?? '')
+    : subStatus
+  const shownQueue = queueField.ownWrite
+    ? (queueLabel(queueField.stored) ?? schedulingQueue)
+    : schedulingQueue
+  const shownRegion = regionField.ownWrite
+    ? (regionLabel(regionField.stored) ?? region)
+    : region
+  const shownTeamMember = teamMemberField.stored
+  const shownTopics = topicsField.ownWrite
+    ? topicOptions
+        .filter(t => topicsField.stored.includes(t._id))
+        .map(t => t.topic)
+    : topics
+  const shownArticles = articlesField.ownWrite
+    ? knowledgebaseArticleOptions
+        .filter(a => articlesField.stored.includes(a._id))
+        .map(a => a.articleTitle)
+    : knowledgebaseArticles
   const editedStatusId = statusField.value.statusId
   const editedSubStatusId = statusField.value.substatusId
   const editedQueueId = queueField.value
@@ -842,7 +884,8 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     associatedCompanyId ?? ''
   )
   const companyNotesWrite = useWriteBoundary(
-    'Unable to save the company notes. Please retry.'
+    'Unable to save the company notes. Please retry.',
+    associatedCompanyId ?? ''
   )
   const [isEditingCustomerNotes, setIsEditingCustomerNotes] = useState(false)
   const customerNotesField = useEditableField(
@@ -850,7 +893,8 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     associatedCustomerId ?? ''
   )
   const customerNotesWrite = useWriteBoundary(
-    'Unable to save the customer notes. Please retry.'
+    'Unable to save the customer notes. Please retry.',
+    associatedCustomerId ?? ''
   )
 
   // Resolution tab state
@@ -888,16 +932,21 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     setIsSidebarCollapsed(false)
   }
 
-  const reportCaseHistoryFailure = (error: unknown) => {
-    setEditError(
-      `Changes saved, but the case history could not be updated: ${
-        refusalMessage(error, 'no reason was given')
-      }`
-    )
-  }
+  // A history failure follows a write that already succeeded: it is shown as
+  // exactly that, by the surface that made the write (its `report`).
+  const reportHistoryFailure =
+    (report: (message: string) => void) => (error: unknown) =>
+      report(
+        `Changes saved, but the case history could not be updated: ${refusalMessage(
+          error,
+          'no reason was given'
+        )}`
+      )
 
-  // Helper function to log case updates for audit trail
+  // Helper function to log case updates for audit trail. `report` is where a
+  // failure to record the entry is shown: the write's own surface.
   const logCaseUpdate = (
+    report: (message: string) => void,
     updateType: CaseUpdate['updateType'],
     description: string,
     fieldChanged?: string,
@@ -930,10 +979,10 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
       // failed save, and never left as an unhandled rejection.
       try {
         void Promise.resolve(onCaseUpdate(taskId, caseUpdateData)).catch(
-          reportCaseHistoryFailure
+          reportHistoryFailure(report)
         )
       } catch (error) {
-        reportCaseHistoryFailure(error)
+        reportHistoryFailure(report)(error)
       }
     }
   }
@@ -1094,7 +1143,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     // A pending write (a KB link, a resolution save) must settle first, or
     // the editor would open on values that write is about to change.
     if (!canWriteTask || taskWrite.isPending()) return
-    setEditError(null)
+    taskWrite.setError(null)
     editFields.forEach(field => field.reset())
     setIsEditMode(true)
   }
@@ -1128,15 +1177,15 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     // The host's values as this write starts: a newer host value wins over
     // what this write sent (useEditableField's commit).
     const since = {
-      status: statusField.basis,
-      queueId: queueField.basis,
-      regionId: regionField.basis,
-      teamMember: teamMemberField.basis,
-      nextActionDate: nextActionDateField.basis,
-      topicIds: topicsField.basis,
-      articleIds: articlesField.basis,
+      status: statusField.writeStart,
+      queueId: queueField.writeStart,
+      regionId: regionField.writeStart,
+      teamMember: teamMemberField.writeStart,
+      nextActionDate: nextActionDateField.writeStart,
+      topicIds: topicsField.writeStart,
+      articleIds: articlesField.writeStart,
     }
-    await completeTaskEditWrite(
+    await taskWrite.run(
       () =>
         onEdit(
           viewerIsCustomer
@@ -1156,8 +1205,8 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 articleIds: sent.articleIds,
               }
         ),
-      () => {
-        setIsEditMode(false)
+      context => {
+        if (context.current) setIsEditMode(false)
         if (!fieldsSent) return
         statusField.commit(sent.status, { since: since.status })
         queueField.commit(sent.queueId, { since: since.queueId })
@@ -1169,19 +1218,11 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
         topicsField.commit(sent.topicIds, { since: since.topicIds })
         articlesField.commit(sent.articleIds, { since: since.articleIds })
 
-        const statusLabel = (id: string) =>
-          statusOptions.find(s => s._id === id)?.status
-        const subStatusLabel = (id: string) =>
-          subStatusOptions.find(s => s._id === id)?.subStatus
-        const queueLabel = (id: string) =>
-          schedulingQueueOptions.find(q => q._id === id)?.queueName
-        const regionLabel = (id: string) =>
-          regionOptions.find(r => r._id === id)?.regionName
-
         if (sent.status.statusId !== was.status.statusId) {
           const oldStatus = statusLabel(was.status.statusId) ?? status
           const newStatus = statusLabel(sent.status.statusId) || 'Unknown'
           logCaseUpdate(
+            context.report,
             'status_change',
             `Changed status from "${oldStatus}" to "${newStatus}"`,
             'status',
@@ -1195,6 +1236,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
             subStatusLabel(was.status.substatusId) ?? subStatus
           const newSubStatus = subStatusLabel(sent.status.substatusId) || 'Unknown'
           logCaseUpdate(
+            context.report,
             'substatus_change',
             `Changed sub-status from "${oldSubStatus}" to "${newSubStatus}"`,
             'subStatus',
@@ -1207,6 +1249,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
           const oldQueue = queueLabel(was.queueId) ?? schedulingQueue
           const newQueue = queueLabel(sent.queueId) || 'Unknown'
           logCaseUpdate(
+            context.report,
             'queue_change',
             `Changed scheduling queue from "${oldQueue}" to "${newQueue}"`,
             'schedulingQueue',
@@ -1219,6 +1262,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
           const oldRegion = regionLabel(was.regionId) ?? region
           const newRegion = regionLabel(sent.regionId) || 'Unknown'
           logCaseUpdate(
+            context.report,
             'region_change',
             `Changed region from "${oldRegion}" to "${newRegion}"`,
             'region',
@@ -1229,6 +1273,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
 
         if (sent.teamMember !== was.teamMember) {
           logCaseUpdate(
+            context.report,
             'assignment',
             `Changed assignment from "${was.teamMember || 'Unassigned'}" to "${sent.teamMember || 'Unassigned'}"`,
             'teamMember',
@@ -1246,6 +1291,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
           const oldTopics = topicLabels(was.topicIds)
           const newTopics = topicLabels(sent.topicIds)
           logCaseUpdate(
+            context.report,
             'topic_change',
             `Changed topics from "${oldTopics}" to "${newTopics}"`,
             'topics',
@@ -1259,7 +1305,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
 
   const handleCancelEdit = () => {
     if (taskWrite.isPending()) return
-    setEditError(null)
+    taskWrite.setError(null)
     // Drop every draft: each field shows its stored value again.
     editFields.forEach(field => field.reset())
     setIsEditMode(false)
@@ -1332,14 +1378,14 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 onChange={value => queueField.set(value)}
                 styles={{
                   theme: styles?.theme || 'light',
-                  disabled: isSavingEdit,
+                  disabled: taskWrite.pending,
                 }}
               />
             </div>
           ) : (
             <div className={cssStyles.fieldRow}>
               <div className={cssStyles.fieldLabel}>Queue</div>
-              <div className={cssStyles.fieldValue}>{schedulingQueue}</div>
+              <div className={cssStyles.fieldValue}>{shownQueue}</div>
             </div>
           )}
 
@@ -1353,14 +1399,16 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 onChange={value => regionField.set(value)}
                 styles={{
                   theme: styles?.theme || 'light',
-                  disabled: isSavingEdit,
+                  disabled: taskWrite.pending,
                 }}
               />
             </div>
           ) : (
             <div className={cssStyles.fieldRow}>
               <div className={cssStyles.fieldLabel}>Region</div>
-              <div className={cssStyles.fieldValue}>{region || 'Not set'}</div>
+              <div className={cssStyles.fieldValue}>
+                {shownRegion || 'Not set'}
+              </div>
             </div>
           )}
 
@@ -1377,14 +1425,14 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 }
                 styles={{
                   theme: styles?.theme || 'light',
-                  disabled: isSavingEdit,
+                  disabled: taskWrite.pending,
                 }}
               />
             </div>
           ) : (
             <div className={cssStyles.fieldRow}>
               <div className={cssStyles.fieldLabel}>Status</div>
-              <div className={cssStyles.fieldValue}>{status}</div>
+              <div className={cssStyles.fieldValue}>{shownStatus}</div>
             </div>
           )}
 
@@ -1404,15 +1452,17 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                     }
                     styles={{
                       theme: styles?.theme || 'light',
-                      disabled: !editedStatusId || isSavingEdit,
+                      disabled: !editedStatusId || taskWrite.pending,
                     }}
                   />
                 </div>
               )
-            : subStatus && (
+            : shownSubStatus && (
                 <div className={cssStyles.fieldRow}>
                   <div className={cssStyles.fieldLabel}>Substatus</div>
-                  <div className={cssStyles.fieldValue}>{subStatus}</div>
+                  <div className={cssStyles.fieldValue}>
+                    {shownSubStatus}
+                  </div>
                 </div>
               )}
 
@@ -1463,15 +1513,15 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 }}
                 styles={{
                   theme: styles?.theme || 'light',
-                  disabled: isSavingEdit,
+                  disabled: taskWrite.pending,
                 }}
               />
             </div>
           ) : (
-            teamMemberAssigned && (
+            shownTeamMember && (
               <div className={cssStyles.fieldRow}>
                 <div className={cssStyles.fieldLabel}>Assigned To</div>
-                <div className={cssStyles.fieldValue}>{teamMemberAssigned}</div>
+                <div className={cssStyles.fieldValue}>{shownTeamMember}</div>
               </div>
             )
           )}
@@ -1491,15 +1541,17 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 }))}
                 styles={{
                   theme: styles?.theme || 'light',
-                  disabled: isSavingEdit,
+                  disabled: taskWrite.pending,
                 }}
               />
             </div>
           ) : (
-            topics.length > 0 && (
+            shownTopics.length > 0 && (
               <div className={cssStyles.fieldRow}>
                 <div className={cssStyles.fieldLabel}>Topics</div>
-                <div className={cssStyles.fieldValue}>{topics.join(', ')}</div>
+                <div className={cssStyles.fieldValue}>
+                  {shownTopics.join(', ')}
+                </div>
               </div>
             )
           )}
@@ -1519,16 +1571,16 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 }))}
                 styles={{
                   theme: styles?.theme || 'light',
-                  disabled: isSavingEdit,
+                  disabled: taskWrite.pending,
                 }}
               />
             </div>
           ) : (
-            knowledgebaseArticles.length > 0 && (
+            shownArticles.length > 0 && (
               <div className={cssStyles.fieldRow}>
                 <div className={cssStyles.fieldLabel}>KB Articles</div>
                 <div className={cssStyles.fieldValue}>
-                  {knowledgebaseArticles.join(', ')}
+                  {shownArticles.join(', ')}
                 </div>
               </div>
             )
@@ -1553,8 +1605,8 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                     )}
                     data-action="save"
                     onClick={handleSaveEdit}
-                    disabled={isSavingEdit}
-                    aria-busy={isSavingEdit}
+                    disabled={taskWrite.pending}
+                    aria-busy={taskWrite.pending}
                   >
                     Save
                   </button>
@@ -1566,7 +1618,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                     )}
                     data-action="cancel"
                     onClick={handleCancelEdit}
-                    disabled={isSavingEdit}
+                    disabled={taskWrite.pending}
                   >
                     Cancel
                   </button>
@@ -1581,7 +1633,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                     )}
                     data-action="edit"
                     onClick={handleEditClick}
-                    disabled={isSavingEdit}
+                    disabled={taskWrite.pending}
                   >
                     Edit
                   </button>
@@ -1633,13 +1685,14 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
       const companyId = associatedCompanyId
       const previous = companyNotesField.stored
       const next = companyNotesField.value
-      const since = companyNotesField.basis
+      const since = companyNotesField.writeStart
       await companyNotesWrite.run(
         () => onUpdateCompanyNotes(companyId, next),
-        () => {
+        context => {
           companyNotesField.commit(next, { since })
-          setIsEditingCompanyNotes(false)
+          if (context.current) setIsEditingCompanyNotes(false)
           logCaseUpdate(
+            context.report,
             'customer_notes_update',
             `Updated company internal notes`,
             'companyInternalNotes',
@@ -1656,13 +1709,14 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
       const customerId = associatedCustomerId
       const previous = customerNotesField.stored
       const next = customerNotesField.value
-      const since = customerNotesField.basis
+      const since = customerNotesField.writeStart
       await customerNotesWrite.run(
         () => onUpdateCustomerNotes(customerId, next),
-        () => {
+        context => {
           customerNotesField.commit(next, { since })
-          setIsEditingCustomerNotes(false)
+          if (context.current) setIsEditingCustomerNotes(false)
           logCaseUpdate(
+            context.report,
             'customer_notes_update',
             `Updated customer internal notes`,
             'customerInternalNotes',
@@ -1721,18 +1775,20 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
               <div className={cssStyles.fieldValue}>{description}</div>
             </div>
 
-            {topics.length > 0 && (
+            {shownTopics.length > 0 && (
               <div className={cssStyles.fieldRow}>
                 <div className={cssStyles.fieldLabel}>Topics</div>
-                <div className={cssStyles.fieldValue}>{topics.join(', ')}</div>
+                <div className={cssStyles.fieldValue}>
+                  {shownTopics.join(', ')}
+                </div>
               </div>
             )}
 
-            {knowledgebaseArticles.length > 0 && (
+            {shownArticles.length > 0 && (
               <div className={cssStyles.fieldRow}>
                 <div className={cssStyles.fieldLabel}>KB Articles</div>
                 <div className={cssStyles.fieldValue}>
-                  {knowledgebaseArticles.join(', ')}
+                  {shownArticles.join(', ')}
                 </div>
               </div>
             )}
@@ -1741,7 +1797,10 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
 
         {/* Staff-private company record; never render it to a customer audience. */}
         {associatedCompanyId && !viewerIsCustomer && (
-          <div className={cx(cssStyles.card, cssStyles.cardSpacedTop)}>
+          <div
+            data-notes="company"
+            className={cx(cssStyles.card, cssStyles.cardSpacedTop)}
+          >
             <div className={cssStyles.notesHeaderRow}>
               <div
                 className={cx(
@@ -1777,6 +1836,12 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
               use the Comments tab.
             </p>
 
+            {companyNotesWrite.error && (
+              <div role="alert" className={cssStyles.errorBanner}>
+                {companyNotesWrite.error}
+              </div>
+            )}
+
             {/* Edit Company Notes Form */}
             {isEditingCompanyNotes ? (
               <div className={cssStyles.notesEditForm}>
@@ -1788,11 +1853,6 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                   aria-label="Internal company notes"
                   className={cssStyles.notesTextarea}
                 />
-                {companyNotesWrite.error && (
-                  <div role="alert" className={cssStyles.errorBanner}>
-                    {companyNotesWrite.error}
-                  </div>
-                )}
                 <div className={cssStyles.notesFormActions}>
                   <button
                     data-action="save"
@@ -1849,7 +1909,10 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
             and visible to both sides. The server refuses the write independently;
             this is the rendering half of the same rule. */}
         {associatedCustomerId && !viewerIsCustomer && (
-          <div className={cx(cssStyles.card, cssStyles.cardSpacedTop)}>
+          <div
+            data-notes="customer"
+            className={cx(cssStyles.card, cssStyles.cardSpacedTop)}
+          >
             <div className={cssStyles.notesHeaderRow}>
               <div
                 className={cx(
@@ -1885,6 +1948,12 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
               use the Comments tab.
             </p>
 
+            {customerNotesWrite.error && (
+              <div role="alert" className={cssStyles.errorBanner}>
+                {customerNotesWrite.error}
+              </div>
+            )}
+
             {/* Edit Customer Notes Form */}
             {isEditingCustomerNotes ? (
               <div className={cssStyles.notesEditForm}>
@@ -1896,11 +1965,6 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                   aria-label="Internal customer notes"
                   className={cssStyles.notesTextarea}
                 ></textarea>
-                {customerNotesWrite.error && (
-                  <div role="alert" className={cssStyles.errorBanner}>
-                    {customerNotesWrite.error}
-                  </div>
-                )}
                 <div className={cssStyles.notesFormActions}>
                   <button
                     data-action="save"
@@ -2015,11 +2079,16 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
       commentPending.current = true
       setIsSubmittingComment(true)
       setCommentError(null)
+      const latestReport = beginCommentReport()
+      const report = (message: string) => {
+        if (commentTask.current === taskId) latestReport(message)
+      }
       try {
         if (commentSection === 'internal') {
           // Prefix with [INTERNAL] for internal notes
           await onComment(`[INTERNAL] ${text}`, taskId)
           logCaseUpdate(
+            report,
             'internal_comment',
             `Added internal comment`,
             'internalComment',
@@ -2030,6 +2099,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
         } else {
           await onComment(text, taskId)
           logCaseUpdate(
+            report,
             'comment',
             `Added external comment`,
             'comment',
@@ -2479,7 +2549,8 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
   const handleScheduleMeeting = async () => {
     // Capability gate, not just a null check: a denying meetingPermissions map
     // must stop the action too, not only hide the button.
-    if (!canScheduleMeeting || !onScheduleMeeting) return
+    if (!canScheduleMeeting || !onScheduleMeeting || meetingWritePending.current)
+      return
 
     // Validation
     if (!meetingTitle.trim()) {
@@ -2499,6 +2570,8 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
       return
     }
 
+    const report = beginMeetingReport()
+    meetingWritePending.current = true
     setIsSubmittingMeeting(true)
     setMeetingError(null)
 
@@ -2533,68 +2606,103 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
         taskId,
       })
 
+      resetMeetingForm()
+      goToSchedulingView('list')
+
       // Log case update for meeting scheduled
       logCaseUpdate(
+        report,
         'meeting_scheduled',
         `Scheduled ${meetingType} meeting with ${meetingAttendeeName} for ${formatLocalDateTime(startDateTime)}`,
         'meeting',
         undefined,
         `${meetingTitle} - ${formatLocalDateTime(startDateTime)}`
       )
-
-      resetMeetingForm()
-      setSchedulingView('list')
     } catch (err) {
       setMeetingError(
         refusalMessage(err, 'Failed to schedule meeting')
       )
     } finally {
+      meetingWritePending.current = false
       setIsSubmittingMeeting(false)
     }
   }
 
   // Meeting cancel handler
   const handleCancelMeetingAction = async (meetingId: string) => {
-    if (!canCancelMeeting || !onCancelMeeting) return
+    if (!canCancelMeeting || !onCancelMeeting || meetingWritePending.current)
+      return
     const meeting = meetings.find(m => m._id === meetingId)
-    await onCancelMeeting(meetingId, cancelReason)
+    const report = beginMeetingReport()
+    meetingWritePending.current = true
+    setIsSubmittingMeeting(true)
+    setMeetingError(null)
+    try {
+      await onCancelMeeting(meetingId, cancelReason)
+    } catch (err) {
+      setMeetingError(refusalMessage(err, 'Failed to cancel the meeting'))
+      return
+    } finally {
+      meetingWritePending.current = false
+      setIsSubmittingMeeting(false)
+    }
+
+    setCancelReason('')
+    setSelectedMeeting(null)
+    goToSchedulingView('list')
 
     // Log case update for meeting cancelled
     logCaseUpdate(
+      report,
       'meeting_cancelled',
       `Cancelled meeting: ${meeting?.eventTypeName || 'Unknown'}`,
       'meeting',
       meeting?.eventTypeName,
       `Cancelled - Reason: ${cancelReason || 'No reason provided'}`
     )
-
-    setCancelReason('')
-    setSelectedMeeting(null)
-    setSchedulingView('list')
   }
 
   // Meeting confirm handler
   const handleConfirmMeetingAction = async (meetingId: string) => {
-    if (!canConfirmMeeting || !onConfirmMeeting) return
+    if (!canConfirmMeeting || !onConfirmMeeting || meetingWritePending.current)
+      return
     const meeting = meetings.find(m => m._id === meetingId)
-    await onConfirmMeeting(meetingId)
+    const report = beginMeetingReport()
+    meetingWritePending.current = true
+    setIsSubmittingMeeting(true)
+    setMeetingError(null)
+    try {
+      await onConfirmMeeting(meetingId)
+    } catch (err) {
+      setMeetingError(refusalMessage(err, 'Failed to confirm the meeting'))
+      return
+    } finally {
+      meetingWritePending.current = false
+      setIsSubmittingMeeting(false)
+    }
+
+    setSelectedMeeting(null)
+    goToSchedulingView('list')
 
     // Log case update for meeting confirmed
     logCaseUpdate(
+      report,
       'meeting_confirmed',
       `Confirmed meeting: ${meeting?.eventTypeName || 'Unknown'}`,
       'meeting',
       undefined,
       `Confirmed - ${formatLocalDateTime(meeting?.startTime || '')}`
     )
-
-    setSelectedMeeting(null)
-    setSchedulingView('list')
   }
 
   // Meeting reschedule handler
   const handleRescheduleMeetingAction = async () => {
-    if (!canRescheduleMeeting || !onRescheduleMeeting || !selectedMeeting)
+    if (
+      !canRescheduleMeeting ||
+      !onRescheduleMeeting ||
+      !selectedMeeting ||
+      meetingWritePending.current
+    )
       return
 
     if (!rescheduleDate || !rescheduleTime) {
@@ -2602,6 +2710,8 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
       return
     }
 
+    const report = beginMeetingReport()
+    meetingWritePending.current = true
     setIsSubmittingMeeting(true)
     setMeetingError(null)
 
@@ -2625,25 +2735,27 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
         newEndDateTime.toISOString()
       )
 
+      setRescheduleDate(null)
+      setRescheduleTime(null)
+      setRescheduleDuration('30')
+      setSelectedMeeting(null)
+      goToSchedulingView('list')
+
       // Log case update for meeting rescheduled
       logCaseUpdate(
+        report,
         'meeting_rescheduled',
         `Rescheduled meeting: ${selectedMeeting.eventTypeName}`,
         'meeting',
         formatLocalDateTime(originalStart),
         formatLocalDateTime(newStartDateTime)
       )
-
-      setRescheduleDate(null)
-      setRescheduleTime(null)
-      setRescheduleDuration('30')
-      setSelectedMeeting(null)
-      setSchedulingView('list')
     } catch (err) {
       setMeetingError(
         refusalMessage(err, 'Failed to reschedule meeting')
       )
     } finally {
+      meetingWritePending.current = false
       setIsSubmittingMeeting(false)
     }
   }
@@ -2738,7 +2850,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
               data-action="cancel"
               onClick={() => {
                 resetMeetingForm()
-                setSchedulingView('list')
+                goToSchedulingView('list')
               }}
               className={cx(cssStyles.button, cssStyles.tinyButtonPad)}
             >
@@ -2920,7 +3032,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
               data-action="cancel"
               onClick={() => {
                 resetMeetingForm()
-                setSchedulingView('list')
+                goToSchedulingView('list')
               }}
               disabled={isSubmittingMeeting}
               className={cx(
@@ -2977,13 +3089,19 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
               data-action="back"
               onClick={() => {
                 setSelectedMeeting(null)
-                setSchedulingView('list')
+                goToSchedulingView('list')
               }}
               className={cx(cssStyles.button, cssStyles.tinyButtonPad)}
             >
               Back to List
             </button>
           </div>
+
+          {meetingError && (
+            <div className={cssStyles.errorBanner} role="alert">
+              {meetingError}
+            </div>
+          )}
 
           {/* Status Badge */}
           <div className={cssStyles.statusBadgeWrap}>
@@ -3062,6 +3180,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
             {isPending && canConfirmMeeting && (
               <button
                 data-action="confirm"
+                disabled={isSubmittingMeeting}
                 onClick={() => handleConfirmMeetingAction(selectedMeeting._id)}
                 className={cx(cssStyles.button, cssStyles.confirmButton)}
               >
@@ -3073,7 +3192,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 data-action="reschedule"
                 onClick={() => {
                   initializeRescheduleForm(selectedMeeting)
-                  setSchedulingView('reschedule')
+                  goToSchedulingView('reschedule')
                 }}
                 className={cx(cssStyles.button, cssStyles.amberButton)}
               >
@@ -3083,6 +3202,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
             {isActive && isUpcoming && canCancelMeeting && (
               <button
                 data-action="cancel-meeting"
+                disabled={isSubmittingMeeting}
                 onClick={() => handleCancelMeetingAction(selectedMeeting._id)}
                 className={cx(cssStyles.button, cssStyles.dangerButton)}
               >
@@ -3114,7 +3234,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 setRescheduleTime(null)
                 setRescheduleDuration('30')
                 setMeetingError(null)
-                setSchedulingView('details')
+                goToSchedulingView('details')
               }}
               className={cx(cssStyles.button, cssStyles.tinyButtonPad)}
             >
@@ -3240,7 +3360,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 setRescheduleTime(null)
                 setRescheduleDuration('30')
                 setMeetingError(null)
-                setSchedulingView('details')
+                goToSchedulingView('details')
               }}
               disabled={isSubmittingMeeting}
               className={cx(
@@ -3291,6 +3411,12 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
           <span>Meetings ({taskMeetings.length})</span>
         </div>
 
+        {meetingError && (
+          <div className={cssStyles.errorBanner} role="alert">
+            {meetingError}
+          </div>
+        )}
+
         {/* Booking Requests section — shown at top for employee variant when there are pending meetings */}
         {variant === 'employee' && bookingRequests.length > 0 && (
           <div className={cssStyles.bookingSection}>
@@ -3321,6 +3447,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                     {canConfirmMeeting && (
                       <button
                         data-action="confirm"
+                        disabled={isSubmittingMeeting}
                         onClick={() => handleConfirmMeetingAction(meeting._id)}
                         className={cx(
                           cssStyles.button,
@@ -3337,7 +3464,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                         data-action="reschedule"
                         onClick={() => {
                           setSelectedMeeting(meeting)
-                          setSchedulingView('reschedule')
+                          goToSchedulingView('reschedule')
                         }}
                         className={cx(
                           cssStyles.button,
@@ -3352,6 +3479,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                     {canCancelMeeting && (
                       <button
                         data-action="cancel-meeting"
+                        disabled={isSubmittingMeeting}
                         onClick={() => handleCancelMeetingAction(meeting._id)}
                         className={cx(
                           cssStyles.button,
@@ -3379,7 +3507,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 data-action="add"
                 onClick={() => {
                   setMeetingTitle(`Meeting: ${taskTitle}`)
-                  setSchedulingView('form')
+                  goToSchedulingView('form')
                 }}
                 className={cx(
                   cssStyles.button,
@@ -3396,7 +3524,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
               const statusColors = getMeetingStatusColor(meeting.status)
               const openMeeting = () => {
                 setSelectedMeeting(meeting)
-                setSchedulingView('details')
+                goToSchedulingView('details')
               }
               return (
                 <div
@@ -3480,10 +3608,10 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
               ? [...ids]
               : [...ids, articleId]
         const newArticleIds = toggle(articlesField.stored)
-        const since = articlesField.basis
+        const since = articlesField.writeStart
         // Only the article list changes: every other field is sent as STORED,
         // so an unsaved edit-mode draft is never saved by a KB link.
-        await completeTaskEditWrite(
+        await taskWrite.run(
           () =>
             onEdit({
               title: taskTitle,
@@ -3496,13 +3624,14 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
               topicIds: topicsField.stored,
               articleIds: newArticleIds,
             }),
-          () => {
+          context => {
             // An article selection the user has open in the editor keeps
             // their choice and gains the same link (or loses the same
             // unlinked article), so their next Save neither drops it nor
             // undoes this link.
             articlesField.commit(newArticleIds, { since, rebaseDraft: toggle })
             logCaseUpdate(
+              context.report,
               isLinkedToCase
                 ? 'knowledgebase_removed'
                 : 'knowledgebase_attached',
@@ -3534,7 +3663,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 type="button"
                 data-action="toggle"
                 onClick={handleToggleLinkCase}
-                disabled={isSavingEdit}
+                disabled={taskWrite.pending}
                 className={cssStyles.kbLinkButton}
                 data-linked={isLinkedToCase ? 'true' : undefined}
               >
@@ -3890,17 +4019,17 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                   <button
                     data-action="cancel"
                     onClick={() => setIsEditingResolution(false)}
-                    disabled={isSavingEdit}
+                    disabled={taskWrite.pending}
                     className={cssStyles.smallCancelButton}
                   >
                     Cancel
                   </button>
                   <button
                     data-action="save"
-                    disabled={isSavingEdit}
+                    disabled={taskWrite.pending}
                     onClick={async () => {
                       if (!canEditCompanyFields) return
-                      await completeTaskEditWrite(
+                      await taskWrite.run(
                         () =>
                           onEdit({
                             resolutionReason,
@@ -3908,11 +4037,12 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                             resolutionRecurring,
                             resolutionWriteup,
                           }),
-                        () => {
+                        context => {
                           // The write succeeded: close the editor first, so
                           // a history failure cannot invite a duplicate save.
-                          setIsEditingResolution(false)
+                          if (context.current) setIsEditingResolution(false)
                           logCaseUpdate(
+                            context.report,
                             'resolution_update',
                             `Updated resolution: ${resolutionReason || 'No reason specified'}`,
                             'resolution',
@@ -4015,9 +4145,9 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
         {/* Every task write (sidebar Save, KB link, resolution Save) reports
             here: always mounted, so a refusal is announced and visible even
             while the sidebar is collapsed. */}
-        {editError && (
+        {taskWrite.error && (
           <div role="alert" className={cssStyles.errorBanner}>
-            {editError}
+            {taskWrite.error}
           </div>
         )}
         {/* Tabs — real WAI-ARIA tablist: native <button role="tab">s with
@@ -4040,8 +4170,8 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                     ? 'Scheduling'
                     : tabKey === 'knowledgeBase'
                       ? `Knowledgebase${
-                          knowledgebaseArticles.length > 0
-                            ? ` (${knowledgebaseArticles.length})`
+                          shownArticles.length > 0
+                            ? ` (${shownArticles.length})`
                             : ''
                         }`
                       : tabKey === 'resolution'

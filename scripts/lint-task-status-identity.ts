@@ -140,7 +140,7 @@ function completionSelftest(): void {
   const good = [
     'await onEdit(payload)',
     'return onEdit(payload)',
-    'completeTaskEditWrite(() => onEdit(payload), close)',
+    'taskWrite.run(() => onEdit(payload), close)',
     'onEdit(title, description)',
   ]
   if (

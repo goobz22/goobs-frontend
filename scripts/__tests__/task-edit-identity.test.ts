@@ -579,3 +579,154 @@ test('a host refresh that lands while a save is pending wins over the value the 
   await click('Save')
   expect(calls[1]).toHaveProperty('regionId', 'region-2')
 })
+
+// ---------------------------------------------------------------------------
+// Code review round 4 of goobs-frontend#87.
+// ---------------------------------------------------------------------------
+async function choose(label: string, option: string) {
+  await clickElement(editControl(label))
+  await clickElement(
+    Array.from(document.querySelectorAll('[role="option"]')).find(
+      node => node.textContent?.trim() === option
+    ) ?? null
+  )
+}
+/** The value cell of a read-only sidebar row, by its label. */
+function sidebarValue(label: string): string | undefined {
+  const labelCell = Array.from(host!.querySelectorAll('div')).find(
+    node =>
+      node.childElementCount === 0 &&
+      node.textContent === label &&
+      node.nextElementSibling !== null
+  )
+  return labelCell?.nextElementSibling?.textContent ?? undefined
+}
+
+test('a write that settles after the form moved to another task never lands on that task', async () => {
+  const calls: Record<string, unknown>[] = []
+  let finish: (() => void) | undefined
+  const first = withKnowledgebase(
+    props(value => {
+      calls.push(value as Record<string, unknown>)
+      if (calls.length === 1) return new Promise<void>(resolve => (finish = resolve))
+    })
+  )
+  await mount(first)
+  await linkArticleFromKnowledgebaseTab()
+  // The host keeps the form mounted and opens another task meanwhile.
+  await rerender({ ...first, taskId: 'ticket-other', taskTitle: 'Other task' })
+  expect(button('Edit').disabled).toBe(false)
+  await act(async () => finish!())
+  await click('Edit')
+  await click('Save')
+  expect(calls[1]).toHaveProperty('articleIds', [])
+})
+
+test('a refusal that settles after the form moved to another task is not shown on that task', async () => {
+  let refuse: ((error: Error) => void) | undefined
+  const first = withKnowledgebase(
+    props(() => new Promise<void>((_resolve, reject) => (refuse = reject)))
+  )
+  await mount(first)
+  await linkArticleFromKnowledgebaseTab()
+  await rerender({ ...first, taskId: 'ticket-other', taskTitle: 'Other task' })
+  await act(async () => refuse!(new Error('Link refused')))
+  expect(alertText()).toBe('')
+})
+
+test('a late case-history failure from an earlier write never shows over a newer one', async () => {
+  const history: Array<{ reject: (error: Error) => void }> = []
+  await mount({
+    ...withKnowledgebase(props(() => {})),
+    onCaseUpdate: () =>
+      new Promise<void>((_resolve, reject) => history.push({ reject })),
+  })
+  await linkArticleFromKnowledgebaseTab()
+  await act(async () => buttonContaining('Unlink from Case').click())
+  expect(history).toHaveLength(2)
+  await act(async () => history[0]!.reject(new Error('first history write failed')))
+  expect(alertText()).not.toContain('first history write failed')
+  await act(async () => history[1]!.reject(new Error('second history write failed')))
+  expect(alertText()).toContain('second history write failed')
+})
+
+test('a notes save whose case history fails reports it at the notes, not on the task', async () => {
+  await mount({
+    ...props(() => {}),
+    associatedCustomerId: 'customer-1',
+    customerInternalNotes: 'Old note',
+    onUpdateCustomerNotes: () => {},
+    onCaseUpdate: () => {
+      throw new Error('history service down')
+    },
+  })
+  await click('Edit Note')
+  typeInto('textarea[aria-label="Internal customer notes"]', 'New note')
+  await act(async () => {})
+  await click('Save Note')
+  const alerts = Array.from(host!.querySelectorAll('[role="alert"]'))
+  expect(alerts).toHaveLength(1)
+  expect(alerts[0]!.textContent).toContain('history service down')
+  expect(alerts[0]!.closest('[data-notes="customer"]')).not.toBeNull()
+})
+
+test('the read-only sidebar shows what the form saved, before the host refreshes', async () => {
+  await mount(withKnowledgebase(props(() => {})))
+  await click('Edit')
+  await choose('Status', 'Open')
+  await click('Save')
+  expect(sidebarValue('Status')).toBe('Open')
+  await linkArticleFromKnowledgebaseTab()
+  expect(sidebarValue('KB Articles')).toBe('Reset password')
+  expect(buttonContaining('Knowledgebase').textContent).toContain('(1)')
+})
+
+const bookingRequest = {
+  _id: 'meeting-1',
+  eventTypeName: 'Kickoff',
+  attendeeName: 'Pat Attendee',
+  attendeeEmail: 'pat@example.com',
+  startTime: '2026-10-26T12:00:00Z',
+  endTime: '2026-10-26T12:30:00Z',
+  status: 'pending' as const,
+  location: 'Video Call',
+  meetingType: 'video' as const,
+  taskId: 'ticket-identity',
+}
+for (const action of [
+  { handler: 'onConfirmMeeting', button: 'Accept' },
+  { handler: 'onCancelMeeting', button: 'Decline' },
+] as const) {
+  test(`a refused meeting ${action.button} is announced and stays retryable`, async () => {
+    await mount({
+      ...props(() => {}),
+      meetings: [bookingRequest],
+      [action.handler]: async () => {
+        throw new Error('Calendar refused')
+      },
+    })
+    await click('Scheduling')
+    await click(action.button)
+    expect(alertText()).toContain('Calendar refused')
+    expect(button(action.button).disabled).toBe(false)
+  })
+
+  test(`a pending meeting ${action.button} writes once`, async () => {
+    const writes: string[] = []
+    let finish: (() => void) | undefined
+    await mount({
+      ...props(() => {}),
+      meetings: [bookingRequest],
+      [action.handler]: (meetingId: string) => {
+        writes.push(meetingId)
+        return new Promise<void>(resolve => (finish = resolve))
+      },
+    })
+    await click('Scheduling')
+    await click(action.button)
+    expect(button(action.button).disabled).toBe(true)
+    await click(action.button)
+    expect(writes).toEqual(['meeting-1'])
+    await act(async () => finish!())
+  })
+}
