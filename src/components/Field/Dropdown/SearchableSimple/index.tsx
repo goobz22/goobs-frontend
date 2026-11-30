@@ -15,7 +15,6 @@ import {
   resolveOptionId,
   resolveOptionValue,
 } from '../optionId'
-import { useHeldPick } from '../useHeldPick'
 
 export interface DropdownOption {
   value: string | number
@@ -229,17 +228,14 @@ const SearchableSimple: React.FC<SearchableSimpleProps> = ({
     buttonRef.current?.focus()
   })
 
-  const heldPick = useHeldPick(heldOptionId(options, value))
   const handleSelect = (option: DropdownOption) => {
     // A pick of the option already held is not a change, as in the Regular
     // variant (code review round 17 of goobs-frontend#87): the menu closes
     // and nothing is reported or written.
-    // (useHeldPick: a pick back while another is pending is a change.)
-    const selected = resolveOptionId(option)
-    const unchanged = heldPick.isNoChange(selected)
+    // (The held option is the `value` prop: see the Regular variant.)
+    const unchanged = resolveOptionId(option) === heldOptionId(options, value)
     if (!isControlled) setInternalValue(option.value)
     if (!unchanged) {
-      heldPick.reported(selected)
       // Preserve the original option-shaped onChange contract.
       onChangeProp?.(option)
       // Persist the resolved value to the form engine when bound (no-op

@@ -302,14 +302,15 @@ test('an AutoFields numeric enum stores the picked number', async () => {
   expect(submitted).toEqual([{ level: 2 }])
 })
 
-// Code review round 25 of goobs-frontend#87: the held option is the `value`
-// prop, which lags behind a parent that applies a change asynchronously.
-// Picking Open, then Closed again before the parent applied Open, dropped the
-// Closed pick as no change, and the parent then applied Open: the user's last
-// pick was lost. A pick back to the held option is reported while a
-// different pick against that same held value is pending; a parent that
-// refused a pick (it kept the value) still gets a retry of it.
-test('a pick back to the held option while another pick is pending is reported', async () => {
+// Code review rounds 25 and 26 of goobs-frontend#87: the held option is the
+// `value` prop, as in a controlled native <select>. Round 25 treated a pick
+// back to it as a change while an earlier pick was pending (a parent that
+// applies changes asynchronously); round 26 found that a REFUSED pick looks
+// the same from the dropdown, so after a refusal the option shown re-fired
+// onChange for an unchanged value (the round-17 bug: a consumer clearing a
+// child on change wiped it). The option shown is no change, refused pick or
+// pending one; a refused pick can be sent again.
+test('after a refused pick, the option shown is still no change', async () => {
   const changes: string[] = []
   await renderDropdown(
     <Dropdown
@@ -319,25 +320,16 @@ test('a pick back to the held option while another pick is pending is reported',
       onChange={value => changes.push(value)}
     />
   )
+  // The parent refuses Open: the value stays Closed.
   await pick('Open')
   await pick('Closed')
-  expect(changes).toEqual(['open', 'closed'])
-  // A pick against an applied value is as before: the held one is no change.
-  await act(async () =>
-    root!.render(
-      <Dropdown
-        label="Status"
-        options={options}
-        value="open"
-        onChange={value => changes.push(value)}
-      />
-    )
-  )
+  expect(changes).toEqual(['open'])
+  // The refused pick can be sent again.
   await pick('Open')
-  expect(changes).toEqual(['open', 'closed'])
+  expect(changes).toEqual(['open', 'open'])
 })
 
-test('the searchable dropdown reports a pick back while another is pending', async () => {
+test('the searchable dropdown: after a refused pick, the option shown is still no change', async () => {
   const { default: SearchableSimple } = await import(
     '../../src/components/Field/Dropdown/SearchableSimple'
   )
@@ -352,5 +344,5 @@ test('the searchable dropdown reports a pick back while another is pending', asy
   )
   await pick('Open')
   await pick('Closed')
-  expect(changes).toEqual(['open', 'closed'])
+  expect(changes).toEqual(['open'])
 })

@@ -14,7 +14,6 @@ import {
   resolveOptionId,
   resolveOptionValue,
 } from '../optionId'
-import { useHeldPick } from '../useHeldPick'
 
 export interface DropdownOption {
   value: string | number
@@ -168,7 +167,6 @@ const Dropdown: React.FC<DropdownProps> = ({
     buttonRef.current?.focus()
   })
 
-  const heldPick = useHeldPick(heldOptionId(options, value))
   const handleSelect = (option: DropdownOption) => {
     // Form-binding convention: prefer `_id` when present, otherwise
     // emit the option's own `value`, as a string — the one home that
@@ -179,17 +177,21 @@ const Dropdown: React.FC<DropdownProps> = ({
     // consumer that derives state from a change (a new parent clearing its
     // child) would otherwise act on a change nobody made (code review round
     // 17 of goobs-frontend#87).
-    // (useHeldPick: a pick back while another is pending is a change.)
-    const unchanged = heldPick.isNoChange(selected)
+    // The held option is the `value` prop, as in a controlled native
+    // <select>: a pick of the option shown is no change even while a parent
+    // that applies changes asynchronously has an earlier pick pending (such a
+    // parent holds its pick optimistically, as ShowTask's useEditableField
+    // does). From here a refused pick and a pending one look the same, and
+    // treating the held option as changed while one was pending re-fired
+    // onChange for an unchanged value after a refusal (code review rounds 25
+    // and 26 of goobs-frontend#87).
+    const unchanged = selected === heldOptionId(options, value)
     if (!isControlled) setInternalValue(option.value)
     setIsOpen(false)
     // The form stores the option's value with its type (a number stays a
     // number, round 20 of goobs-frontend#87: it stored '2' for 2); the
     // consumer's onChange still receives its string, `selected`.
-    if (!unchanged) {
-      heldPick.reported(selected)
-      onChange?.(resolveOptionValue(option))
-    }
+    if (!unchanged) onChange?.(resolveOptionValue(option))
     buttonRef.current?.focus()
   }
 
