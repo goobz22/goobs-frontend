@@ -1846,14 +1846,12 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 label="Status"
                 options={statusDropdownOptions}
                 value={editedStatusId}
-                onChange={value => {
-                  // The dropdown reports a pick of the option already
-                  // selected too: that is no change, and must not clear the
-                  // child (code review round 17 of goobs-frontend#87).
-                  if (value === editedStatusId) return
+                onChange={value =>
                   // A new parent clears the child: the pair moves together.
+                  // (The Dropdown reports no pick of the option already
+                  // selected, so re-picking the current status keeps it.)
                   statusField.set({ statusId: value, substatusId: '' })
-                }}
+                }
                 styles={{
                   theme: styles?.theme || 'light',
                   disabled: editWrite.pending,
@@ -2114,6 +2112,14 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     // The editor closes and history is logged only once the write succeeds.
     const handleSaveCompanyNotes = async () => {
       if (!onUpdateCompanyNotes || !associatedCompanyId) return
+      // Nothing changed: no write and no history entry, the editor closes
+      // (code review round 17 of goobs-frontend#87).
+      if (!companyNotesField.dirty) {
+        companyNotesWrite.setError(null)
+        companyNotesField.reset()
+        setIsEditingCompanyNotes(false)
+        return
+      }
       const companyId = associatedCompanyId
       const previous = companyNotesField.stored
       const next = companyNotesField.value
@@ -2138,6 +2144,13 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     // Saves customer notes (updates the customer record, NOT task comments).
     const handleSaveCustomerNotes = async () => {
       if (!onUpdateCustomerNotes || !associatedCustomerId) return
+      // Nothing changed: no write and no history entry, the editor closes.
+      if (!customerNotesField.dirty) {
+        customerNotesWrite.setError(null)
+        customerNotesField.reset()
+        setIsEditingCustomerNotes(false)
+        return
+      }
       const customerId = associatedCustomerId
       const previous = customerNotesField.stored
       const next = customerNotesField.value
@@ -4432,6 +4445,15 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                     disabled={resolutionWrite.pending}
                     onClick={async () => {
                       if (!canEditCompanyFields) return
+                      // Nothing changed: no write and no history entry, the
+                      // editor closes (code review round 17 of
+                      // goobs-frontend#87).
+                      if (!resolutionField.dirty) {
+                        resolutionWrite.setError(null)
+                        resolutionField.reset()
+                        setIsEditingResolution(false)
+                        return
+                      }
                       // Exactly what this Save sends becomes the saved
                       // resolution (the editor is read-only meanwhile).
                       const sent = resolutionField.value

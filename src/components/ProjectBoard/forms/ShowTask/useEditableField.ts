@@ -170,12 +170,16 @@ export function useEditableField<T>(
           : {
               ...s,
               ...(s.foreignValues === since.foreignValues &&
-                (same(value, s.basis)
-                  ? // The host already shows what was written: nothing of
-                    // this form's is waiting for it, so nothing stays an own
-                    // write (one would be re-sent by every later Save).
+                (same(value, s.basis) && s.unechoed.length === 0
+                  ? // The host already shows what was written and nothing of
+                    // this form's is waiting for it: nothing is pending.
                     { committed: null, unechoed: [] }
-                  : { committed: { value }, unechoed: [...s.unechoed, value] })),
+                  : // Pending until the host shows it. A write back to the
+                    // host's value while an earlier write is still waiting
+                    // keeps that earlier write too, so its late echo is
+                    // catch-up, not someone else's change (code review round
+                    // 17 of goobs-frontend#87: an unlinked article came back).
+                    { committed: { value }, unechoed: [...s.unechoed, value] })),
               draft:
                 s.draft && rebaseDraft
                   ? { value: rebaseDraft(s.draft.value) }
@@ -191,7 +195,12 @@ export function useEditableField<T>(
     stored,
     value: current.draft ? current.draft.value : stored,
     dirty: current.draft !== null && !same(current.draft.value, stored),
-    ownWrite: current.committed !== null,
+    // Only a write the host does not show yet: one equal to the host's value
+    // (a write back to it, with an earlier write's echo still to come) is
+    // never re-sent as this form's own.
+    ownWrite:
+      current.committed !== null &&
+      !same(current.committed.value, current.basis),
     writeStart: {
       recordId: current.recordId,
       visit: current.visit,

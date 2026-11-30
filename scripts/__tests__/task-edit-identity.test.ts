@@ -277,6 +277,8 @@ test('a refused resolution save is announced while the sidebar is collapsed', as
   await clickElement(host!.querySelector('[aria-label="Collapse sidebar"]'))
   await click('Resolution')
   await click('+ Add Resolution')
+  typeInto('#resolution-writeup', 'Restarted service')
+  await act(async () => {})
   await click('Save Resolution')
   expect(alertText()).toContain('Task update refused')
 })
@@ -330,6 +332,8 @@ test('a case-history failure after a successful save is not reported as a failed
   })
   await click('Resolution')
   await click('+ Add Resolution')
+  typeInto('#resolution-writeup', 'Restarted service')
+  await act(async () => {})
   await click('Save Resolution')
   expect(calls).toHaveLength(1)
   // The write succeeded: the editor closes instead of inviting a duplicate retry.
@@ -1288,6 +1292,8 @@ test('opening and cancelling the sidebar editor never hides a refused resolution
   )
   await click('Resolution')
   await click('+ Add Resolution')
+  typeInto('#resolution-writeup', 'Restarted service')
+  await act(async () => {})
   await click('Save Resolution')
   expect(allAlerts()).toContain('Resolution refused')
   await click('Edit')
@@ -1523,6 +1529,8 @@ test('a refused resolution save is shown with the resolution, never over another
   )
   await click('Resolution')
   await click('+ Add Resolution')
+  typeInto('#resolution-writeup', 'Restarted service')
+  await act(async () => {})
   await click('Save Resolution')
   expect(allAlerts()).toContain('Resolution refused')
   await click('Comments')
@@ -1876,3 +1884,92 @@ test('a stored queue the catalog no longer has is shown in the editor by its nam
   expect(calls[0]).not.toHaveProperty('regionId')
   expect(sidebarValue('Queue')).toBe('Tier 2')
 })
+
+// Code review round 17 of goobs-frontend#87: link, then unlink before the
+// host shows the link; the link's late refresh is catch-up, so the article
+// stays unlinked and is never written back.
+test("an unlinked article stays unlinked when the link's late refresh lands", async () => {
+  const calls: Record<string, unknown>[] = []
+  const values = withKnowledgebase(
+    props(value => {
+      calls.push(value as Record<string, unknown>)
+    })
+  )
+  await mount(values)
+  await linkArticleFromKnowledgebaseTab()
+  await act(async () => buttonContaining('Unlink from Case').click())
+  expect(calls.map(call => call.articleIds)).toEqual([['kb-reset'], []])
+  // The host's refresh after the link lands late.
+  await rerender({
+    ...values,
+    knowledgebaseArticles: ['Reset password'],
+    articleIds: ['kb-reset'],
+  })
+  // Still unlinked: linking it again is offered, not unlinking it.
+  expect(buttonContaining('Link to Case')).toBeTruthy()
+  // The refresh after the unlink.
+  await rerender({ ...values, knowledgebaseArticles: [], articleIds: [] })
+  expect(buttonContaining('Link to Case')).toBeTruthy()
+  expect(calls).toHaveLength(2)
+})
+
+// Code review round 17 of goobs-frontend#87: the Status dropdown reports a
+// pick of the option already selected, and the handler always cleared the
+// sub-status: re-picking the current status wrote an empty sub-status.
+test('re-picking the current status keeps its sub-status and writes nothing', async () => {
+  const calls: Record<string, unknown>[] = []
+  const history: HistoryEntry[] = []
+  await mount(
+    withHistory(
+      props(value => {
+        calls.push(value as Record<string, unknown>)
+      }),
+      history
+    )
+  )
+  await click('Edit')
+  await choose('Status', 'Closed')
+  expect(await heldId('Substatus')).toBe('closed-ready')
+  await click('Save')
+  expect(calls).toEqual([])
+  expect(history).toEqual([])
+})
+
+// Code review round 17 of goobs-frontend#87: the Resolution and notes Saves
+// wrote and logged with nothing changed (the sidebar Save stopped in round
+// 13): a false history entry each time. An unchanged Save closes the editor.
+test('a Resolution Save with nothing changed writes nothing and logs nothing', async () => {
+  const calls: Record<string, unknown>[] = []
+  const history: HistoryEntry[] = []
+  await mount(
+    withHistory(
+      props(value => {
+        calls.push(value as Record<string, unknown>)
+      }),
+      history
+    )
+  )
+  await click('Resolution')
+  await click('+ Add Resolution')
+  await click('Save Resolution')
+  expect(calls).toEqual([])
+  expect(history).toEqual([])
+  expect(hasButton('Save Resolution')).toBe(false)
+})
+
+for (const editor of notesEditors) {
+  test(`a ${editor.kind}-notes Save with nothing changed writes nothing and logs nothing`, async () => {
+    const writes: string[] = []
+    const history: HistoryEntry[] = []
+    await mount(
+      editor.withNotes(withHistory(props(() => {}), history), (_id, notes) => {
+        writes.push(notes)
+      })
+    )
+    await click('Edit Note')
+    await click('Save Note')
+    expect(writes).toEqual([])
+    expect(history).toEqual([])
+    expect(host!.querySelector(editor.textarea)).toBeNull()
+  })
+}

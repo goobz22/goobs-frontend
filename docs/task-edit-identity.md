@@ -25,7 +25,11 @@ library tests.
   a guess from labels. Title and description have no editor here and are
   never sent. A Save with nothing to write makes no write at all (an empty
   payload would still reach a host, as `{ _id }` on the board), so a
-  customer's Save writes nothing. A knowledge-base link
+  customer's Save writes nothing. The Resolution and notes Saves follow the
+  same rule: unchanged, they close the editor with no write and no history
+  entry. Re-picking the option a dropdown already holds (the current status)
+  is no change either: the Dropdown reports nothing, so the sub-status stays.
+  A knowledge-base link
   over an article list that is a guess is refused with a message, because
   the link rewrites that list. A topic or article list built from a label
   that names several catalog rows holds every such row, so a sidebar Save
@@ -42,7 +46,11 @@ library tests.
   (`useEditableField.commit`). An untouched field keeps following the host,
   so a value left out of a write is never displayed as saved. A host value
   that is one of the form's own writes coming back is the host catching up:
-  writes made after it stay shown and stored. Only a value that is not one of
+  writes made after it stay shown and stored. That holds when the later write
+  put the field back to the host's value (link, then unlink, before the host
+  shows the link): the link's late refresh is catch-up, and the article stays
+  unlinked. A write the host already shows is never re-sent as the form's
+  own. Only a value that is not one of
   them (someone else's edit, an optimistic or normalised value) is newer: it
   replaces the form's write and wins over a write still pending.
 - An own write that cleared a field shows as cleared ("Not set", for

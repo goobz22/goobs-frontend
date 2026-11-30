@@ -139,3 +139,26 @@ test('a write that started on an earlier visit to the record never lands on a la
   expect(field!.stored).toBe('status-y')
   expect(field!.ownWrite).toBe(false)
 })
+
+// Code review round 17 of goobs-frontend#87: a write back to the host's value
+// while an earlier write is still waiting for the host forgot that earlier
+// write, so its late echo was taken for someone else's change: an unlinked
+// article came back as linked (and the next link wrote it back).
+test("an earlier write's late echo after a write back to the host's value is catch-up", async () => {
+  await hostHas('unlinked')
+  await committed('linked', field!.writeStart)
+  // The user undoes it before the host shows the first write.
+  await committed('unlinked', field!.writeStart)
+  expect(field!.stored).toBe('unlinked')
+  // The host shows nothing newer than itself: nothing of this form's is
+  // re-sent as its own write.
+  expect(field!.ownWrite).toBe(false)
+  // The first write's echo arrives late: catch-up, the second write stands.
+  await hostHas('linked')
+  expect(field!.stored).toBe('unlinked')
+  expect(field!.ownWrite).toBe(true)
+  // The second write's echo: the host has caught up on everything.
+  await hostHas('unlinked')
+  expect(field!.stored).toBe('unlinked')
+  expect(field!.ownWrite).toBe(false)
+})
