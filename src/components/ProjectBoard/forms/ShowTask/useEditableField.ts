@@ -152,17 +152,20 @@ export function useEditableField<T>(
           ? s
           : {
               ...s,
-              ...(s.foreignValues === since.foreignValues && {
-                committed: { value },
-                unechoed: [...s.unechoed, value],
-              }),
+              ...(s.foreignValues === since.foreignValues &&
+                (same(value, s.basis)
+                  ? // The host already shows what was written: nothing of
+                    // this form's is waiting for it, so nothing stays an own
+                    // write (one would be re-sent by every later Save).
+                    { committed: null, unechoed: [] }
+                  : { committed: { value }, unechoed: [...s.unechoed, value] })),
               draft:
                 s.draft && rebaseDraft
                   ? { value: rebaseDraft(s.draft.value) }
                   : null,
             }
       ),
-    []
+    [same]
   )
   // The basis, not the raw props value: a host that rebuilds an equal value
   // every render (an id list) keeps one identity, so memos keyed on it hold.
