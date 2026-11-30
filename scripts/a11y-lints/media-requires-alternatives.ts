@@ -369,9 +369,10 @@ const lint: A11yLint = {
         MEDIA_TAG_RE.lastIndex = 0
         let m: RegExpExecArray | null
         while ((m = MEDIA_TAG_RE.exec(commentBlanked))) {
+          // MEDIA_TAG_RE's one group always takes part, so `name` is set.
           const name = m[1]
           const tag = readOpeningTag(commentBlanked, m.index)
-          if (!tag) continue
+          if (!tag || name === undefined) continue
           const line = offsetToLine(nl, m.index)
           const controls = hasAttr(tag.body, 'controls')
           const muted = hasAttr(tag.body, 'muted')

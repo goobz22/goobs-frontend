@@ -51,6 +51,7 @@
  */
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { escapeRegExp } from './lib/escape-regexp'
 
 export interface LintFile {
   path: string
@@ -126,8 +127,8 @@ function checkOptionalProps(file: LintFile): Violation[] {
     // (`onScheduleMeeting={…}`, `onScheduleMeeting,`) never carries a colon+paren.
     let declared = false
     lines.forEach((line, i) => {
-      const required = new RegExp(`(^|[^\\w.])${handler}\\s*:\\s*\\(`)
-      const optional = new RegExp(`(^|[^\\w.])${handler}\\?\\s*:\\s*\\(`)
+      const required = new RegExp(`(^|[^\\w.])${escapeRegExp(handler)}\\s*:\\s*\\(`)
+      const optional = new RegExp(`(^|[^\\w.])${escapeRegExp(handler)}\\?\\s*:\\s*\\(`)
       if (optional.test(line)) declared = true
       else if (required.test(line)) {
         declared = true
@@ -172,7 +173,7 @@ function checkNoDisabledCapability(file: LintFile): Violation[] {
     }
     const expr = blanked.slice(start, i - 1)
     for (const { handler, flag } of Object.values(MEETING_HANDLERS)) {
-      if (!new RegExp(`(^|[^\\w.])${handler}([^\\w]|$)`).test(expr)) continue
+      if (!new RegExp(`(^|[^\\w.])${escapeRegExp(handler)}([^\\w]|$)`).test(expr)) continue
       const line = blanked.slice(0, m.index).split('\n').length
       violations.push({
         file: file.path,
@@ -187,6 +188,11 @@ function checkNoDisabledCapability(file: LintFile): Violation[] {
   return violations
 }
 
+/** True when `line` DEFINES `action` (`const <action>` or `function <action>`), the action matched literally. */
+export function definesAction(line: string, action: string): boolean {
+  return new RegExp(`(const|function)\\s+${escapeRegExp(action)}`).test(line)
+}
+
 /** CHECK C — every JSX-invoked meeting action sits under its capability gate. */
 function checkControlSitesGated(file: LintFile): Violation[] {
   const violations: Violation[] = []
@@ -198,8 +204,7 @@ function checkControlSitesGated(file: LintFile): Violation[] {
       lines.forEach((line, i) => {
         if (!line.includes(action)) return
         // Skip the DEFINITION of the action — a definition is not a control.
-        if (new RegExp(`(const|function)\\s+${action.replace(/[(').]/g, '\\$&')}`).test(line))
-          return
+        if (definesAction(line, action)) return
         const window = lines
           .slice(Math.max(0, i - GATE_LOOKBACK_LINES), i + 1)
           .join('\n')
@@ -331,41 +336,45 @@ function runSelftest(): void {
   )
 }
 
-const rootIdx = process.argv.indexOf('--root')
-if (rootIdx >= 0 && !process.argv[rootIdx + 1]) {
-  console.error('✗ --root requires a directory')
-  process.exit(1)
-}
-const ROOT = rootIdx >= 0 ? process.argv[rootIdx + 1]! : join(import.meta.dir, '..')
+function main(): void {
+  const rootIdx = process.argv.indexOf('--root')
+  if (rootIdx >= 0 && !process.argv[rootIdx + 1]) {
+    console.error('✗ --root requires a directory')
+    process.exit(1)
+  }
+  const ROOT = rootIdx >= 0 ? process.argv[rootIdx + 1]! : join(import.meta.dir, '..')
 
-runSelftest()
-if (process.argv.includes('--selftest')) process.exit(0)
+  runSelftest()
+  if (process.argv.includes('--selftest')) process.exit(0)
 
-const targets = [PROPS_FILE, INLINE_FILE]
-const files: LintFile[] = []
-for (const rel of targets) {
-  const abs = join(ROOT, rel)
-  if (!existsSync(abs)) {
+  const targets = [PROPS_FILE, INLINE_FILE]
+  const files: LintFile[] = []
+  for (const rel of targets) {
+    const abs = join(ROOT, rel)
+    if (!existsSync(abs)) {
+      console.error(
+        `✗ ${rel} not found under ${ROOT} — an unmeasured control surface is not a clean one`
+      )
+      process.exit(1)
+    }
+    files.push({ path: rel, text: readFileSync(abs, 'utf8') })
+  }
+
+  const violations = check(files).sort(
+    (a, b) => a.file.localeCompare(b.file) || a.line - b.line
+  )
+  if (violations.length) {
+    for (const v of violations) console.log(`${v.file}:${v.line} ${v.message}`)
     console.error(
-      `✗ ${rel} not found under ${ROOT} — an unmeasured control surface is not a clean one`
+      `\nlint-meeting-affordance-gate FAILED — ${violations.length} finding(s) across ${files.length} file(s)`
     )
     process.exit(1)
   }
-  files.push({ path: rel, text: readFileSync(abs, 'utf8') })
+  console.log(
+    `lint-meeting-affordance-gate clean — 4 meeting handlers optional in both prop surfaces, ` +
+      `0 capabilities expressed as \`disabled\`, every meeting control site gated by ` +
+      `canUseMeetingCapability, across ${files.length} file(s)`
+  )
 }
 
-const violations = check(files).sort(
-  (a, b) => a.file.localeCompare(b.file) || a.line - b.line
-)
-if (violations.length) {
-  for (const v of violations) console.log(`${v.file}:${v.line} ${v.message}`)
-  console.error(
-    `\nlint-meeting-affordance-gate FAILED — ${violations.length} finding(s) across ${files.length} file(s)`
-  )
-  process.exit(1)
-}
-console.log(
-  `lint-meeting-affordance-gate clean — 4 meeting handlers optional in both prop surfaces, ` +
-    `0 capabilities expressed as \`disabled\`, every meeting control site gated by ` +
-    `canUseMeetingCapability, across ${files.length} file(s)`
-)
+if (import.meta.main) main()

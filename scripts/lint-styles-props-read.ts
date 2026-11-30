@@ -24,6 +24,7 @@
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
+import { escapeRegExp } from './lib/escape-regexp'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)).replace(/\\/g, '/')
 const ROOT = HERE.endsWith('/scripts') ? HERE.slice(0, -'/scripts'.length) : process.cwd().replace(/\\/g, '/')
@@ -98,8 +99,9 @@ for (const iface of interfaces) {
   const dirFiles = componentFiles.filter(file => file.startsWith(iface.dir + '/') || path.dirname(file).replace(/\\/g, '/') === iface.dir)
   for (const { key, deprecated } of iface.keys) {
     if (deprecated || key === 'theme') continue
+    const literal = escapeRegExp(key)
     const readPattern = new RegExp(
-      `(styles\\??\\.${key}\\b|\\b${key}\\s*[,}]|\\b${key}\\s*=|\\[['"\`]${key}['"\`]\\]|--[\\w-]*${key.toLowerCase()})`,
+      `(styles\\??\\.${literal}\\b|\\b${literal}\\s*[,}]|\\b${literal}\\s*=|\\[['"\`]${literal}['"\`]\\]|--[\\w-]*${escapeRegExp(key.toLowerCase())})`,
       'i'
     )
     const readIn = (files: string[]) =>

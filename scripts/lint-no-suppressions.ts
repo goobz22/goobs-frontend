@@ -43,6 +43,7 @@ import {
 } from 'node:fs'
 import { join, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { escapeRegExp } from './lib/escape-regexp'
 import { scratchDir } from './scratch'
 
 const ROOT = resolve(import.meta.dir, '..')
@@ -60,7 +61,7 @@ export function findBulkSuppressionFiles(root: string): string[] {
 const DIRECTIVES: Array<{ name: string; pattern: RegExp }> = [
   ...['eslint', 'oxlint', 'stylelint'].map(tool => ({
     name: `${tool}-disable`,
-    pattern: new RegExp(`\\b${tool}-${'disable'}\\b`, 'i'),
+    pattern: new RegExp(`\\b${escapeRegExp(tool)}-${'disable'}\\b`, 'i'),
   })),
   {
     name: `biome-${'ignore'}`,
@@ -68,7 +69,7 @@ const DIRECTIVES: Array<{ name: string; pattern: RegExp }> = [
   },
   ...['ignore', 'expect-error', 'nocheck'].map(kind => ({
     name: `@ts-${kind}`,
-    pattern: new RegExp(`@ts-${kind}\\b`, 'i'),
+    pattern: new RegExp(`@ts-${escapeRegExp(kind)}\\b`, 'i'),
   })),
 ]
 
@@ -165,7 +166,7 @@ function keyLines(
   from: number,
   to: number
 ): number[] {
-  const quoted = JSON.stringify(key).replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')
+  const quoted = escapeRegExp(JSON.stringify(key))
   const re = new RegExp(`${quoted}\\s*:`, 'g')
   re.lastIndex = from
   const lines: number[] = []

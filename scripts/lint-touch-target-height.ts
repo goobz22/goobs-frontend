@@ -76,6 +76,7 @@
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
+import { escapeRegExp } from './lib/escape-regexp'
 
 export interface LintFile {
   /** repo-relative path, forward slashes */
@@ -249,7 +250,7 @@ function checkTokenFloor(file: LintFile): Violation[] {
     if (!isTouchScopedCondition(block.condition)) continue
     const body = blanked.slice(block.start, block.end)
     for (const token of CONTROL_BASELINE_TOKENS) {
-      const re = new RegExp(`${token}\\s*:\\s*(\\d+(?:\\.\\d+)?)px`, 'g')
+      const re = new RegExp(`${escapeRegExp(token)}\\s*:\\s*(\\d+(?:\\.\\d+)?)px`, 'g')
       let m: RegExpExecArray | null
       while ((m = re.exec(body))) {
         const px = parseFloat(m[1]!)

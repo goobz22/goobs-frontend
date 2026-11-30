@@ -1,4 +1,5 @@
 import type { A11yLint, LintFile, Violation } from '../lint-a11y'
+import { escapeRegExp } from '../lib/escape-regexp'
 
 /**
  * CLASS: form-error-not-associated (WCAG 3.3.1 / 4.1.2).
@@ -187,7 +188,7 @@ const lint: A11yLint = {
         const ident = value.trim()
         if (/^[A-Za-z_$][\w$]*$/.test(ident)) {
           const def = new RegExp(
-            `\\bconst\\s+${ident.replace(/\$/g, '\\$')}\\s*=`
+            `\\bconst\\s+${escapeRegExp(ident)}\\s*=`
           ).exec(text)
           if (def) {
             const init = text.slice(def.index, def.index + 400)

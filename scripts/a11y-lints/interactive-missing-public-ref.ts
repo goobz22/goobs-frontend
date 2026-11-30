@@ -1,4 +1,5 @@
 import type { A11yLint, LintFile, Violation } from '../lint-a11y'
+import { escapeRegExp } from '../lib/escape-regexp'
 
 /**
  * CLASS: interactive-missing-public-ref (consumer DX / focus management).
@@ -42,7 +43,7 @@ const INTERACTIVE_TAGS = ['input', 'button', 'select', 'textarea', 'option']
 // whitespace/newline (attrs to come, incl. the multi-line `<input\n …` shape),
 // `>` (no attrs), or `/` (self-close). Word-name match avoids `<IconButton`.
 const INTERACTIVE_RE = new RegExp(
-  `<(${INTERACTIVE_TAGS.join('|')})(?=[\\s/>])`,
+  `<(${INTERACTIVE_TAGS.map(escapeRegExp).join('|')})(?=[\\s/>])`,
   'g'
 )
 

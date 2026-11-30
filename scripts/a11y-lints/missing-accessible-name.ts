@@ -1,4 +1,5 @@
 import type { A11yLint, LintFile, Violation } from '../lint-a11y'
+import { escapeRegExp } from '../lib/escape-regexp'
 
 /**
  * ── missing-accessible-name (WCAG 4.1.2 Name/Role/Value; 1.1.1 Non-text) ──
@@ -164,8 +165,9 @@ function readElementContent(
   tag: string,
   openEnd: number
 ): string | null {
-  const openRe = new RegExp(`<${tag}(?=[\\s/>])`, 'g')
-  const closeRe = new RegExp(`</${tag}\\s*>`, 'g')
+  const escapedTag = escapeRegExp(tag)
+  const openRe = new RegExp(`<${escapedTag}(?=[\\s/>])`, 'g')
+  const closeRe = new RegExp(`</${escapedTag}\\s*>`, 'g')
   let depth = 0
   let i = openEnd + 1
   const contentStart = i

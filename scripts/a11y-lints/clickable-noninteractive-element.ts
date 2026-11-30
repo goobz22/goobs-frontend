@@ -1,4 +1,5 @@
 import type { A11yLint, LintFile, Violation } from '../lint-a11y'
+import { escapeRegExp } from '../lib/escape-regexp'
 
 /**
  * CLASS: clickable-noninteractive-element (WCAG 2.1.1 Keyboard, 4.1.2 Name/Role/Value).
@@ -81,7 +82,7 @@ const NONINTERACTIVE_TAGS = [
 // `(?=[\s/>])` so `<span` never matches `<Spanish` and `<p` never matches `<path`
 // as `p`; the alternation lists `path` before `p` is irrelevant because of the
 // lookahead + word alternation (each is a full name followed by a boundary).
-const TAG_RE = new RegExp(`<(${NONINTERACTIVE_TAGS.join('|')})(?=[\\s/>])`, 'g')
+const TAG_RE = new RegExp(`<(${NONINTERACTIVE_TAGS.map(escapeRegExp).join('|')})(?=[\\s/>])`, 'g')
 
 // Landmark / structural / live-region / document roles — a container or
 // passthrough, not an activated control (escape hatch #4). NOT interactive
@@ -216,8 +217,6 @@ function onClickExpr(body: string): string | null {
   return null
 }
 
-const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-
 /** Balanced `{ … }` block from `braceIdx`, inner content (for handler bodies). */
 function braceBlock(text: string, braceIdx: number): string {
   return extractBraces(text, braceIdx)
@@ -231,7 +230,7 @@ function braceBlock(text: string, braceIdx: number): string {
  * handler we cannot see) — the caller then treats it as a real activation.
  */
 function resolveHandlerBody(text: string, name: string): string | null {
-  const assign = new RegExp(`\\b(?:const|let|var)\\s+${escapeRe(name)}\\s*=`).exec(text)
+  const assign = new RegExp(`\\b(?:const|let|var)\\s+${escapeRegExp(name)}\\s*=`).exec(text)
   if (assign) {
     const arrow = text.indexOf('=>', assign.index)
     if (arrow >= 0) {
@@ -242,7 +241,7 @@ function resolveHandlerBody(text: string, name: string): string | null {
       return text.slice(i, eol < 0 ? text.length : eol)
     }
   }
-  const fn = new RegExp(`\\bfunction\\s+${escapeRe(name)}\\s*\\(`).exec(text)
+  const fn = new RegExp(`\\bfunction\\s+${escapeRegExp(name)}\\s*\\(`).exec(text)
   if (fn) {
     const brace = text.indexOf('{', fn.index)
     if (brace >= 0) return braceBlock(text, brace)

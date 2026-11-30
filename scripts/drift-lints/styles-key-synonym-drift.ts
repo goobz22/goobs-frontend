@@ -1,4 +1,5 @@
 import type { DriftFile, DriftInstance, DriftLint } from '../lint-drift'
+import { escapeRegExp } from '../lib/escape-regexp'
 
 /**
  * DRIFT CLASS: styles-object key synonym drift.
@@ -58,7 +59,7 @@ const MINORITY_TO_CANON: Record<string, string> = {
 }
 
 const MINORITY_MEMBER = new RegExp(
-  '(?:^|[;\\n,{}])\\s*(' + Object.keys(MINORITY_TO_CANON).join('|') + ')\\s*\\??\\s*:',
+  '(?:^|[;\\n,{}])\\s*(' + Object.keys(MINORITY_TO_CANON).map(escapeRegExp).join('|') + ')\\s*\\??\\s*:',
   'g'
 )
 

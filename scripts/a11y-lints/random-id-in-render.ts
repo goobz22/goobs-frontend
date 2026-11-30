@@ -1,4 +1,5 @@
 import type { A11yLint, LintFile, Violation } from '../lint-a11y'
+import { escapeRegExp } from '../lib/escape-regexp'
 
 /**
  * random-id-in-render
@@ -50,10 +51,6 @@ const FALLBACK_ID_DECL = new RegExp(
   String.raw`^\s*(?:const|let|var)\s+(id|key|[A-Za-z_$][\w$]*(?:Id|Key))\s*=\s*[^=].*(?:\|\||\?\?)[^;]*?${RANDOM_ONLY}`
 )
 
-function escapeRegex(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-}
-
 const lint: A11yLint = {
   name: 'random-id-in-render',
   wcag: '4.1.1',
@@ -92,7 +89,7 @@ const lint: A11yLint = {
         const name = decl[1]
         if (name === undefined) return
         const usedInIdAttr = new RegExp(
-          String.raw`\b(?:id|key|htmlFor|aria-[\w-]+)\s*=\s*\{[^}]*\b${escapeRegex(name)}\b`
+          String.raw`\b(?:id|key|htmlFor|aria-[\w-]+)\s*=\s*\{[^}]*\b${escapeRegExp(name)}\b`
         )
         if (usedInIdAttr.test(text)) {
           violations.push({
