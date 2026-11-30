@@ -69,6 +69,22 @@ for (const scenario of [
     completedLabel: '',
     expected: '',
   },
+  {
+    // A caller with its own completion words (translated, or its own
+    // wording) never hears the library's English, and never hears its
+    // success words for an unreported outcome: it hears nothing (code
+    // review round 25 of goobs-frontend#87).
+    name: 'custom completion words, unreported outcome',
+    outcome: undefined,
+    completedLabel: 'Gespeichert',
+    expected: '',
+  },
+  {
+    name: 'custom completion words, confirmed success',
+    outcome: 'success' as const,
+    completedLabel: 'Gespeichert',
+    expected: 'Gespeichert',
+  },
 ]) {
   test(`real SaveButton pending lifecycle: ${scenario.name}`, () => {
     host = document.createElement('div')
@@ -111,7 +127,10 @@ for (const scenario of [
     render(false)
     expect(host.querySelector('[role="status"]')?.textContent).toBe(
       scenario.unknownLabel ??
-        (scenario.completedLabel === '' ? '' : 'Save attempt finished')
+        (scenario.completedLabel === undefined ||
+        scenario.completedLabel === 'Save complete'
+          ? 'Save attempt finished'
+          : '')
     )
   })
 }

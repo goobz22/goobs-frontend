@@ -97,9 +97,11 @@ export interface SaveButtonProps extends Omit<
   outcome?: 'success' | 'error'
   /**
    * Neutral end-of-attempt announcement when no outcome is reported. Default
-   * `'Save attempt finished'`, or `''` when `completedLabel` is `''`: a caller
-   * that silenced the completion cue (it announces its own result) stays
-   * silent when it reports no outcome.
+   * `'Save attempt finished'` while `completedLabel` is its default, else `''`:
+   * a caller with its own completion words (translated, its own wording, or
+   * `''` because it announces its own result) never hears the library's
+   * English and never its success words for an outcome it did not report.
+   * Pass `outcome` to have them announced, or words of its own here.
    */
   unknownLabel?: string
   /**
@@ -121,6 +123,9 @@ export interface SaveButtonProps extends Omit<
 }
 
 /** A self-contained CSS spinner shown in the button's icon slot while pending. */
+/** `completedLabel`'s default. */
+const DEFAULT_COMPLETED_LABEL = 'Save complete'
+
 const PendingSpinner: React.FC = () => (
   <span
     className={cssStyles.spinner}
@@ -135,9 +140,15 @@ const SaveButton: React.FC<SaveButtonProps> = ({
   onSave,
   label = 'Save',
   pendingLabel = 'Saving…',
-  completedLabel = 'Save complete',
+  completedLabel = DEFAULT_COMPLETED_LABEL,
   outcome,
-  unknownLabel = completedLabel === '' ? '' : 'Save attempt finished',
+  // The English neutral cue only beside the English default: a caller with
+  // its own completion words (translated, its own wording, or '') hears
+  // nothing for an unreported outcome, never the library's English and never
+  // its own success words (code review round 25 of goobs-frontend#87).
+  unknownLabel = completedLabel === DEFAULT_COMPLETED_LABEL
+    ? 'Save attempt finished'
+    : '',
   failedLabel = '',
   subject,
   styles,
