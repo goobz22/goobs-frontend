@@ -1,4 +1,5 @@
 import type { A11yLint, LintFile, Violation } from '../lint-a11y'
+import { escapeRegExp } from '../lib/escape-regexp'
 
 /**
  * CLASS: media-requires-alternatives — the HEARING-IMPAIRMENT WALL
@@ -224,9 +225,9 @@ function readOpeningTag(
  * insensitive to tolerate `autoPlay` vs `autoplay`.
  */
 function hasAttr(body: string, name: string): boolean {
-  const present = new RegExp(`[\\s]${name}\\b`, 'i')
+  const present = new RegExp(`[\\s]${escapeRegExp(name)}\\b`, 'i')
   if (!present.test(body)) return false
-  const off = new RegExp(`[\\s]${name}\\s*=\\s*\\{\\s*false\\s*\\}`, 'i')
+  const off = new RegExp(`[\\s]${escapeRegExp(name)}\\s*=\\s*\\{\\s*false\\s*\\}`, 'i')
   return !off.test(body)
 }
 
@@ -368,9 +369,10 @@ const lint: A11yLint = {
         MEDIA_TAG_RE.lastIndex = 0
         let m: RegExpExecArray | null
         while ((m = MEDIA_TAG_RE.exec(commentBlanked))) {
+          // MEDIA_TAG_RE's one group always takes part, so `name` is set.
           const name = m[1]
           const tag = readOpeningTag(commentBlanked, m.index)
-          if (!tag) continue
+          if (!tag || name === undefined) continue
           const line = offsetToLine(nl, m.index)
           const controls = hasAttr(tag.body, 'controls')
           const muted = hasAttr(tag.body, 'muted')
@@ -384,7 +386,7 @@ const lint: A11yLint = {
           let hasTrack = false
           if (!tag.selfClosing) {
             const rest = commentBlanked.slice(tag.end + 1)
-            const closeRe = new RegExp(`</${name}\\s*>`, 'i')
+            const closeRe = new RegExp(`</${escapeRegExp(name)}\\s*>`, 'i')
             const closeMatch = closeRe.exec(rest)
             const win = closeMatch ? rest.slice(0, closeMatch.index) : rest
             hasTrack = windowHasCaptionsTrack(win)

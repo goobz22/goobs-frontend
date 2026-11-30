@@ -1,4 +1,5 @@
 import type { A11yLint, LintFile, Violation } from '../lint-a11y'
+import { escapeRegExp } from '../lib/escape-regexp'
 
 /**
  * ── nested-interactive-control (WCAG 4.1.2 Name/Role/Value; axe `nested-interactive`) ──
@@ -220,8 +221,9 @@ function matchingClose(
   tag: string,
   openEnd: number
 ): { closeStart: number; closeEnd: number } | null {
-  const openRe = new RegExp(`<${tag}(?=[\\s/>])`, 'g')
-  const closeRe = new RegExp(`</${tag}\\s*>`, 'g')
+  const escapedTag = escapeRegExp(tag)
+  const openRe = new RegExp(`<${escapedTag}(?=[\\s/>])`, 'g')
+  const closeRe = new RegExp(`</${escapedTag}\\s*>`, 'g')
   let depth = 0
   let i = openEnd + 1
   while (i < text.length) {

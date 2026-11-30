@@ -123,8 +123,7 @@ const TransferButton: React.FC<TransferButtonProps> = ({
   // Canonical action verb keyed off the transfer direction (`name`), e.g.
   // `all-right` → `move-all-right`, `checked-left` → `move-selected-left`, so
   // tests target `[data-action="move-all-right"]` regardless of the glyph label.
-  const action =
-    'move-' + name.replace(/^all-/, 'all-').replace(/^checked-/, 'selected-')
+  const action = 'move-' + name.replace(/^checked-/, 'selected-')
   return (
     <button
       // Explicit type so a transfer arrow never acts as an implicit submit

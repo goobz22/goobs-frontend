@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join, posix } from 'node:path'
 import type { A11yLint, LintFile, Violation } from '../lint-a11y'
+import { escapeRegExp } from '../lib/escape-regexp'
 
 /**
  * CLASS: content-overflow-no-reflow (WCAG 1.4.10 Reflow).
@@ -71,11 +72,6 @@ const ROOT = join(import.meta.dir, '..', '..')
 
 /** Selftest snippets carry their companion CSS after this sentinel. */
 const COMPANION_CSS = '/*__COMPANION_CSS__*/'
-
-/** Escape a string for use as a literal inside a RegExp. */
-function esc(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-}
 
 /** Blank the CONTENT of `//` line comments AND `/* … *\/` block comments
  *  (JSDoc / JSX included), preserving every newline so offsets and reported
@@ -271,7 +267,7 @@ const HAS_WIDTH = /\b(max-width|width)\s*:/i
  */
 function containerScrollContains(css: string, member: string): boolean {
   const finalIsClass = new RegExp(
-    '\\.' + esc(member) + '(?![\\w-])(?:::?[\\w-]+|\\[[^\\]]*\\])*\\s*$'
+    '\\.' + escapeRegExp(member) + '(?![\\w-])(?:::?[\\w-]+|\\[[^\\]]*\\])*\\s*$'
   )
   for (const { selector, block } of cssRules(css)) {
     if (!OVERFLOW_CONTAIN.test(block)) continue
@@ -284,7 +280,7 @@ function containerScrollContains(css: string, member: string): boolean {
 /** The trigger's own class carries a width cap (raw `<img>` guard). */
 function classHasWidth(css: string, member: string): boolean {
   const isClass = new RegExp(
-    '\\.' + esc(member) + '(?![\\w-])(?:::?[\\w-]+|\\[[^\\]]*\\])*\\s*$'
+    '\\.' + escapeRegExp(member) + '(?![\\w-])(?:::?[\\w-]+|\\[[^\\]]*\\])*\\s*$'
   )
   for (const { selector, block } of cssRules(css)) {
     if (!HAS_WIDTH.test(block)) continue
@@ -311,8 +307,8 @@ function hasScopedDescendantGuard(
   element: string,
   blockRe: RegExp
 ): boolean {
-  const classRe = new RegExp('\\.' + esc(member) + '(?![\\w-])')
-  const descRe = new RegExp('[\\s>~+]' + element + '(?![\\w-])')
+  const classRe = new RegExp('\\.' + escapeRegExp(member) + '(?![\\w-])')
+  const descRe = new RegExp('[\\s>~+]' + escapeRegExp(element) + '(?![\\w-])')
   for (const { selector, block } of cssRules(css)) {
     if (!blockRe.test(block)) continue
     for (const rawSeg of selector.split(',')) {

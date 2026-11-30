@@ -1,4 +1,5 @@
 import type { A11yLint, LintFile, Violation } from '../lint-a11y'
+import { escapeRegExp } from '../lib/escape-regexp'
 
 /**
  * dangerouslySetInnerHTML (dSIH) is a raw-HTML sink: whatever string reaches
@@ -29,7 +30,7 @@ import type { A11yLint, LintFile, Violation } from '../lint-a11y'
 //   mdToHtml    — markdown → HTML, source-escaped + URL-scheme-restricted
 //   sanitizeHtml— strips <script>/<style>/<iframe>/on*=/javascript: from raw HTML
 const ALLOW_FNS = ['mdToHtml', 'sanitizeHtml', 'escapeHtml'] as const
-const ALLOW_CALL_SRC = `(?:${ALLOW_FNS.join('|')})\\s*\\(`
+const ALLOW_CALL_SRC = `(?:${ALLOW_FNS.map(escapeRegExp).join('|')})\\s*\\(`
 const ALLOW_CALL = new RegExp(`\\b${ALLOW_CALL_SRC}`)
 const BARE_IDENT = /^[A-Za-z_$][\w$]*$/
 
@@ -116,7 +117,7 @@ function blankComments(text: string): string {
  */
 function hasSafeAssignment(ident: string, blanked: string): boolean {
   return new RegExp(
-    `\\b${ident}\\b\\s*=(?![=>])[\\s\\S]{0,300}?${ALLOW_CALL_SRC}`
+    `\\b${escapeRegExp(ident)}\\b\\s*=(?![=>])[\\s\\S]{0,300}?${ALLOW_CALL_SRC}`
   ).test(blanked)
 }
 

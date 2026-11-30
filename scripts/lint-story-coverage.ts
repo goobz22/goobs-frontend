@@ -20,6 +20,7 @@
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
+import { escapeRegExp } from './lib/escape-regexp'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)).replace(/\\/g, '/')
 const ROOT = HERE.endsWith('/scripts') ? HERE.slice(0, -'/scripts'.length) : process.cwd().replace(/\\/g, '/')
@@ -83,9 +84,10 @@ const namespaceExports = [...barrelSource.matchAll(/export \* as (\w+)/g)].map(m
 function isTypeOnly(name: string): boolean {
   // cheap: types in this codebase end in Props/Styles/Config/Options/... AND
   // are declared as interface/type. Verify by grepping declarations.
-  const pattern = new RegExp(`(export\\s+)?(interface|type)\\s+${name}\\b`)
+  const literal = escapeRegExp(name)
+  const pattern = new RegExp(`(export\\s+)?(interface|type)\\s+${literal}\\b`)
   const valuePattern = new RegExp(
-    `(const|function|class)\\s+${name}\\b|const ${name}\\s*[:=]`
+    `(const|function|class)\\s+${literal}\\b|const ${literal}\\s*[:=]`
   )
   let sawType = false
   let sawValue = false
@@ -132,7 +134,7 @@ for (const name of [...exportNames].sort()) {
   const aliasDir = defaultAliasDir.get(name)
   const covered = storyFiles.some(story => {
     const text = fileText.get(story)!
-    if (new RegExp(`\\b${name}\\b`).test(text)) return true
+    if (new RegExp(`\\b${escapeRegExp(name)}\\b`).test(text)) return true
     if (dotted.some(form => text.includes(`<${form}`))) return true
     // default-alias: a story inside the module's own directory renders the
     // default export under whatever local name it chose

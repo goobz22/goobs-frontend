@@ -5,6 +5,7 @@
 'use client'
 
 import React, { forwardRef, type CSSProperties } from 'react'
+import { transitionRuntimeMs } from '../../utils/transitionTime'
 import cssStyles from './Fade.module.css'
 
 // --------------------------------------------------------------------------
@@ -35,49 +36,6 @@ export interface FadeStyles {
   // States
   /** Renders the disabled treatment (data-disabled) — purely visual. */
   disabled?: boolean
-}
-
-// --------------------------------------------------------------------------
-// TIMING HELPERS
-// --------------------------------------------------------------------------
-
-/**
- * Best-effort extraction of a CSS `transition` shorthand's longest running time
- * — duration + delay, summed per comma-separated segment — in milliseconds.
- *
- * Fade defers its `visibility: hidden` swap (which drops faded-out content from
- * the accessibility tree and tab order) until the fade-OUT visually completes,
- * keyed off the `--fade-duration` token in Fade.module.css. When a caller
- * supplies the full `transition` shorthand override, the real fade duration
- * lives INSIDE that string and is otherwise invisible to the CSS, so
- * `--fade-duration` would keep its theme default and the visibility swap could
- * fire early — chopping the fade and, worse, dropping content from the a11y
- * tree before it is actually gone. Parsing the longest segment time here and
- * feeding it back into `--fade-duration` keeps the deferral in lockstep with
- * the real animation for arbitrary, even multi-segment, transitions.
- *
- * Errs LONG on purpose (sums duration + delay, takes the max across segments):
- * deferring the a11y-tree drop slightly past the fade is harmless, dropping it
- * early is the actual defect. Returns `undefined` when no `<time>` token is
- * present, so the caller falls back to the `timeout` / `transitionDuration`
- * value (or, failing that, the CSS token default).
- */
-function transitionRuntimeMs(transition: string): number | undefined {
-  let max: number | undefined
-  for (const segment of transition.split(',')) {
-    // Unsigned <time> tokens only (a negative delay would shorten the sum and
-    // risk an early drop — ignoring it keeps us on the safe, longer side).
-    const times = segment.match(/\d*\.?\d+(?:ms|s)\b/gi)
-    if (!times || times.length === 0) continue
-    // Per the shorthand grammar the first <time> is the duration and the second
-    // (if any) the delay; sum them so the deferral spans duration + delay.
-    const totalMs = times.slice(0, 2).reduce((sum, token) => {
-      const value = parseFloat(token)
-      return sum + (/ms$/i.test(token) ? value : value * 1000)
-    }, 0)
-    if (max === undefined || totalMs > max) max = totalMs
-  }
-  return max
 }
 
 // --------------------------------------------------------------------------

@@ -1,4 +1,5 @@
 import type { A11yLint, LintFile, Violation } from '../lint-a11y'
+import { escapeRegExp } from '../lib/escape-regexp'
 
 /**
  * ── generic-link-text (WCAG 2.4.4 Link Purpose (In Context)) ──
@@ -184,8 +185,9 @@ function readElementContent(
   tag: string,
   openEnd: number
 ): string | null {
-  const openRe = new RegExp(`<${tag}(?=[\\s/>])`, 'g')
-  const closeRe = new RegExp(`</${tag}\\s*>`, 'g')
+  const escapedTag = escapeRegExp(tag)
+  const openRe = new RegExp(`<${escapedTag}(?=[\\s/>])`, 'g')
+  const closeRe = new RegExp(`</${escapedTag}\\s*>`, 'g')
   let depth = 0
   let i = openEnd + 1
   const contentStart = i

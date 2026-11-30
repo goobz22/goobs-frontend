@@ -1,4 +1,5 @@
 import type { A11yLint, LintFile, Violation } from '../lint-a11y'
+import { escapeRegExp } from '../lib/escape-regexp'
 
 /**
  * ── label-in-name (WCAG 2.5.3 Label in Name) ──
@@ -146,8 +147,6 @@ function readOpeningTag(
   return null
 }
 
-const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-
 /**
  * From the `>` of an opening `<tag>` (index `openEnd`), return the raw content
  * up to the matching `</tag>`, honouring nested same-name opens with a depth
@@ -159,7 +158,7 @@ function readElementContent(
   tag: string,
   openEnd: number
 ): string | null {
-  const t = escapeRe(tag)
+  const t = escapeRegExp(tag)
   const openRe = new RegExp(`<${t}(?=[\\s/>])`, 'g')
   const closeRe = new RegExp(`</${t}\\s*>`, 'g')
   let depth = 0

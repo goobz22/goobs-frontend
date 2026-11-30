@@ -63,6 +63,7 @@
 
 import React, { useId, useState } from 'react'
 import { emitDiag } from '../../../utils/diag'
+import { kebab } from '../../../utils/kebab'
 import Searchbar from '../../Field/Search'
 import Dropdown from '../../Field/Dropdown/Regular'
 import SearchableSimple, {
@@ -261,15 +262,6 @@ export interface FilterSectionProps {
    * consumer handle (scroll it into view, measure it, or query its controls).
    */
   ref?: React.Ref<HTMLDivElement>
-}
-
-function kebab(input: string): string {
-  return input
-    .toString()
-    .trim()
-    .toLowerCase()
-    .replace(/[^\w]+/g, '-')
-    .replace(/^-+|-+$/g, '')
 }
 
 /** Join class names, dropping falsy entries (house helper — no clsx). */

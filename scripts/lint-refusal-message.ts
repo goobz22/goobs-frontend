@@ -31,6 +31,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
+import { escapeRegExp } from './lib/escape-regexp'
 
 const ROOT = resolve(import.meta.dir, '..')
 const HELPER = 'src/utils/refusalMessage.ts'
@@ -59,10 +60,12 @@ const ERROR_NAMED_MESSAGE = new RegExp(
   String.raw`\b(?:error|err|e|raised|failure|exception|loadError|saveError)${MESSAGE_READ}`
 )
 /** `.message` on a raised value, or turning it into text by hand. */
-const raisedToText = (name: string) =>
-  new RegExp(
-    String.raw`\b${name}${MESSAGE_READ}|\bString\(\s*${name}\s*\)|\$\{\s*${name}\s*\}`
+const raisedToText = (name: string) => {
+  const literal = escapeRegExp(name)
+  return new RegExp(
+    String.raw`\b${literal}${MESSAGE_READ}|\bString\(\s*${literal}\s*\)|\$\{\s*${literal}\s*\}`
   )
+}
 
 /** A comment line: its trimmed text starts with `//`, `/*` or `*`. */
 const COMMENT_LINE = /^\s*(?:\/\/|\/\*|\*)/
@@ -82,7 +85,10 @@ export function findHandRolledMessages(source: string): number[] {
     if (ERROR_NAMED_MESSAGE.test(line)) hits.add(index + 1)
     for (const typing of ERROR_TYPED) {
       for (const [, name] of line.matchAll(typing)) {
-        if (new RegExp(String.raw`\b${name}${MESSAGE_READ}`).test(window))
+        if (
+          name &&
+          new RegExp(String.raw`\b${escapeRegExp(name)}${MESSAGE_READ}`).test(window)
+        )
           hits.add(index + 1)
       }
     }
