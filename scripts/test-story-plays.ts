@@ -105,27 +105,25 @@ function selftest(): void {
     mobile: { styles: { width: '375px', height: '667px' } },
     fluid: { styles: { width: '100%', height: '100%' } },
   }
-  assert.equal(resolveStoryViewport(undefined, options), null)
-  assert.equal(resolveStoryViewport({ value: undefined }, options), null)
-  assert.deepEqual(resolveStoryViewport('mobile', options), {
-    width: 375,
-    height: 667,
-  })
-  assert.deepEqual(
-    resolveStoryViewport({ value: 'mobile', isRotated: true }, options),
-    { width: 667, height: 375 }
-  )
-  assert.deepEqual(resolveStoryViewport('320-480', options), {
-    width: 320,
-    height: 480,
-  })
-  for (const unresolvable of ['fluid', '100pct-100pct', 'watch'])
+  // No viewport declared: the runner's default size.
+  const undeclared = [undefined, { value: undefined }]
+  for (const viewport of undeclared)
+    assert.equal(resolveStoryViewport(viewport, options), null)
+  const sized: Array<[Parameters<typeof resolveStoryViewport>[0], ResolvedViewport]> = [
+    ['mobile', { width: 375, height: 667 }],
+    [{ value: 'mobile', isRotated: true }, { width: 667, height: 375 }],
+    ['320-480', { width: 320, height: 480 }],
+  ]
+  for (const [viewport, size] of sized)
+    assert.deepEqual(resolveStoryViewport(viewport, options), size)
+  const unresolvable = ['fluid', '100pct-100pct', 'watch']
+  for (const viewport of unresolvable)
     assert.ok(
-      'error' in (resolveStoryViewport(unresolvable, options) ?? {}),
-      `viewport ${unresolvable} must be an error, not a size`
+      'error' in (resolveStoryViewport(viewport, options) ?? {}),
+      `viewport ${viewport} must be an error, not a size`
     )
   console.log(
-    `test-story-plays selftest: ${declares.length} play declarations found, ${none.length} non-plays passed; 5 viewports resolved, 3 unresolvable ones reported`
+    `test-story-plays selftest: ${declares.length} play declarations found, ${none.length} non-plays passed; ${sized.length} viewports sized, ${undeclared.length} undeclared ones left at the default, ${unresolvable.length} unresolvable ones reported`
   )
 }
 
