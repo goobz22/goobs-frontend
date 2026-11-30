@@ -2344,3 +2344,25 @@ test('a host label with stray spacing still names its member', async () => {
   await click('Edit')
   expect(await heldId('Assigned To')).toBe('emp-3')
 })
+
+// The post-commit review of the fix above: its regex had lost a backslash
+// (/s+/g matched the letter s), so "Jess Ross" was shown, matched and written
+// as "Je  Ro ". A name with lowercase s and inner double spacing pins it.
+test('member names keep their letters and normalize only their spacing', async () => {
+  const calls: Record<string, unknown>[] = []
+  await mount({
+    ...props(value => {
+      calls.push(value as Record<string, unknown>)
+    }),
+    teamMemberOptions: [
+      { _id: 'emp-4', firstName: 'Jess', lastName: 'Ross' },
+      { _id: 'emp-5', firstName: 'Chris', lastName: 'Moss' },
+    ],
+    teamMemberAssigned: 'Jess  Ross ',
+  })
+  await click('Edit')
+  expect(await heldId('Assigned To')).toBe('emp-4')
+  await choose('Assigned To', 'Chris Moss')
+  await click('Save')
+  expect(calls).toEqual([{ teamMember: 'Chris Moss', teamMemberId: 'emp-5' }])
+})

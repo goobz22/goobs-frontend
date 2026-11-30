@@ -641,7 +641,7 @@ const RESOLUTION_RECURRING: DropdownOption[] = [
   { value: 'Unknown', _id: 'unknown' },
 ]
 /** `text` with its spacing normalized: trimmed, each run of space one space. */
-const sameSpacing = (text: string) => text.trim().replace(/s+/g, ' ')
+const sameSpacing = (text: string) => text.trim().replace(/\s+/g, ' ')
 
 /**
  * A member's shown name; either part may be missing (both are optional).
