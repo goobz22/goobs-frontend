@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react'
 import { emitDiag } from '../../utils/diag'
+import { kebab } from '../../utils/kebab'
 import { navigateToSafeUrl, safeNavigationUrl } from '../../utils/security'
 import cssStyles from './Tabs.module.css'
 
@@ -120,16 +121,6 @@ export interface TabsProps {
   }
 }
 
-function kebabFallback(input: string | undefined): string {
-  if (!input) return ''
-  return input
-    .toString()
-    .trim()
-    .toLowerCase()
-    .replace(/[^\w]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-}
-
 /**
  * Accessible WAI-ARIA tablist that renders a set of tab items with full
  * keyboard navigation, optional count badges and leading icons, and route- or
@@ -188,7 +179,7 @@ const Tabs: React.FC<TabsProps> = ({
     // it. No-op when no host bus is present.
     const navLabel = tab.label ?? tab.title ?? ''
     const navLabelString = typeof navLabel === 'string' ? navLabel : undefined
-    const navTabId = tab.id ?? kebabFallback(navLabelString) ?? String(index)
+    const navTabId = tab.id ?? kebab(navLabelString) ?? String(index)
     emitDiag({
       type: 'nav.change',
       component: 'Tabs',
@@ -323,7 +314,7 @@ const Tabs: React.FC<TabsProps> = ({
         // Only the string form can be kebabed for a fallback tab-id;
         // when the label is a ReactNode the caller must pass `id`.
         const labelString = typeof label === 'string' ? label : undefined
-        const tabId = tab.id ?? kebabFallback(labelString) ?? String(index)
+        const tabId = tab.id ?? kebab(labelString) ?? String(index)
         // Single source of truth for the tab↔panel ARIA pairing: the same
         // helper `<TabPanel>` uses for its `id`, so
         // `tab.aria-controls === panel.id` holds by construction.
