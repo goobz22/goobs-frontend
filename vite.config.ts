@@ -68,7 +68,9 @@ export default defineConfig({
     target: 'esnext',
     // The stylesheet gets an explicit browser floor; the JS stays esnext.
     // The floor is the newest CSS the stylesheet relies on: color-mix()
-    // (Chrome/Edge 111, Firefox 113, Safari 16.2) and @container (Safari 16).
+    // (Chrome/Edge 111, Safari 16.2), :has() (Firefox 121: the Switch's focus
+    // ring) and @container (Safari 16). browser-floor.test.ts holds this list
+    // and the README to the CSS that ships.
     // Naming an older floor would claim support the stylesheet cannot give.
     // It also keeps every breakpoint parseable: Vite 8 minifies CSS with
     // lightningcss, which at the default `cssTarget` (= `target`, esnext)
@@ -77,7 +79,7 @@ export default defineConfig({
     // whole block. Below 16.4 lightningcss keeps the prefix form, and it adds
     // the -webkit- prefixes Safari still needs (backdrop-filter until 18,
     // user-select). README "Browser support" states the same floor.
-    cssTarget: ['chrome111', 'edge111', 'firefox113', 'safari16.2', 'ios16.2'],
+    cssTarget: ['chrome111', 'edge111', 'firefox121', 'safari16.2', 'ios16.2'],
   },
   optimizeDeps: {
     include: ['react', 'react-dom'],
