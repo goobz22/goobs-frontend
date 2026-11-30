@@ -76,7 +76,8 @@ function isDatasetWrite(target: ts.Expression): boolean {
     return (
       key !== undefined &&
       DATASET_KEYS.has(key) &&
-      ((ts.isPropertyAccessExpression(owner) && owner.name.text === 'dataset') ||
+      ((ts.isPropertyAccessExpression(owner) &&
+        owner.name.text === 'dataset') ||
         (ts.isIdentifier(owner) && owner.text === 'dataset'))
     )
   }
@@ -183,7 +184,7 @@ function selftest(): void {
     'element.dataset.fieldName = name',
     "element.dataset['formField'] = name",
     'host.innerHTML = `<div data-field-name="${name}"></div>`',
-    "host.innerHTML = '<input data-form-field=\"email\">'",
+    'host.innerHTML = \'<input data-form-field="email">\'',
   ]
   for (const source of planted)
     assert.ok(
@@ -197,7 +198,7 @@ function selftest(): void {
     '<FieldShell dataFieldName={dataFieldName} name={name} />',
     "const root = element.closest('[data-field-name]')",
     'const sel = `[data-field-name="${field}"] input`',
-    "page.locator('[data-form-field=\"email\"]')",
+    'page.locator(\'[data-form-field="email"]\')',
     'const value = element.dataset.fieldName',
     "const value = element.getAttribute('data-field-name')",
     "element.removeAttribute('data-field-name')",
