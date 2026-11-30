@@ -76,7 +76,7 @@ function maskNonCode(text: string): string {
     c === '' || '(,=:[!&|?{};<>+-*%^~'.includes(c)
 
   while (i < text.length) {
-    const c = text[i]
+    const c = text.charAt(i)
     // line comment
     if (c === '/' && text[i + 1] === '/') {
       let j = i + 2
@@ -157,7 +157,10 @@ function offsetToLine(nl: number[], offset: number): number {
   let hi = nl.length
   while (lo < hi) {
     const mid = (lo + hi) >> 1
-    if (nl[mid] < offset) lo = mid + 1
+    const at = nl[mid]
+    if (at === undefined)
+      throw new Error(`offsetToLine: index ${mid} is outside the newline index (length ${nl.length})`)
+    if (at < offset) lo = mid + 1
     else hi = mid
   }
   return lo + 1

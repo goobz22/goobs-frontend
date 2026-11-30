@@ -1355,6 +1355,7 @@ test('a comment edit still saving on one task never blocks an edit on another', 
     text: 'Original reply',
     createdAt: new Date('2026-10-25T12:00:00Z'),
     createdBy: 'Staff User',
+    editHistory: [],
   })
   const values: InlineShowTaskProps = {
     ...props(() => {}),

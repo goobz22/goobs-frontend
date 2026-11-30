@@ -92,7 +92,7 @@ const EVENT_TYPE = /\bReact\.\w*Event\b/
  */
 function extractArrowParams(text: string, afterColon: number): string | null {
   let i = afterColon
-  while (i < text.length && /\s/.test(text[i])) i++
+  while (i < text.length && /\s/.test(text.charAt(i))) i++
   // A union (`| ((value) => void) | …`) or a grouped fn type is value-first here.
   if (text[i] === '|') return null
   if (text[i] !== '(') return null
@@ -108,10 +108,10 @@ function extractArrowParams(text: string, afterColon: number): string | null {
         // Runtime arrows (block/expression bodies) end in `) => {` / `) => expr`
         // and are correctly ignored.
         let k = j + 1
-        while (k < text.length && /\s/.test(text[k])) k++
+        while (k < text.length && /\s/.test(text.charAt(k))) k++
         if (text[k] !== '=' || text[k + 1] !== '>') return null
         k += 2
-        while (k < text.length && /\s/.test(text[k])) k++
+        while (k < text.length && /\s/.test(text.charAt(k))) k++
         const rest = text.slice(k, k + 16)
         if (!/^void\b/.test(rest) && !/^Promise<\s*void/.test(rest)) return null
         return text.slice(open + 1, j)

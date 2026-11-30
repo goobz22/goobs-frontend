@@ -33,11 +33,13 @@ async function renderOpenPopover(onClose: () => void) {
   root = createRoot(host)
   await act(async () =>
     root!.render(
-      createElement(
-        Popover,
-        { open: true, onClose, anchorEl: anchor, ariaLabel: 'Details' },
-        createElement('p', null, 'Popover body')
-      )
+      createElement(Popover, {
+        open: true,
+        onClose,
+        anchorEl: anchor,
+        ariaLabel: 'Details',
+        children: createElement('p', null, 'Popover body'),
+      })
     )
   )
   return () => anchor.remove()

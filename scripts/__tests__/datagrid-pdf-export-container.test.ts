@@ -61,6 +61,8 @@ async function mountGrid(label: string): Promise<Mounted> {
       createElement(DataGrid, {
         columns: [{ field: 'name', headerName: 'Name' }],
         rows: [{ id: label, name: label }],
+        // The grid treats an absent permissions prop as write; say so.
+        permissions: { access: 'write' },
       })
     )
   )

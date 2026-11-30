@@ -31,6 +31,8 @@ async function renderGrid(error: Error): Promise<string> {
       createElement(DataGrid, {
         columns: [{ field: 'name', headerName: 'Name' }],
         rows: [],
+        // The grid treats an absent permissions prop as write; say so.
+        permissions: { access: 'write' },
         error,
       })
     )

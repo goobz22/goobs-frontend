@@ -125,9 +125,11 @@ function hiddenInputOffset(css: string): number {
   while ((m = ruleRe.exec(css))) {
     const selector = m[1]
     const block = m[2]
+    if (selector === undefined || block === undefined)
+      throw new Error('hiddenInputOffset: rule pattern matched without its selector/block groups')
     if (!/(^|[.\s>~+])input\w*\b|\binput\s*[.[:]/i.test(selector)) continue
     const op = /\bopacity\s*:\s*0(?:\.0+)?\b(?!\.)/i.exec(block)
-    if (op) return m.index + m[0].indexOf(op[0], m[1].length)
+    if (op) return m.index + m[0].indexOf(op[0], selector.length)
   }
   return -1
 }
