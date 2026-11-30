@@ -6,6 +6,7 @@ import React, {
   useEffect,
   useLayoutEffect,
   useRef,
+  useCallback,
   type ElementType,
 } from 'react'
 import type {
@@ -43,6 +44,7 @@ import {
   useWriteLock,
 } from './useWriteBoundary'
 import { refusalMessage } from '../../../../utils/refusalMessage'
+import { useLatestRef } from '../../../../utils/useLatestRef'
 import cssStyles from './ShowTask.module.css'
 
 /**
@@ -77,7 +79,10 @@ export type InlineShowTaskEdit = {
   substatusId?: string
   schedulingQueueId?: string
   regionId?: string
+  /** The assigned member's name; sent with `teamMemberId`. */
   teamMember?: string
+  /** The assigned member's id ('' = unassigned); sent with `teamMember`. */
+  teamMemberId?: string
   nextActionDate?: string
   topicIds?: string[]
   articleIds?: string[]
@@ -113,6 +118,12 @@ export interface InlineShowTaskProps {
   schedulingQueueId?: string
   /** Persisted region id; see `schedulingQueueId`. */
   regionId?: string
+  /**
+   * Persisted assigned member id; see `schedulingQueueId`. Two members can
+   * share a name (code review round 23 of goobs-frontend#87: picking the
+   * second of two "Sam Lee"s was no change, and nothing was written).
+   */
+  teamMemberId?: string
   /** Persisted topic ids; see `schedulingQueueId`. */
   topicIds?: string[]
   /** Persisted knowledge-base article ids; see `schedulingQueueId`. */
@@ -631,6 +642,22 @@ const RESOLUTION_RECURRING: DropdownOption[] = [
   { value: 'Unknown', _id: 'unknown' },
 ]
 /**
+ * A comment post or edit refused after the user left its task: the task
+ * switch reset the draft, and the refusal has no editor to show in. Kept per
+ * task and restored when the user comes back (code review round 23 of
+ * goobs-frontend#87: back on the task there was no comment, no message and
+ * no draft).
+ */
+/** A member's shown name; either part may be missing (both are optional). */
+const memberName = (member: RawEmployee) =>
+  [member.firstName, member.lastName].filter(Boolean).join(' ')
+
+type LateCommentRefusal = {
+  post?: { text: string; section: 'external' | 'internal'; message: string }
+  edit?: { commentId: string; text: string; message: string }
+}
+
+/**
  * A dropdown's options with the stored id offered under the host's name when
  * the catalog no longer has it (a deleted queue or region): the editor shows
  * what the sidebar shows instead of an empty selection, and an untouched Save
@@ -671,6 +698,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
   substatusId: storedSubstatusId,
   schedulingQueueId: storedQueueId,
   regionId: storedRegionId,
+  teamMemberId: storedTeamMemberId,
   topicIds: storedTopicIds,
   articleIds: storedArticleIds,
   resolutionReason: storedResolutionReason,
@@ -862,11 +890,29 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
   const editCommentRevision = useRef(0)
   const editCommentSession = useRef(0)
   const commentTask = useRef(taskId)
+  // Each visit to a task (the host switching tasks starts a new one): a
+  // refusal that lands after the user left and came back finds its draft
+  // reset by the switch.
+  const taskVisit = useRef(0)
   useLayoutEffect(() => {
     commentTask.current = taskId
+    taskVisit.current++
     commentRevision.current++
     editCommentRevision.current++
   }, [taskId])
+  const [lateCommentRefusals, setLateCommentRefusals] = useState<
+    Readonly<Record<string, LateCommentRefusal>>
+  >({})
+  const keepLateCommentRefusal = useCallback(
+    (forTask: string, refusal: LateCommentRefusal) =>
+      setLateCommentRefusals(kept => ({
+        ...kept,
+        [forTask]: { ...kept[forTask], ...refusal },
+      })),
+    []
+  )
+  const newCommentTextRef = useLatestRef(newCommentText)
+  const editingCommentIdRef = useLatestRef(editingCommentId)
   // Internal state for viewing revision history (handled locally, no prop needed)
   const [viewingRevisionHistoryId, setViewingRevisionHistoryId] = useState<
     string | null
@@ -960,7 +1006,13 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
       '',
     taskId
   )
-  const teamMemberField = useEditableField(teamMemberAssigned, taskId)
+  // The member's id, never the name: two members can share one.
+  const teamMemberField = useEditableField(
+    storedTeamMemberId ||
+      teamMemberOptions.find(m => memberName(m) === teamMemberAssigned)?._id ||
+      '',
+    taskId
+  )
   const nextActionDateField = useEditableField(nextActionDate, taskId)
   // An empty id list is not set, like an empty id: Task documents the labels
   // as usable instead of the id lists, so [] must not erase them.
@@ -997,6 +1049,10 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     schedulingQueueOptions.find(q => q._id === id)?.queueName
   const regionLabel = (id: string) =>
     regionOptions.find(r => r._id === id)?.regionName
+  const teamMemberLabel = (id: string) => {
+    const member = teamMemberOptions.find(m => m._id === id)
+    return member ? memberName(member) : undefined
+  }
   // What the read-only sidebar and details show: this form's own successful
   // write until the host's props catch up (ownWrite), else the host's labels.
   // Edit opens on the stored values, so what is shown is what is edited.
@@ -1032,7 +1088,12 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     regionLabel,
     region
   )
-  const shownTeamMember = teamMemberField.stored
+  const shownTeamMember = shownLabel(
+    teamMemberField.ownWrite,
+    teamMemberField.stored,
+    teamMemberLabel,
+    teamMemberAssigned
+  )
   const shownTopics = topicsField.ownWrite
     ? topicOptions
         .filter(t => topicsField.stored.includes(t._id))
@@ -1070,7 +1131,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     status: { statusId: string; substatusId: string }
     queueId: string
     regionId: string
-    teamMember: string
+    teamMemberId: string
     nextActionDate: string
     topicIds: string[]
     articleIds: string[]
@@ -1097,8 +1158,14 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
       ...(writable('regionId', regionField)
         ? { regionId: values.regionId }
         : {}),
-      ...(writable('teamMember', teamMemberField)
-        ? { teamMember: values.teamMember }
+      ...(writable('teamMemberId', teamMemberField)
+        ? {
+            // The name with the id, for a host that stores names.
+            teamMember: values.teamMemberId
+              ? (teamMemberLabel(values.teamMemberId) ?? teamMemberAssigned)
+              : '',
+            teamMemberId: values.teamMemberId,
+          }
         : {}),
       ...(writable('nextActionDate', nextActionDateField)
         ? { nextActionDate: values.nextActionDate }
@@ -1115,7 +1182,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
   const editedSubStatusId = statusField.value.substatusId
   const editedQueueId = queueField.value
   const editedRegionId = regionField.value
-  const editedTeamMember = teamMemberField.value
+  const editedTeamMemberId = teamMemberField.value
   const editedTopicIds = topicsField.value
   const editedArticleIds = articlesField.value
 
@@ -1168,6 +1235,10 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     sameResolution
   )
   const savedResolution = resolutionField.stored
+  // A resolution is saved when any of its four answers is (the view showed
+  // only a write-up or reason, so one with only a prevention or recurring
+  // answer looked unsaved: code review round 23 of goobs-frontend#87).
+  const hasSavedResolution = Object.values(savedResolution).some(Boolean)
   const resolutionDraft = resolutionField.value
   const setResolutionDraft = (patch: Partial<ResolutionValues>) =>
     resolutionField.set({ ...resolutionField.value, ...patch })
@@ -1207,11 +1278,22 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     setIsEditingCompanyNotes(false)
     setIsEditingCustomerNotes(false)
     setIsEditingResolution(false)
-    setNewCommentText('')
-    setEditingCommentId(null)
-    setEditingCommentText('')
-    setCommentError(null)
-    setEditCommentError(null)
+    // A comment refused after the user left this task comes back with its
+    // text and message (in its own section: an internal note never returns
+    // as a public reply); otherwise the drafts start empty.
+    const late = lateCommentRefusals[taskId]
+    setNewCommentText(late?.post?.text ?? '')
+    setCommentError(late?.post?.message ?? null)
+    if (late?.post) setCommentSection(late.post.section)
+    setEditingCommentId(late?.edit?.commentId ?? null)
+    setEditingCommentText(late?.edit?.text ?? '')
+    setEditCommentError(late?.edit?.message ?? null)
+    if (late)
+      setLateCommentRefusals(kept => {
+        const next = { ...kept }
+        delete next[taskId]
+        return next
+      })
     setViewingRevisionHistoryId(null)
     setSchedulingView('list')
     setSelectedMeeting(null)
@@ -1473,7 +1555,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     () => [
       { value: '', _id: '' },
       ...teamMemberOptions.map(member => ({
-        value: `${member.firstName} ${member.lastName}`,
+        value: memberName(member),
         _id: member._id,
       })),
     ],
@@ -1515,7 +1597,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
       status: statusField.value,
       queueId: queueField.value,
       regionId: regionField.value,
-      teamMember: teamMemberField.value,
+      teamMemberId: teamMemberField.value,
       nextActionDate: nextActionDateField.value,
       topicIds: topicsField.value,
       articleIds: articlesField.value,
@@ -1527,7 +1609,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
       status: statusField.dirty,
       queueId: queueField.dirty,
       regionId: regionField.dirty,
-      teamMember: teamMemberField.dirty,
+      teamMemberId: teamMemberField.dirty,
       nextActionDate: nextActionDateField.dirty,
       topicIds: topicsField.dirty,
       articleIds: articlesField.dirty,
@@ -1559,7 +1641,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
       status: statusField.stored,
       queueId: queueField.stored,
       regionId: regionField.stored,
-      teamMember: teamMemberField.stored,
+      teamMemberId: teamMemberField.stored,
       topicIds: topicsField.stored,
       articleIds: articlesField.stored,
     }
@@ -1569,6 +1651,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
       status: statusField.ownWrite,
       queueId: queueField.ownWrite,
       regionId: regionField.ownWrite,
+      teamMemberId: teamMemberField.ownWrite,
       topicIds: topicsField.ownWrite,
     }
     // The host's values as this write starts: a newer host value wins over
@@ -1577,7 +1660,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
       status: statusField.writeStart,
       queueId: queueField.writeStart,
       regionId: regionField.writeStart,
-      teamMember: teamMemberField.writeStart,
+      teamMemberId: teamMemberField.writeStart,
       nextActionDate: nextActionDateField.writeStart,
       topicIds: topicsField.writeStart,
       articleIds: articlesField.writeStart,
@@ -1610,8 +1693,10 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
           queueField.commit(sent.queueId, { since: since.queueId })
         if (changed.regionId)
           regionField.commit(sent.regionId, { since: since.regionId })
-        if (changed.teamMember)
-          teamMemberField.commit(sent.teamMember, { since: since.teamMember })
+        if (changed.teamMemberId)
+          teamMemberField.commit(sent.teamMemberId, {
+            since: since.teamMemberId,
+          })
         if (changed.nextActionDate)
           nextActionDateField.commit(sent.nextActionDate, {
             since: since.nextActionDate,
@@ -1714,14 +1799,26 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
           )
         }
 
-        if (sent.teamMember !== was.teamMember) {
+        if (sent.teamMemberId !== was.teamMemberId) {
+          const memberLabel = (id: string, hostLabel: string, own: boolean) =>
+            id
+              ? (teamMemberLabel(id) ?? (own ? 'Unknown' : hostLabel || 'Unknown'))
+              : own || !hostLabel
+                ? 'Unassigned'
+                : hostLabel
+          const oldMember = memberLabel(
+            was.teamMemberId,
+            teamMemberAssigned,
+            wasOwn.teamMemberId
+          )
+          const newMember = memberLabel(sent.teamMemberId, '', true)
           logCaseUpdate(
             context.report,
             'assignment',
-            `Changed assignment from "${was.teamMember || 'Unassigned'}" to "${sent.teamMember || 'Unassigned'}"`,
+            `Changed assignment from "${oldMember}" to "${newMember}"`,
             'teamMember',
-            was.teamMember || 'Unassigned',
-            sent.teamMember || 'Unassigned'
+            oldMember,
+            newMember
           )
         }
 
@@ -1986,17 +2083,8 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
               <Dropdown
                 label="Assigned To"
                 options={teamMemberDropdownOptions}
-                value={
-                  teamMemberOptions.find(
-                    m => `${m.firstName} ${m.lastName}` === editedTeamMember
-                  )?._id || ''
-                }
-                onChange={value => {
-                  const member = teamMemberOptions.find(m => m._id === value)
-                  teamMemberField.set(
-                    member ? `${member.firstName} ${member.lastName}` : ''
-                  )
-                }}
+                value={editedTeamMemberId}
+                onChange={value => teamMemberField.set(value)}
                 styles={{
                   theme: styles?.theme || 'light',
                   disabled: editWrite.pending,
@@ -2530,6 +2618,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
       if (!editCommentLock.acquire(forTask)) return
       const revision = editCommentRevision.current
       const session = editCommentSession.current
+      const visit = taskVisit.current
       setEditCommentError(null)
       try {
         await onEditComment(commentId, text)
@@ -2538,11 +2627,21 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
           setEditingCommentText('')
         }
       } catch (error) {
-        if (
-          editCommentSession.current === session &&
-          commentTask.current === taskId
+        const message = refusalMessage(error, 'Reply could not be saved')
+        if (commentTask.current !== forTask) {
+          // The user left the task: kept for their return.
+          keepLateCommentRefusal(forTask, { edit: { commentId, text, message } })
+        } else if (
+          taskVisit.current !== visit &&
+          editingCommentIdRef.current === null
         ) {
-          setEditCommentError(refusalMessage(error, 'Reply could not be saved'))
+          // Left and came back: the switch closed the editor. Reopen it with
+          // the refused text and the message.
+          setEditingCommentId(commentId)
+          setEditingCommentText(text)
+          setEditCommentError(message)
+        } else if (editCommentSession.current === session) {
+          setEditCommentError(message)
         }
       } finally {
         editCommentLock.release(forTask)
@@ -2576,6 +2675,8 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
       const forTask = taskId
       if (!commentLock.acquire(forTask)) return
       const revision = commentRevision.current
+      const visit = taskVisit.current
+      const section = commentSection
       setCommentError(null)
       const latestReport = beginCommentReport()
       const report = (message: string) => {
@@ -2608,8 +2709,18 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
         }
         if (commentRevision.current === revision) setNewCommentText('')
       } catch (error) {
-        if (commentTask.current === taskId) {
-          setCommentError(refusalMessage(error, 'Reply could not be saved'))
+        const message = refusalMessage(error, 'Reply could not be saved')
+        if (commentTask.current !== forTask) {
+          // The user left the task: kept for their return.
+          keepLateCommentRefusal(forTask, { post: { text, section, message } })
+        } else {
+          setCommentError(message)
+          // Left and came back: the switch reset the draft. Bring it back,
+          // in its section, unless the user has started another.
+          if (taskVisit.current !== visit && !newCommentTextRef.current) {
+            setNewCommentText(text)
+            setCommentSection(section)
+          }
         }
       } finally {
         commentLock.release(forTask)
@@ -4422,9 +4533,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                   }}
                   className={cssStyles.notesEditButton}
                 >
-                  {savedResolution.writeup
-                    ? 'Edit Resolution'
-                    : '+ Add Resolution'}
+                  {hasSavedResolution ? 'Edit Resolution' : '+ Add Resolution'}
                 </button>
               )}
             </div>
@@ -4561,7 +4670,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                   </button>
                 </div>
               </>
-            ) : savedResolution.writeup || savedResolution.reason ? (
+            ) : hasSavedResolution ? (
               /* Display saved resolution */
               <>
                 {savedResolution.reason && (

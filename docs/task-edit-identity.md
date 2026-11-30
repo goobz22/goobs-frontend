@@ -83,9 +83,15 @@ library tests.
   identifies it. A stored queue or region id the catalog no longer has is
   offered in the editor under the host's name, so the editor shows what the
   sidebar shows; the id stays the field's value.
+- Assigned To holds the member's id (`teamMemberId`, forwarded by the board;
+  else the first member with the stored name), never the name: two members
+  can share one. A change writes `teamMemberId` with the member's name
+  (`teamMember`) for a host that stores names.
 - A task switch forgets the messages the user already saw for the task it
   leaves (its editors and drafts are reset); a refusal that lands after the
-  switch is kept and shown on return.
+  switch is kept and shown on return. A refused comment post or comment edit
+  comes back with its text too (the post in its own section, the edit with
+  its editor open), since the switch reset the draft it would show in.
 - Per-task UI state follows the task: a host that keeps the form mounted and
   switches records gets every editor closed and the last task's drafts,
   selections and searches dropped. The resolution is a record field too:

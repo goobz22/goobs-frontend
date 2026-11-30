@@ -52,6 +52,8 @@ const task: Task = {
   severity: 'Normal',
   schedulingQueue: 'Support',
   regionId: 'region-2',
+  // Two members are both named Sam Lee (code review round 23).
+  teamMemberId: 'emp-2',
   region: 'East',
   resolutionReason: 'Hardware failure',
   resolutionWriteup: 'Replaced the igniter',
@@ -140,7 +142,10 @@ test('the board forwards stored ids, so Save keeps the right same-named rows', a
           { _id: 'kb-2', articleTitle: 'Reset password' },
           { _id: 'kb-3', articleTitle: 'Rotate keys' },
         ],
-        rawEmployees: [],
+        rawEmployees: [
+          { _id: 'emp-1', firstName: 'Sam', lastName: 'Lee' },
+          { _id: 'emp-2', firstName: 'Sam', lastName: 'Lee' },
+        ],
         rawServices: [],
         rawRegions: [
           { _id: 'region-1', regionName: 'East' },
@@ -174,6 +179,7 @@ test('the board forwards stored ids, so Save keeps the right same-named rows', a
   expect(await heldId('Substatus')).toBe('open-2-ready')
   expect(await heldId('Queue')).toBe('queue-2')
   expect(await heldId('Region')).toBe('region-2')
+  expect(await heldId('Assigned To')).toBe('emp-2')
   // A change writes the stored rows it keeps, for the task the board opened.
   await choose('Substatus', 'Escalated')
   await choose('Topics', 'Network')

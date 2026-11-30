@@ -587,6 +587,9 @@ function ProjectBoardContent(props: ProjectBoardProps) {
         topics={currentShowTask.topicLabels}
         knowledgebaseArticles={currentShowTask.kbArticles}
         teamMemberAssigned={currentShowTask.teamMember}
+        {...(currentShowTask.teamMemberId !== undefined && {
+          teamMemberId: currentShowTask.teamMemberId,
+        })}
         nextActionDate={currentShowTask.nextActionDate}
         currentUserName={`${currentUser.firstName} ${currentUser.lastName}`}
         productOrService={currentShowTask.productOrService}

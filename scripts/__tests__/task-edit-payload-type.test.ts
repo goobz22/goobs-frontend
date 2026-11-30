@@ -33,6 +33,7 @@ type SentKeys =
   | 'schedulingQueueId'
   | 'regionId'
   | 'teamMember'
+  | 'teamMemberId'
   | 'nextActionDate'
   | 'topicIds'
   | 'articleIds'

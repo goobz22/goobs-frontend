@@ -202,6 +202,11 @@ export type Task = {
   kbArticles: string[]
   /** A string representing the assigned team member (e.g. "Matthew Goluba"). */
   teamMember: string
+  /**
+   * The assigned team member's id. Two members can share a name: without
+   * it the editor takes the first member with that name.
+   */
+  teamMemberId?: string | undefined
   /** If you store the next action date/time as a string (e.g. "09/15/2023 - 8:30AM CST"). */
   nextActionDate: string
   /** Whether this task is for a product or service. */

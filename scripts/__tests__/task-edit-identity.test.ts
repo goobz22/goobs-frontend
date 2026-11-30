@@ -2130,3 +2130,108 @@ for (const editor of notesEditors) {
     expect(allAlerts()).not.toContain('Notes refused')
   })
 }
+
+// Code review round 23 of goobs-frontend#87: the saved resolution showed only
+// when its write-up or reason was set, so one with only a prevention or a
+// recurring answer showed as none ("+ Add Resolution") and its answer hid.
+test('a saved resolution with only a prevention answer is shown', async () => {
+  await mount({ ...props(() => {}), resolutionPrevention: 'docs' })
+  await click('Resolution')
+  expect(host!.textContent).toContain('Better Documentation')
+  expect(hasButton('Edit Resolution')).toBe(true)
+})
+
+// Code review round 23 of goobs-frontend#87: a comment post or edit refused
+// after the user switched tasks was dropped, and the switch had reset the
+// draft: back on the task there was no comment, no message and no draft. The
+// refusal is kept for its task and restored on return, with the text (in its
+// own section: an internal note never comes back as a public reply).
+test('a comment refused after a task switch comes back with its text and message', async () => {
+  let refuse: ((error: Error) => void) | undefined
+  const values: InlineShowTaskProps = {
+    ...props(() => {}),
+    onComment: () =>
+      new Promise<void>((_resolve, reject) => {
+        refuse = reject
+      }),
+  }
+  await mount(values)
+  await click('Comments')
+  await click('Internal Comments (0)')
+  typeInto('textarea[placeholder^="Add a"]', 'Internal note on the first task')
+  await act(async () => {})
+  await click('Add Internal Note')
+  await rerender(otherTask(values))
+  await click('External Comments (0)')
+  await act(async () => refuse!(new Error('Comment refused')))
+  expect(allAlerts()).not.toContain('Comment refused')
+  await rerender(values)
+  expect(allAlerts()).toContain('Comment refused')
+  expect(
+    host!.querySelector<HTMLTextAreaElement>('textarea[placeholder^="Add a"]')?.value
+  ).toBe('Internal note on the first task')
+  // Back in its own section.
+  expect(button('Internal Comments (0)').getAttribute('aria-pressed')).toBe('true')
+})
+
+test('a comment edit refused after a task switch comes back open with its text and message', async () => {
+  let refuse: ((error: Error) => void) | undefined
+  const reply = {
+    _id: 'comment-1',
+    text: 'Original reply',
+    createdAt: new Date('2026-10-25T12:00:00Z'),
+    createdBy: 'Staff User',
+    editHistory: [],
+  }
+  const values: InlineShowTaskProps = {
+    ...props(() => {}),
+    comments: [reply],
+    onEditComment: () =>
+      new Promise<void>((_resolve, reject) => {
+        refuse = reject
+      }),
+  }
+  await mount(values)
+  await click('Comments')
+  await act(async () => lastButton('Edit').click())
+  typeInto('textarea[aria-label="Edit comment"]', 'Edited reply')
+  await act(async () => {})
+  await click('Save')
+  await rerender({ ...otherTask(values), comments: [] })
+  await act(async () => refuse!(new Error('Edit refused')))
+  await rerender(values)
+  expect(allAlerts()).toContain('Edit refused')
+  expect(
+    host!.querySelector<HTMLTextAreaElement>('textarea[aria-label="Edit comment"]')?.value
+  ).toBe('Edited reply')
+})
+
+// Code review round 23 of goobs-frontend#87 (pre-existing): Assigned To held
+// the member's NAME, so with two members of the same name, picking the second
+// set the same name: no change, nothing written, no message. It holds the
+// member's id now (the stored `teamMemberId`, else the label's first member,
+// as the queue and region do) and the write carries `teamMemberId` with the
+// name.
+test('picking the second of two same-named members writes that member', async () => {
+  const calls: Record<string, unknown>[] = []
+  await mount({
+    ...props(value => {
+      calls.push(value as Record<string, unknown>)
+    }),
+    teamMemberOptions: [
+      { _id: 'emp-1', firstName: 'Sam', lastName: 'Lee' },
+      { _id: 'emp-2', firstName: 'Sam', lastName: 'Lee' },
+    ],
+    teamMemberAssigned: 'Sam Lee',
+    teamMemberId: 'emp-1',
+  })
+  await click('Edit')
+  await clickElement(editControl('Assigned To'))
+  const sams = Array.from(
+    document.querySelectorAll<HTMLElement>('[role="option"]')
+  ).filter(node => node.textContent?.trim() === 'Sam Lee')
+  expect(sams).toHaveLength(2)
+  await clickElement(sams[1] ?? null)
+  await click('Save')
+  expect(calls).toEqual([{ teamMember: 'Sam Lee', teamMemberId: 'emp-2' }])
+})
