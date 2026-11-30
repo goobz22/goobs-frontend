@@ -112,11 +112,24 @@ export function inspectTaskEditCompletion(source: string): {
       node.arguments.length === 1
     ) {
       calls++
-      const parent = node.parent
+      // Follow the promise up through the expressions that pass a value on
+      // unchanged (a conditional's branch, parentheses, a type assertion):
+      // `ok ? onEdit(payload) : refuse()` as an arrow body returns it.
+      let carrier: ts.Node = node
+      while (
+        (ts.isConditionalExpression(carrier.parent) &&
+          carrier.parent.condition !== carrier) ||
+        ts.isParenthesizedExpression(carrier.parent) ||
+        ts.isAsExpression(carrier.parent) ||
+        ts.isSatisfiesExpression(carrier.parent) ||
+        ts.isNonNullExpression(carrier.parent)
+      )
+        carrier = carrier.parent
+      const parent = carrier.parent
       if (!(
         ts.isAwaitExpression(parent) ||
         ts.isReturnStatement(parent) ||
-        (ts.isArrowFunction(parent) && parent.body === node)
+        (ts.isArrowFunction(parent) && parent.body === carrier)
       )) {
         discarded.push(
           ast.getLineAndCharacterOfPosition(node.getStart(ast)).line + 1
@@ -134,6 +147,9 @@ function completionSelftest(): void {
     'onEdit(payload); close()',
     'void onEdit(payload)',
     'const save = () => { onEdit(payload) }',
+    // A conditional or parentheses around a discarded call still discard it.
+    'ok ? onEdit(payload) : refuse(); close()',
+    'const save = () => { (onEdit(payload) as Promise<void>) }',
   ]
   // The private board card's TWO-string callback only changes local columns;
   // it has a different void contract, not the one-payload host persistence door.
@@ -142,6 +158,11 @@ function completionSelftest(): void {
     'return onEdit(payload)',
     'taskWrite.run(() => onEdit(payload), close)',
     'onEdit(title, description)',
+    // The value a conditional, parentheses or an assertion passes on is the
+    // edit promise itself (ProjectBoard's write-access check).
+    'const save = (data) => ok ? onEdit(data) : refuse()',
+    'const save = (data) => (ok ? refuse() : (onEdit(data) as Promise<void>))',
+    'return ok ? onEdit(payload)! : refuse()',
   ]
   if (
     bad.some(s => inspectTaskEditCompletion(s).discarded.length !== 1) ||
