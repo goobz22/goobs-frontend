@@ -17,11 +17,20 @@
  * rewrite that changed the number of blocks puts the caret at the end, never
  * in a block it was not in (code review round 22 of goobs-frontend#87).
  *
- * A line break (`<br>`) counts as one place in that count, like a character:
- * it has no text, so a caret on a line Shift+Enter started had the count of
- * the end of the line above, came back there, and the next character went on
- * the wrong line (code review round 31 of goobs-frontend#87).
+ * An element with no content that still takes a place in the line (a line
+ * break, an image, a rule, a word-break point) counts as one place in that
+ * count, like a character. A line break has no text, so a caret on a line
+ * Shift+Enter started had the count of the end of the line above, came back
+ * there, and the next character went on the wrong line (code review round 31
+ * of goobs-frontend#87); a caret after an image came back in front of it the
+ * same way (round 32).
  */
+
+/** The elements that are one place each: no content, a place in the line. */
+const PLACE_ELEMENTS = new Set(['BR', 'IMG', 'HR', 'WBR'])
+
+/** Whether `node` is a place element (PLACE_ELEMENTS). */
+const isPlaceElement = (node: Node) => PLACE_ELEMENTS.has(node.nodeName)
 
 /** A caret point: the top-level block, and the places before the point in it. */
 interface CaretPoint {
@@ -36,21 +45,21 @@ export interface Caret {
   blocks: number
 }
 
-/** The places in `block`, in order: its text nodes and its line breaks. */
+/** The places in `block`, in order: its text nodes and place elements. */
 function placesIn(block: Node): TreeWalker {
   return document.createTreeWalker(
     block,
     NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT,
     {
       acceptNode: node =>
-        node.nodeType === Node.TEXT_NODE || node.nodeName === 'BR'
+        node.nodeType === Node.TEXT_NODE || isPlaceElement(node)
           ? NodeFilter.FILTER_ACCEPT
           : NodeFilter.FILTER_SKIP,
     }
   )
 }
 
-/** How many places `node` holds: its characters, or one for a line break. */
+/** How many places `node` holds: its characters, or one for a place element. */
 const placesOf = (node: Node) =>
   node.nodeType === Node.TEXT_NODE ? (node.textContent?.length ?? 0) : 1
 
@@ -67,14 +76,14 @@ function pointIn(root: HTMLElement, container: Node, at: number): CaretPoint {
   const before = document.createRange()
   before.selectNodeContents(block)
   before.setEnd(container, at)
-  // The text before the point, and each line break before it.
-  let breaks = 0
+  // The text before the point, and each place element before it.
+  let elements = 0
   const walker = placesIn(block)
   for (let node = walker.nextNode(); node; node = walker.nextNode())
-    if (node.nodeName === 'BR' && before.intersectsNode(node)) breaks++
+    if (isPlaceElement(node) && before.intersectsNode(node)) elements++
   return {
     block: Array.prototype.indexOf.call(root.childNodes, block),
-    offset: before.toString().length + breaks,
+    offset: before.toString().length + elements,
   }
 }
 
@@ -105,9 +114,14 @@ function nodeAt(root: HTMLElement, point: CaretPoint): [Node, number] {
   if (!block) return [root, 0]
   if (block.nodeType === Node.TEXT_NODE)
     return [block, Math.min(point.offset, block.textContent?.length ?? 0)]
-  // A point is in the text node that reaches it, or right after the line
-  // break that does. A line break is never part of its own line's end: the
-  // point at the end of a line is in the text before it.
+  // A block that is itself one place (a rule): before it, or after it. A
+  // point inside it is never shown (code review round 32 of
+  // goobs-frontend#87: a point after a closing rule went into it).
+  if (isPlaceElement(block))
+    return [root, indexIn(block) + (point.offset > 0 ? 1 : 0)]
+  // A point is in the text node that reaches it, or right after the place
+  // element that does. A place element is never part of the text before it:
+  // the point at the end of a line is in that text, before the break.
   const after = (node: Node): [Node, number] =>
     node.nodeType === Node.TEXT_NODE
       ? [node, node.textContent?.length ?? 0]

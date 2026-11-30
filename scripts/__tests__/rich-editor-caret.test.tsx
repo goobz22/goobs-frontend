@@ -18,6 +18,7 @@
  */
 import { afterAll, afterEach, expect, test } from 'bun:test'
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
+import { unregisterDom } from './dom'
 GlobalRegistrator.register()
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 const { act } = await import('react')
@@ -38,7 +39,7 @@ afterEach(() => {
   host = undefined
   window.getSelection()?.removeAllRanges()
 })
-afterAll(async () => GlobalRegistrator.unregister())
+afterAll(unregisterDom)
 
 function surfaceWith(html: string): HTMLDivElement {
   host = document.createElement('div')
@@ -150,4 +151,40 @@ test('a point after the last block ends after its last line break', () => {
   replaceKeepingCaret(surface, '<p>abc<br><br></p>')
   typeAtCaret()
   expect(surface.innerHTML).toBe('<p>abc<br><br>X</p>')
+})
+
+// Round 32 of the same review: an image (or a <wbr>) has no text either, so
+// a caret after an image came back in front of it. Every element with no
+// content that still takes a place in the line counts as one place, and a
+// point after a rule that is a block of its own comes back after it.
+test('a caret after an image comes back after it', () => {
+  const surface = surfaceWith('<p>ab<img alt="i"></p>')
+  select([surface.firstChild!, 2])
+  replaceKeepingCaret(surface, '<p>ab<img alt="i"></p>')
+  typeAtCaret()
+  expect(surface.innerHTML).toBe('<p>ab<img alt="i">X</p>')
+})
+
+test('a caret between an image and text stays between them', () => {
+  const surface = surfaceWith('<p><img alt="i">cd</p>')
+  select([surface.firstChild!.lastChild!, 0])
+  replaceKeepingCaret(surface, '<p><img alt="i">cd</p>')
+  typeAtCaret()
+  expect(surface.innerHTML).toBe('<p><img alt="i">Xcd</p>')
+})
+
+test('a point after a closing rule comes back after it', () => {
+  const surface = surfaceWith('<p>a</p><hr>')
+  select([surface, 2])
+  replaceKeepingCaret(surface, '<p>a</p><hr>')
+  typeAtCaret()
+  expect(surface.innerHTML).toBe('<p>a</p><hr>X')
+})
+
+test('a point before a closing rule stays before it', () => {
+  const surface = surfaceWith('<p>a</p><hr>')
+  select([surface, 1])
+  replaceKeepingCaret(surface, '<p>a</p><hr>')
+  typeAtCaret()
+  expect(surface.innerHTML).toBe('<p>a</p>X<hr>')
 })
