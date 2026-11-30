@@ -888,3 +888,40 @@ test('ink waiting for its capture survives a reset, and is captured on the empty
   expect(signed()).toBe(true)
   expectStateMatchesCanvas()
 })
+
+// Code review round 18 of goobs-frontend#87: ink drawn while the stored
+// signature was still decoding was captured when the decode failed, so the
+// background plus that ink replaced a signature the user never saw. Only
+// Clear replaces an unreadable signature: the ink is dropped.
+test('ink drawn while an unreadable stored signature loads is dropped when it fails', async () => {
+  const emitted: string[] = []
+  const onChange = (value: string) => emitted.push(value)
+  await render({ label: 'Signature', value: 'data:image/png;base64,BROKEN', onChange })
+  // The base is still decoding: the stroke waits for it to land.
+  await drawStroke()
+  expect(emitted).toEqual([])
+  await failImages()
+  expect(emitted).toEqual([])
+  expect(signed()).toBe(true)
+  expect(host!.textContent).toContain('could not be shown')
+  expect(canvasContext().content).not.toContain('ink')
+  // Clear, then sign: captured as usual.
+  await clickClear()
+  await drawStroke()
+  expect(emitted).toEqual(['', STROKE_PNG])
+  expectStateMatchesCanvas()
+})
+
+test('a stroke in progress when the stored signature fails to load is dropped', async () => {
+  const emitted: string[] = []
+  const onChange = (value: string) => emitted.push(value)
+  await render({ label: 'Signature', value: 'data:image/png;base64,BROKEN', onChange })
+  await pointer('pointerdown', 5, 5)
+  await pointer('pointermove', 20, 20)
+  await failImages()
+  await pointer('pointermove', 30, 30)
+  await pointer('pointerup', 30, 30)
+  expect(emitted).toEqual([])
+  expect(signed()).toBe(true)
+  expect(canvasContext().content).not.toContain('ink')
+})

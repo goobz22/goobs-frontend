@@ -520,6 +520,20 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
         if (generation !== canvasGenerationRef.current) return
         lastEmittedRef.current = ''
         baseImageRef.current = null
+        // Ink drawn while the base was decoding (a waiting capture, or a
+        // stroke still being drawn) would replace the stored signature with
+        // that ink alone: it is dropped, and the pad repainted without it
+        // (code review round 18 of goobs-frontend#87). Only Clear replaces a
+        // signature the pad cannot show.
+        strokesRef.current = []
+        captureWhenPaintedRef.current = false
+        prepareAfterStrokeRef.current = false
+        if (drawingRef.current) {
+          drawingRef.current = false
+          activePointerRef.current = null
+          setDrawing(false)
+        }
+        setupCanvas()
         setBaseUnreadable(true)
         setAnnouncement(BASE_UNREADABLE_MESSAGE)
         land()
