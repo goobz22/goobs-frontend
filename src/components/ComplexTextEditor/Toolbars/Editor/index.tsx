@@ -441,10 +441,27 @@ const ToolbarMarkdown: React.FC<ToolbarMarkdownProps> = ({
       if (!selection || selection.rangeCount === 0) return []
       const range = selection.getRangeAt(0)
       if (range.collapsed) return []
+      // No text of it selected: the range only touches it at an edge (a
+      // triple-click in Chrome selects a paragraph up to the next block's
+      // start: code review round 27 of goobs-frontend#87).
+      const onlyTouches = (node: Node) => {
+        const part = document.createRange()
+        part.selectNodeContents(node)
+        if (node.contains(range.endContainer) || node === range.endContainer) {
+          part.setEnd(range.endContainer, range.endOffset)
+          return part.toString() === '' && node.textContent !== ''
+        }
+        if (node.contains(range.startContainer) || node === range.startContainer) {
+          part.setStart(range.startContainer, range.startOffset)
+          return part.toString() === '' && node.textContent !== ''
+        }
+        return false
+      }
       return Array.from(surface.childNodes).filter(
         node =>
           range.intersectsNode(node) &&
-          !(node.nodeType === Node.TEXT_NODE && !node.textContent?.trim())
+          !(node.nodeType === Node.TEXT_NODE && !node.textContent?.trim()) &&
+          !onlyTouches(node)
       )
     }
     const readState = () => {
@@ -459,25 +476,34 @@ const ToolbarMarkdown: React.FC<ToolbarMarkdownProps> = ({
       for (const [format, command] of Object.entries(queryCommandMap))
         next[format] = queryState(command)
       setActiveFormats(next)
+      // A selection reads the blocks it covers: the browser's query
+      // answers '' for a range that reaches into another block, so a
+      // triple-click (up to the next block's start) showed no type (code
+      // review round 27 of goobs-frontend#87). A caret reads the browser's
+      // query.
       const blocks = surface ? blocksSelected(surface) : []
-      const mixed = <T,>(values: T[]) => new Set(values).size > 1
+      // One value shared by every block, else none ('').
+      const shared = <T,>(values: T[]): T | '' =>
+        new Set(values).size === 1 ? (values[0] ?? '') : ''
       setTextType(
-        surface && mixed(blocks.map(blockTypeOf)) ? '' : readBlockType()
+        surface && blocks.length > 0
+          ? shared(blocks.map(blockTypeOf))
+          : readBlockType()
       )
       // Justified text has no option: it shows none, so Left is a change
       // (it showed "left", and that pick was dropped: code review round 23
       // of goobs-frontend#87).
-      setAlignValue(
-        surface && mixed(blocks.map(block => alignmentOf(block, surface)))
-          ? ''
+      const alignment =
+        surface && blocks.length > 0
+          ? shared(blocks.map(block => alignmentOf(block, surface)))
           : queryState('justifyCenter')
             ? 'center'
             : queryState('justifyRight')
               ? 'right'
               : queryState('justifyFull')
-                ? ''
+                ? 'justify'
                 : 'left'
-      )
+      setAlignValue(alignment === 'justify' ? '' : alignment)
     }
     readState()
     document.addEventListener('selectionchange', readState)

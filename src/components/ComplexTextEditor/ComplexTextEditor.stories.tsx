@@ -1846,3 +1846,49 @@ export const RemovedEditorRestoresSeparator: Story = {
     ).toBe('div')
   },
 }
+
+/**
+ * A selection that only touches the next block at its start (a triple-click
+ * in Chrome selects a paragraph up to the next block's start) is about the one
+ * block it covers: the menus showed none, as if the selection were mixed
+ * (code review round 27 of goobs-frontend#87).
+ */
+export const TripleClickSelectsOneBlock: Story = {
+  name: 'Rich text: a selection up to the next block is about one block',
+  render: () => (
+    <ComplexTextEditorWithState
+      label="Notes"
+      editorType="rich"
+      initialValue='<p>One</p><h1 style="text-align: center;">Two</h1>'
+      styles={{ theme: 'light' }}
+    />
+  ),
+  globals: { backgrounds: { value: 'light' } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const surface = canvas.getByRole('textbox')
+    const menu = (name: RegExp) => canvas.getByRole('combobox', { name })
+    const [one, two] = Array.from(surface.children)
+    if (!one?.firstChild || !two?.firstChild) throw new Error('two blocks expected')
+    // Both shapes a triple-click can end in: the next block, or its text.
+    for (const end of [two, two.firstChild]) {
+      surface.focus()
+      const range = document.createRange()
+      range.setStart(one.firstChild, 0)
+      range.setEnd(end, 0)
+      window.getSelection()?.removeAllRanges()
+      window.getSelection()?.addRange(range)
+      await waitFor(() =>
+        expect(`type:${menu(/text type/i).textContent}`).toContain('type:paragraph')
+      )
+      await expect(`align:${menu(/alignment/i).textContent}`).toContain('align:left')
+      // Collapse elsewhere so the next shape is a fresh reading.
+      const caret = document.createRange()
+      caret.setStart(two.firstChild, 1)
+      caret.collapse(true)
+      window.getSelection()?.removeAllRanges()
+      window.getSelection()?.addRange(caret)
+      await waitFor(() => expect(menu(/text type/i)).toHaveTextContent('h1'))
+    }
+  },
+}
