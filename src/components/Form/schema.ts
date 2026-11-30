@@ -37,7 +37,10 @@ interface ZodObjectLike {
 interface ZodFieldLike {
   isOptional?: () => boolean
   isNullable?: () => boolean
-  safeParse?: (value: unknown) => { success: boolean }
+  safeParse?: (value: unknown) => {
+    success: boolean
+    error?: { issues?: readonly ZodIssueLike[] }
+  }
   _zod?: {
     def?: {
       type?: string
@@ -46,6 +49,50 @@ interface ZodFieldLike {
       element?: unknown
     }
   }
+}
+
+/** Structural view of a zod issue (zod v4: `code`, `expected`, `values`, `errors`). */
+interface ZodIssueLike {
+  code?: string
+  expected?: string
+  values?: readonly unknown[]
+  errors?: readonly (readonly ZodIssueLike[])[]
+}
+
+/** The kinds zod names when it refuses a number as a number (NaN, 3.5 for an int). */
+const NUMBER_KINDS = new Set(['number', 'int', 'nan'])
+
+/**
+ * Whether a number was refused only for its type: every issue says the
+ * schema wants another kind (`invalid_type` naming no number kind), a value
+ * list with no number in it (`invalid_value`: an enum of strings), or a
+ * union whose every branch refused it for its type. A range or a number
+ * literal refuses it for its value.
+ */
+function refusedForType(issues: readonly ZodIssueLike[] | undefined): boolean {
+  return (
+    Array.isArray(issues) &&
+    issues.length > 0 &&
+    issues.every(issue => {
+      switch (issue.code) {
+        case 'invalid_type':
+          return !NUMBER_KINDS.has(issue.expected ?? '')
+        case 'invalid_value':
+          return (
+            Array.isArray(issue.values) &&
+            !issue.values.some((value: unknown) => typeof value === 'number')
+          )
+        case 'invalid_union':
+          return (
+            Array.isArray(issue.errors) &&
+            issue.errors.length > 0 &&
+            issue.errors.every(refusedForType)
+          )
+        default:
+          return false
+      }
+    })
+  )
 }
 
 /** Read `.shape` off a schema, or `undefined` if it isn't object-shaped. */
@@ -207,11 +254,14 @@ function fieldSchemaAtPath(schema: unknown, path: string): unknown {
 
 /**
  * The value a bound field stores for `name`: `value` itself when the field's
- * schema accepts it, else the string form of a number when the schema accepts
- * that, else `value` (the schema's own error then shows). A dropdown's option
- * value keeps its type (a numeric schema refused '2', code review round 20 of
- * goobs-frontend#87), and a string schema refused that number with an error
- * the user could not fix (round 27): the schema says which it accepts.
+ * schema accepts it, else the string form of a number the schema refused only
+ * for its type, when the schema accepts that string, else `value` (the
+ * schema's own error then shows). A dropdown's option value keeps its type (a
+ * numeric schema refused '2', code review round 20 of goobs-frontend#87), and
+ * a string schema refused that number with an error the user could not fix
+ * (round 27): the schema says which it accepts. A number refused for its
+ * value (out of range, not an integer) stays a number, so that error shows: a
+ * schema that also takes strings let its string pass (round 30).
  * Defensive like the rest of this module: anything it cannot read stores
  * `value` unchanged, and it never throws.
  */
@@ -226,7 +276,8 @@ export function valueForField(
       | ZodFieldLike
       | undefined
     if (typeof fieldSchema?.safeParse !== 'function') return value
-    if (fieldSchema.safeParse(value).success) return value
+    const parsed = fieldSchema.safeParse(value)
+    if (parsed.success || !refusedForType(parsed.error?.issues)) return value
     const text = String(value)
     return fieldSchema.safeParse(text).success ? text : value
   } catch {
