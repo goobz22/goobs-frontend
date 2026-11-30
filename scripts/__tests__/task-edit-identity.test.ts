@@ -85,6 +85,10 @@ function button(label: string): HTMLButtonElement {
 async function click(label: string) {
   await act(async () => button(label).click())
 }
+/** A real change for a test about the write itself: Closed -> Open. */
+async function changeStatus() {
+  await choose('Status', 'Open')
+}
 /** The id the edit control `label` holds: its selected option's id. */
 async function heldId(label: string): Promise<string | null> {
   await clickElement(editControl(label))
@@ -109,10 +113,8 @@ for (const reverse of [false, true]) {
     expect(await heldId('Status')).toBe('closed')
     expect(await heldId('Substatus')).toBe('closed-ready')
     await click('Save')
-    // An untouched status is left out of the write: the host keeps it.
-    expect(calls).toHaveLength(1)
-    expect(calls[0]).not.toHaveProperty('statusId')
-    expect(calls[0]).not.toHaveProperty('substatusId')
+    // Untouched, nothing is written: the host keeps the stored pair.
+    expect(calls).toEqual([])
   })
 }
 test('Cancel and reopening retains the actual child instead of the first same-named child', async () => {
@@ -256,11 +258,9 @@ test('an untouched field follows a change made elsewhere while editing; Save nev
   // The editor follows the record ...
   expect(await heldId('Substatus')).toBe('open-ready')
   await click('Save')
-  // ... and the untouched status is left out of the write: the old value is
-  // never written back, and the host keeps the new one.
-  expect(calls).toHaveLength(1)
-  expect(calls[0]).not.toHaveProperty('statusId')
-  expect(calls[0]).not.toHaveProperty('substatusId')
+  // ... and nothing untouched is written: the old value is never written
+  // back, and the host keeps the new one.
+  expect(calls).toEqual([])
   expect(caseUpdates.filter(u => u.updateType === 'status_change')).toEqual([])
 })
 
@@ -291,8 +291,11 @@ test('Edit right after linking an article keeps the article on the next Save', a
   // The host has not refreshed knowledgebaseArticles yet.
   expect(buttonContaining('Unlink from Case')).toBeTruthy()
   await click('Edit')
+  await changeStatus()
   await click('Save')
   expect(calls).toHaveLength(2)
+  // The link is the form's own write the host has not shown yet: the next
+  // Save carries it, so a host filling left-out keys cannot drop it.
   expect(calls[1]).toHaveProperty('articleIds', ['kb-reset'])
 })
 
@@ -452,6 +455,7 @@ test('every edit control is read-only while a Save is pending', async () => {
   })
   await click('Edit')
   expect(editControlLabels.filter(label => isReadOnly(editControl(label)))).toEqual([])
+  await changeStatus()
   await click('Save')
   // A change made now would never be sent, yet would be kept as saved.
   expect(editControlLabels.filter(label => !isReadOnly(editControl(label)))).toEqual([])
@@ -490,6 +494,7 @@ test('a refusal with no message is still announced', async () => {
     })
   )
   await click('Edit')
+  await changeStatus()
   await click('Save')
   expect(alertText()).toContain('Unable to save task changes')
 })
@@ -599,12 +604,11 @@ test('a label-only status that names two parents is never cleared by an unrelate
   })
   await click('Edit')
   await click('Save')
+  expect(calls).toEqual([])
+  await linkArticleFromKnowledgebaseTab()
+  expect(calls[0]).toHaveProperty('articleIds', ['kb-reset'])
   expect(calls[0]).not.toHaveProperty('statusId')
   expect(calls[0]).not.toHaveProperty('substatusId')
-  await linkArticleFromKnowledgebaseTab()
-  expect(calls[1]).toHaveProperty('articleIds', ['kb-reset'])
-  expect(calls[1]).not.toHaveProperty('statusId')
-  expect(calls[1]).not.toHaveProperty('substatusId')
 })
 
 test('a host refresh that lands while a save is pending wins over the value the form sent', async () => {
@@ -817,6 +821,7 @@ test('two Save clicks in one turn write the task once', async () => {
     })
   )
   await click('Edit')
+  await changeStatus()
   await act(async () => {
     button('Save').click()
     button('Save').click()
@@ -923,6 +928,7 @@ test("a refusal that settles for an earlier task never replaces the shown task's
   await linkArticleFromKnowledgebaseTab()
   await rerender({ ...first, taskId: 'ticket-other', taskTitle: 'Other task' })
   await click('Edit')
+  await changeStatus()
   await click('Save')
   expect(alertText()).toContain('Other task refused')
   await act(async () => refuseFirst!(new Error('Link refused')))
@@ -984,13 +990,12 @@ test('an ambiguous label-only field is never written unless the user changes it'
   await click('Edit')
   await click('Save')
   // A guess would tag the task with a second Billing topic, or move it to
-  // the wrong Support queue.
+  // the wrong Support queue: nothing untouched is written.
+  expect(calls).toEqual([])
+  await linkArticleFromKnowledgebaseTab()
+  expect(calls[0]).toHaveProperty('articleIds', ['kb-reset'])
   expect(calls[0]).not.toHaveProperty('topicIds')
   expect(calls[0]).not.toHaveProperty('schedulingQueueId')
-  await linkArticleFromKnowledgebaseTab()
-  expect(calls[1]).toHaveProperty('articleIds', ['kb-reset'])
-  expect(calls[1]).not.toHaveProperty('topicIds')
-  expect(calls[1]).not.toHaveProperty('schedulingQueueId')
 })
 
 test('a knowledge-base link on article titles that match several articles is refused, not guessed', async () => {
@@ -1255,6 +1260,7 @@ test('cancelling the resolution editor never hides a refused sidebar save', asyn
     })
   )
   await click('Edit')
+  await changeStatus()
   await click('Save')
   expect(allAlerts()).toContain('Server refused task update')
   await click('Resolution')
@@ -1643,5 +1649,41 @@ test('a customer Save writes nothing: a customer has no editor here', async () =
   })
   await click('Edit')
   await click('Save')
-  expect(calls).toEqual([{}])
+  expect(calls).toEqual([])
+  expect(hasButton('Edit')).toBe(true)
+})
+
+// Code review round 13 of goobs-frontend#87: a field written back to the
+// value the host shows is not an own write, so later Saves never re-send it
+// over a change made elsewhere.
+test('a region picked away and back is sent once, then never re-sent over a later change', async () => {
+  const calls: Record<string, unknown>[] = []
+  await mount({
+    ...props(value => {
+      calls.push(value as Record<string, unknown>)
+    }),
+    regionOptions: [
+      { _id: 'region-1', regionName: 'East' },
+      { _id: 'region-2', regionName: 'West' },
+    ],
+    region: 'East',
+    regionId: 'region-1',
+    schedulingQueueOptions: [
+      { _id: 'queue-1', queueName: 'Support' },
+      { _id: 'queue-2', queueName: 'Billing' },
+    ],
+  })
+  await click('Edit')
+  await choose('Region', 'West')
+  await choose('Region', 'East')
+  await choose('Queue', 'Support')
+  await click('Save')
+  expect(calls[0]).toMatchObject({ regionId: 'region-1', schedulingQueueId: 'queue-1' })
+  // The region elsewhere moves on; the props have not caught up. The next
+  // Save changes only the queue, and carries no region to write back.
+  await click('Edit')
+  await choose('Queue', 'Billing')
+  await click('Save')
+  expect(calls[1]).not.toHaveProperty('regionId')
+  expect(calls[1]).toHaveProperty('schedulingQueueId', 'queue-2')
 })

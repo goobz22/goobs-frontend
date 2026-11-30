@@ -1404,6 +1404,15 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
       topicIds: topicsField.dirty,
       articleIds: articlesField.dirty,
     }
+    // Nothing changed (a customer has no editor here at all): there is
+    // nothing to write, so no write is made and the editor just closes. An
+    // empty payload would still reach the host as a write ({ _id } on the
+    // board), which a host that fills left-out keys would apply.
+    if (!Object.values(changed).some(Boolean)) {
+      editWrite.setError(null)
+      setIsEditMode(false)
+      return
+    }
     // A changed list that holds rows guessed from a shared name is refused,
     // and the draft is kept (see listNamedAmbiguously).
     if (changed.topicIds && topicsAmbiguous) {
