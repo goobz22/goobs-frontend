@@ -30,22 +30,22 @@ afterEach(() => {
 })
 afterAll(async () => GlobalRegistrator.unregister())
 
-function Probe({ stored }: { stored: string }) {
-  const current = useEditableField(stored, 'task-1')
+function Probe({ stored, record }: { stored: string; record: string }) {
+  const current = useEditableField(stored, record)
   // Handed out after each commit, never during render.
   useLayoutEffect(() => {
     field = current
   })
   return null
 }
-/** Render with the host's value for the field. */
-async function hostHas(stored: string) {
+/** Render with the host's value for the field (of `record`). */
+async function hostHas(stored: string, record = 'task-1') {
   if (!host) {
     host = document.createElement('div')
     document.body.appendChild(host)
     root = createRoot(host)
   }
-  await act(async () => root!.render(createElement(Probe, { stored })))
+  await act(async () => root!.render(createElement(Probe, { stored, record })))
 }
 /** A write of `value` that started at `since` succeeded. */
 async function committed(value: string, since: Field['writeStart']) {
@@ -123,4 +123,19 @@ test('a write back to the host value after an own write ends the own write', asy
   // Someone else's later value is followed, not overwritten as an own write.
   await hostHas('region-3')
   expect(field!.stored).toBe('region-3')
+})
+
+// Code review round 15 of goobs-frontend#87: a visit to a record starts its
+// count of foreign values at 0 again, so a write that started on an earlier
+// visit passed the check and overwrote a change made elsewhere meanwhile.
+test('a write that started on an earlier visit to the record never lands on a later one', async () => {
+  await hostHas('status-open', 'task-a')
+  const start = field!.writeStart
+  // The host shows another task and comes back; meanwhile someone else
+  // changed this one.
+  await hostHas('status-other', 'task-b')
+  await hostHas('status-y', 'task-a')
+  await committed('status-x', start)
+  expect(field!.stored).toBe('status-y')
+  expect(field!.ownWrite).toBe(false)
 })

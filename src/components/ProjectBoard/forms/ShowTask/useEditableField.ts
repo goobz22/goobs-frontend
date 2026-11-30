@@ -30,11 +30,13 @@ import { useCallback, useState } from 'react'
  * a prop changes" pattern), so a stale value is never painted.
  */
 /**
- * Where a write started: the record, and how many times the host had shown a
- * value that was not one of this form's writes.
+ * Where a write started: the record, which visit to it (a host that shows
+ * another record and comes back starts a new visit), and how many times the
+ * host had shown a value that was not one of this form's writes.
  */
 export interface WriteStart {
   recordId: string
+  visit: number
   foreignValues: number
 }
 
@@ -60,8 +62,8 @@ export interface EditableField<T> {
    * A write of `value` succeeded: it is the stored value until props change.
    *
    * `since` is the `writeStart` captured when the write started. A write for
-   * another record (the host switched records while it was pending) changes
-   * nothing here. If the host has shown a value since then that is not one of
+   * another record, or for an earlier visit to this one (the host switched
+   * records while it was pending, then came back), changes nothing here. If the host has shown a value since then that is not one of
    * this form's writes (an optimistic update, a server-normalised value,
    * someone else's edit), the host's value is newer and stays the stored
    * value. The host catching up on an earlier write of this form is not newer.
@@ -79,6 +81,12 @@ export interface EditableField<T> {
 
 type FieldState<T> = {
   recordId: string
+  /**
+   * Which visit to the record this is. Every record switch starts a new one,
+   * so a write that started before it never lands after it (the count below
+   * starts again at 0 on each visit, so it cannot tell visits apart).
+   */
+  visit: number
   basis: T
   committed: { value: T } | null
   draft: { value: T } | null
@@ -93,18 +101,19 @@ export function useEditableField<T>(
   recordId: string,
   same: (a: T, b: T) => boolean = Object.is
 ): EditableField<T> {
-  const fresh = (): FieldState<T> => ({
+  const fresh = (visit: number): FieldState<T> => ({
     recordId,
+    visit,
     basis: propsValue,
     committed: null,
     draft: null,
     unechoed: [],
     foreignValues: 0,
   })
-  const [state, setState] = useState<FieldState<T>>(fresh)
+  const [state, setState] = useState<FieldState<T>>(() => fresh(0))
   let current = state
   if (current.recordId !== recordId) {
-    current = fresh()
+    current = fresh(state.visit + 1)
   } else if (!same(current.basis, propsValue)) {
     // The newest of this form's writes that the host now shows, if any.
     let caughtUp = -1
@@ -148,7 +157,7 @@ export function useEditableField<T>(
       }: { since: WriteStart; rebaseDraft?: (draft: T) => T }
     ) =>
       setState(s =>
-        s.recordId !== since.recordId
+        s.recordId !== since.recordId || s.visit !== since.visit
           ? s
           : {
               ...s,
@@ -177,6 +186,7 @@ export function useEditableField<T>(
     ownWrite: current.committed !== null,
     writeStart: {
       recordId: current.recordId,
+      visit: current.visit,
       foreignValues: current.foreignValues,
     },
     set,
