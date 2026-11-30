@@ -179,10 +179,14 @@ const Popover: React.FC<PopoverProps> = ({
   useEffect(() => {
     if (!open) return
 
-    // Add listeners after a tick to avoid catching the opening click
+    // Escape is listened for from the moment the popover opens: it cannot be
+    // the opening event, and an Escape pressed in the first moments must close
+    // it (it was registered after a 10 ms tick too, which lost such a press).
+    document.addEventListener('keydown', handleEscape)
+    // The outside-click listener waits a tick so the opening click is not
+    // taken for a click outside.
     const timeoutId = setTimeout(() => {
       document.addEventListener('click', handleClickOutside, true)
-      document.addEventListener('keydown', handleEscape)
     }, 10)
 
     return () => {
