@@ -153,18 +153,16 @@ try {
           )
           await substatus.click()
           await save().click()
-          const recorded = await calls()
-          assert.equal(recorded.length, 1)
-          const payload = recorded[0]
-          // Untouched, the status is left out of the write: the host keeps it.
-          assert(payload && typeof payload === 'object')
-          assert.equal('substatusId' in payload, false)
-          await page
-            .getByRole('button', { name: 'Resolve task write', exact: true })
-            .click()
+          // Untouched, nothing is written (round 13 of #87): the editor just
+          // closes and the host keeps the stored pair.
           await page
             .getByRole('button', { name: 'Edit', exact: true })
             .waitFor()
+          assert.deepEqual(await calls(), [])
+          assert.equal(
+            await page.getByTestId('stored-task-pair').innerText(),
+            'closed/closed-ready'
+          )
         },
       ],
       [
