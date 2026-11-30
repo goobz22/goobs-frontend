@@ -17,7 +17,7 @@
  */
 import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 import {
   heldOptionId,
   resolveOptionId,
@@ -137,5 +137,38 @@ describe('heldOptionId — which option a dropdown holds', () => {
     expect(heldOptionId(statuses, 'archived')).toBeNull()
     expect(heldOptionId(statuses, null)).toBeNull()
     expect(heldOptionId(statuses, undefined)).toBeNull()
+  })
+})
+
+// Code review round 18 of goobs-frontend#87: SearchableSimple's bound write
+// was one more hand-rolled `option._id ?? option.value` (an empty _id wrote
+// ''), after FilterSection, MultiSelect, CalendarFilters, EditableCell,
+// AddCard and CardField. A class this repeated gets a scan of the whole
+// source, not a file at a time: no option resolves its own `_id` with a
+// fallback to its `value` outside the home.
+describe('the class — no hand-rolled option-id fallback anywhere in src', () => {
+  const FORK =
+    /\b(\w+)\??\._id(?:\s+as\s+\w+)?\)?\s*(?:\?\?|\|\|)\s*(?:String\()?\1\??\.value\b/
+  const forks = (source: string) =>
+    source
+      .split('\n')
+      .map((line, index) => ({ line: line.trim(), at: index + 1 }))
+      .filter(({ line }) => FORK.test(line))
+  test('the planted forks are caught, the home and row ids are not', () => {
+    expect(forks('bindingWriteId?.(option._id ?? option.value)')).toHaveLength(1)
+    expect(forks('handleToggle(option._id || option.value)')).toHaveLength(1)
+    expect(forks('const id = opt._id || String(opt.value)')).toHaveLength(1)
+    expect(forks('const id = (opt?._id as string) ?? opt?.value')).toHaveLength(1)
+    expect(forks('const rowId = String(row._id ?? row.id)')).toHaveLength(0)
+    expect(forks('bindingWriteId?.(resolveOptionId(option))')).toHaveLength(0)
+  })
+  test('every source file resolves option ids through resolveOptionId', () => {
+    const found: string[] = []
+    for (const rel of new Bun.Glob('src/**/*.{ts,tsx}').scanSync({ cwd: root })) {
+      const path = rel.split(sep).join('/')
+      if (path === 'src/components/Field/Dropdown/optionId.ts') continue
+      for (const { line, at } of forks(read(path))) found.push(`${path}:${at}: ${line}`)
+    }
+    expect(found).toEqual([])
   })
 })

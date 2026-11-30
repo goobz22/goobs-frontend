@@ -145,3 +145,47 @@ test('the searchable dropdown reports a pick of another option, never of the hel
   await pick('Open')
   expect(changes).toEqual(['open'])
 })
+
+// Code review round 18 of goobs-frontend#87: the searchable dropdown wrote
+// `option._id ?? option.value` to a bound form, so an option with an empty
+// `_id` wrote '' (the empty value), unlike the id every other path resolves
+// (resolveOptionId). Its pick looked like no pick, a pick of another such
+// option left the field on the first, and a re-pick was reported again.
+test('a bound searchable dropdown stores the resolved id of an option with an empty _id', async () => {
+  const { default: SearchableSimple } = await import(
+    '../../src/components/Field/Dropdown/SearchableSimple'
+  )
+  const { default: Form } = await import('../../src/components/Form')
+  const { z } = await import('zod')
+  const priorities = [
+    { value: 'Low', _id: '' },
+    { value: 'High', _id: '' },
+  ]
+  const changes: (string | number | undefined)[] = []
+  const submitted: unknown[] = []
+  await renderDropdown(
+    <Form
+      schema={z.object({ priority: z.string() })}
+      initialValues={{ priority: '' }}
+      onSubmit={values => {
+        submitted.push(values)
+      }}
+    >
+      <SearchableSimple
+        name="priority"
+        label="Priority"
+        options={priorities}
+        onChange={option => changes.push(option?.value)}
+      />
+      <button type="submit">Submit</button>
+    </Form>
+  )
+  await pick('High')
+  expect(host!.querySelector('[role="combobox"]')?.textContent).toContain('High')
+  await pick('High')
+  expect(changes).toEqual(['High'])
+  await act(async () =>
+    host!.querySelector<HTMLButtonElement>('button[type="submit"]')!.click()
+  )
+  expect(submitted).toEqual([{ priority: 'High' }])
+})

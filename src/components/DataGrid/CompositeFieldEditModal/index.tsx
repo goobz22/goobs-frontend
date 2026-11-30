@@ -14,6 +14,7 @@ import SearchableSimple, {
   type DropdownOption,
 } from '../../Field/Dropdown/SearchableSimple'
 import MultiSelectChip from '../../Field/Dropdown/MultiSelect'
+import { resolveOptionId } from '../../Field/Dropdown/optionId'
 import InternalIncrementNumberField from '../../Field/Number/InternalIncrement'
 import PhoneNumberField from '../../Field/PhoneNumber'
 import CVV from '../../Field/Number/CVV'
@@ -432,7 +433,7 @@ const CompositeFieldEditModal: React.FC<CompositeFieldEditModalProps> = ({
               }}
               options={multiOptions.map(opt => ({
                 value: String(opt.value),
-                _id: opt._id || String(opt.value),
+                _id: resolveOptionId(opt),
               }))}
               ariaLabel={fieldConfig.label || fieldConfig.field}
               styles={{

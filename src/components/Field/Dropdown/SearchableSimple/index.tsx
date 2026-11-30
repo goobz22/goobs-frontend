@@ -73,9 +73,9 @@ const SearchableSimple: React.FC<SearchableSimpleProps> = ({
   // (`string | number | null`) with an identity adapter — that is the value
   // the store should hold and the value the `value` prop consumes. The
   // option-shaped original `onChange` is preserved and still fired from
-  // `handleSelect` below, and the resolved id (`option._id ?? option.value`)
-  // — exactly the value the spec's `payloadToStore` produces — is what the
-  // bound id-writer persists to the engine. Outside a <Form> (or with an
+  // `handleSelect` below, and the resolved id (`resolveOptionId(option)`,
+  // the one home for the string a picked option emits) is what the bound
+  // id-writer persists to the engine. Outside a <Form> (or with an
   // explicit `value`), the binding is a pass-through: `valuePropRaw` flows
   // through unchanged and behavior is byte-for-byte as before.
   const {
@@ -234,9 +234,11 @@ const SearchableSimple: React.FC<SearchableSimpleProps> = ({
       // Preserve the original option-shaped onChange contract.
       onChangeProp?.(option)
       // Persist the resolved id to the form engine when bound (no-op
-      // otherwise). `option._id ?? option.value` is exactly what the spec's
-      // payloadToStore resolves to.
-      bindingWriteId?.(option._id ?? option.value)
+      // otherwise), through the one home every dropdown path resolves by: an
+      // option with an empty `_id` stores its value, never '' (code review
+      // round 18 of goobs-frontend#87: it stored '', so its pick looked like
+      // no pick and a re-pick was reported again).
+      bindingWriteId?.(resolveOptionId(option))
     }
     closeMenu()
     buttonRef.current?.focus()
