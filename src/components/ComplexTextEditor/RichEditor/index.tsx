@@ -1,7 +1,7 @@
 // src/components/ComplexTextEditor/RichEditor/index.tsx
 
 'use client'
-import React, { useState, useEffect, useRef } from 'react'
+import React, { useState, useEffect, useRef, useCallback } from 'react'
 import Toolbar from '../Toolbars/Editor'
 import Typography from '../../Typography'
 import Accordion from '../../Accordion'
@@ -15,6 +15,7 @@ import cssStyles from '../ComplexTextEditor.module.css'
 import { sanitizeHtml } from '../utils/conversion'
 import { sanitizeUrl } from '../utils/markdown'
 import { replaceKeepingCaret } from './caret'
+import { useLatestRef } from '../../../utils/useLatestRef'
 
 export interface RichTextEditorProps {
   value: string
@@ -54,6 +55,23 @@ function RichTextEditor({
   // goobs-frontend#87). Later values reach it through the effect below, which
   // keeps the caret. Sanitized at the sink below, like every rendered value.
   const [initialValue] = useState(value)
+  // A surface that mounts after the first render (accordion mode toggled
+  // wraps it anew) starts from that first value, and the effect below does
+  // not run again for a value that did not change: it showed the first text,
+  // and the next keystroke wrote it back over the user's (code review round
+  // 22 of goobs-frontend#87). Each surface is brought to the current value as
+  // it attaches; a value that changes in the same render reaches it through
+  // the effect.
+  const latestValue = useLatestRef(value)
+  const attachSurface = useCallback(
+    (node: HTMLDivElement | null) => {
+      editorRef.current = node
+      if (!node) return
+      const safe = sanitizeHtml(latestValue.current)
+      if (node.innerHTML !== safe) replaceKeepingCaret(node, safe)
+    },
+    [latestValue]
+  )
   useEffect(() => {
     // The value is HTML by design (contentEditable output), so it must be
     // rendered as HTML — but it is sanitized at this seam so a loaded/pasted
@@ -105,7 +123,10 @@ function RichTextEditor({
   const handleRedo = () => execCmd('redo')
   const handleAlign = (align: string) =>
     execCmd(`justify${align.charAt(0).toUpperCase() + align.slice(1)}`)
-  const handleTextType = (type: string) => execCmd('formatBlock', `<${type}>`)
+  // The menu's "paragraph" is a <p> (formatBlock with "<paragraph>", not an
+  // element, changed nothing: code review round 22 of goobs-frontend#87).
+  const handleTextType = (type: string) =>
+    execCmd('formatBlock', type === 'paragraph' ? '<p>' : `<${type}>`)
   const handleBulletedList = () => execCmd('insertUnorderedList')
   const handleNumberedList = () => execCmd('insertOrderedList')
 
@@ -149,6 +170,7 @@ function RichTextEditor({
         handleRedo={handleRedo}
         handleAlign={handleAlign}
         handleTextType={handleTextType}
+        editorRef={editorRef}
         handleBulletedList={handleBulletedList}
         handleNumberedList={handleNumberedList}
         markdownMode={false}
@@ -161,7 +183,7 @@ function RichTextEditor({
             multi-line text field, and the threaded label gives it an
             accessible name (WCAG 1.3.1 / 4.1.2). */}
         <div
-          ref={editorRef}
+          ref={attachSurface}
           contentEditable
           role="textbox"
           aria-multiline="true"

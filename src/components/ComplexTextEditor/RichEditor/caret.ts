@@ -12,7 +12,10 @@
  * The sanitizer changes markup, not text, so a caret point is kept as the
  * top-level block it is in and the text before it inside that block. Counting
  * text across the whole editor would be ambiguous at a block boundary (the end
- * of one block and the start of the next are the same count).
+ * of one block and the start of the next are the same count). A point after
+ * the last block is the end of that block (a select-all ends there), and a
+ * rewrite that changed the number of blocks puts the caret at the end, never
+ * in a block it was not in (code review round 22 of goobs-frontend#87).
  */
 
 /** A caret point: the top-level block, and the text before the point in it. */
@@ -24,12 +27,17 @@ interface CaretPoint {
 export interface Caret {
   start: CaretPoint
   end: CaretPoint
+  /** How many top-level blocks the editor had: the points index into them. */
+  blocks: number
 }
 
 function pointIn(root: HTMLElement, container: Node, at: number): CaretPoint {
   if (container === root) {
-    // Between blocks: the start of the block at that index.
-    return { block: at, offset: 0 }
+    // Between blocks: the start of the block at that index, or after the
+    // last one, its end.
+    return at < root.childNodes.length
+      ? { block: at, offset: 0 }
+      : { block: root.childNodes.length - 1, offset: Number.POSITIVE_INFINITY }
   }
   let block: Node = container
   while (block.parentNode && block.parentNode !== root) block = block.parentNode
@@ -52,6 +60,7 @@ export function readCaret(root: HTMLElement): Caret | null {
   return {
     start: pointIn(root, range.startContainer, range.startOffset),
     end: pointIn(root, range.endContainer, range.endOffset),
+    blocks: root.childNodes.length,
   }
 }
 
@@ -78,8 +87,14 @@ function nodeAt(root: HTMLElement, point: CaretPoint): [Node, number] {
 export function placeCaret(root: HTMLElement, caret: Caret): void {
   const selection = window.getSelection()
   if (!selection) return
-  const [startNode, startOffset] = nodeAt(root, caret.start)
-  const [endNode, endOffset] = nodeAt(root, caret.end)
+  // The blocks the points index into are gone: the end of the editor.
+  const end: CaretPoint = {
+    block: root.childNodes.length - 1,
+    offset: Number.POSITIVE_INFINITY,
+  }
+  const same = root.childNodes.length === caret.blocks
+  const [startNode, startOffset] = nodeAt(root, same ? caret.start : end)
+  const [endNode, endOffset] = nodeAt(root, same ? caret.end : end)
   const range = document.createRange()
   range.setStart(startNode, startOffset)
   range.setEnd(endNode, endOffset)

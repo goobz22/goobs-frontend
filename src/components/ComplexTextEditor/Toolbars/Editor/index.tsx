@@ -42,7 +42,6 @@ export type TextType = 'paragraph' | 'h1' | 'h2' | 'h3'
 export type AlignmentFormat = 'left' | 'center' | 'right' | 'justify'
 
 interface ToolbarMarkdownProps {
-  editor?: any // Slate editor
   handleBoldClick?: () => void
   handleItalicClick?: () => void
   handleUnderlineClick?: () => void
@@ -54,6 +53,12 @@ interface ToolbarMarkdownProps {
   handleRedo?: () => void
   handleAlign?: (align: string) => void
   handleTextType?: (type: string) => void
+  /**
+   * The editing surface this toolbar drives. Its menus and toggles follow a
+   * selection inside it only: another editor's caret (or one outside every
+   * editor) leaves them as they are. Without it they follow any selection.
+   */
+  editorRef?: React.RefObject<HTMLElement | null>
   handleBulletedList?: () => void
   handleNumberedList?: () => void
   markdownMode: boolean
@@ -77,7 +82,6 @@ interface ToolbarMarkdownProps {
 // --------------------------------------------------------------------------
 
 const ToolbarMarkdown: React.FC<ToolbarMarkdownProps> = ({
-  editor,
   handleBoldClick,
   handleItalicClick,
   handleUnderlineClick,
@@ -89,6 +93,7 @@ const ToolbarMarkdown: React.FC<ToolbarMarkdownProps> = ({
   handleRedo,
   handleAlign,
   handleTextType,
+  editorRef,
   handleBulletedList,
   handleNumberedList,
   markdownMode,
@@ -98,7 +103,9 @@ const ToolbarMarkdown: React.FC<ToolbarMarkdownProps> = ({
   wrapperStyle,
 }) => {
   const [alignValue, setAlignValue] = useState<AlignmentFormat>('left')
-  const [textType, setTextType] = useState<TextType>('paragraph')
+  // '' = the caret's block is none of the menu's types (a code block, a
+  // quote): the menu shows none, so any pick is a change.
+  const [textType, setTextType] = useState<TextType | ''>('paragraph')
 
   const isSacredTheme = styles?.theme === 'sacred'
 
@@ -260,8 +267,11 @@ const ToolbarMarkdown: React.FC<ToolbarMarkdownProps> = ({
           }
         }
       }
-      // Handle rich text editor actions
-      else if (editor) {
+      // Rich text editor actions. They ran only when a Slate `editor` prop was
+      // passed, which nothing passes (rich mode drives document.execCommand
+      // through these handlers): every rich toolbar button did nothing.
+      // (Found with code review round 22 of goobs-frontend#87.)
+      else {
         switch (action) {
           case 'undo':
             if (handleUndo) {
@@ -386,20 +396,32 @@ const ToolbarMarkdown: React.FC<ToolbarMarkdownProps> = ({
         return false
       }
     }
-    const readBlockType = (): TextType => {
+    // A paragraph is a <p> or the <div> a browser makes on Enter; another
+    // block (pre, blockquote) is none of the menu's types (code review round
+    // 22 of goobs-frontend#87: it showed "paragraph", so that pick was
+    // dropped as no change).
+    const readBlockType = (): TextType | '' => {
       try {
         const block = document
           .queryCommandValue('formatBlock')
           .toLowerCase()
           .replace(/[<>]/g, '')
-        return block === 'h1' || block === 'h2' || block === 'h3'
-          ? block
-          : 'paragraph'
+        if (block === 'h1' || block === 'h2' || block === 'h3') return block
+        return block === 'p' || block === 'div' || block === ''
+          ? 'paragraph'
+          : ''
       } catch {
         return 'paragraph'
       }
     }
     const readState = () => {
+      // Only this toolbar's own editor: the selection is the page's, and
+      // another editor's caret is not this one's (code review round 22 of
+      // goobs-frontend#87: a second editor's Text Type showed the first's
+      // heading, and its h1 pick was dropped as no change).
+      const surface = editorRef?.current
+      const anchor = window.getSelection()?.anchorNode ?? null
+      if (surface && !(anchor && surface.contains(anchor))) return
       const next: Record<string, boolean> = {}
       for (const [format, command] of Object.entries(queryCommandMap))
         next[format] = queryState(command)
@@ -416,7 +438,7 @@ const ToolbarMarkdown: React.FC<ToolbarMarkdownProps> = ({
     readState()
     document.addEventListener('selectionchange', readState)
     return () => document.removeEventListener('selectionchange', readState)
-  }, [markdownMode])
+  }, [markdownMode, editorRef])
 
   // Whether a toggle format is currently applied at the selection. Markdown
   // mode has no persistent format state (its buttons wrap the selection), so it

@@ -1473,6 +1473,23 @@ export const BlockMenusFollowTheCaret: Story = {
     await caretIn('First')
     await pickFrom(/text type/i, 'paragraph')
     await waitFor(() => expect(blockOf('First')?.tagName).toBe('P'))
+    // The toolbar's buttons act in the rich editor. Every one (Bold, Code,
+    // the lists, undo...) ran only when a Slate `editor` prop was passed,
+    // which nothing passes: none did anything (found with code review round
+    // 22 of goobs-frontend#87).
+    {
+      const text = blockOf('First')?.firstChild
+      if (!text) throw new Error('no text in "First"')
+      surface.focus()
+      const range = document.createRange()
+      range.selectNodeContents(text)
+      window.getSelection()?.removeAllRanges()
+      window.getSelection()?.addRange(range)
+    }
+    canvas.getByRole('button', { name: 'Bold' }).click()
+    await waitFor(() =>
+      expect(surface.querySelector('b, strong')?.textContent).toBe('First')
+    )
     // A code block is none of the menu's types: the menu shows none, so
     // "paragraph" is a change there too (it showed "paragraph" and dropped it).
     canvas.getByRole('button', { name: 'Code' }).click()
