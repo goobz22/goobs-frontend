@@ -10,7 +10,11 @@ import FieldShell, {
 } from '../../Shell'
 import { useFieldBinding } from '../../Shell/useFieldBinding'
 import { menuGeometry, type MenuGeometry } from '../menuGeometry'
-import { heldOptionId, resolveOptionId } from '../optionId'
+import {
+  heldOptionId,
+  resolveOptionId,
+  resolveOptionValue,
+} from '../optionId'
 
 export interface DropdownOption {
   value: string | number
@@ -73,8 +77,8 @@ const SearchableSimple: React.FC<SearchableSimpleProps> = ({
   // (`string | number | null`) with an identity adapter — that is the value
   // the store should hold and the value the `value` prop consumes. The
   // option-shaped original `onChange` is preserved and still fired from
-  // `handleSelect` below, and the resolved id (`resolveOptionId(option)`,
-  // the one home for the string a picked option emits) is what the bound
+  // `handleSelect` below, and the resolved value (`resolveOptionValue`: the
+  // `_id`, or the option's own value with its type) is what the bound
   // id-writer persists to the engine. Outside a <Form> (or with an
   // explicit `value`), the binding is a pass-through: `valuePropRaw` flows
   // through unchanged and behavior is byte-for-byte as before.
@@ -233,12 +237,12 @@ const SearchableSimple: React.FC<SearchableSimpleProps> = ({
     if (!unchanged) {
       // Preserve the original option-shaped onChange contract.
       onChangeProp?.(option)
-      // Persist the resolved id to the form engine when bound (no-op
+      // Persist the resolved value to the form engine when bound (no-op
       // otherwise), through the one home every dropdown path resolves by: an
       // option with an empty `_id` stores its value, never '' (code review
-      // round 18 of goobs-frontend#87: it stored '', so its pick looked like
-      // no pick and a re-pick was reported again).
-      bindingWriteId?.(resolveOptionId(option))
+      // round 18 of goobs-frontend#87), and a numeric value stays a number
+      // (round 19: the string form stored '2').
+      bindingWriteId?.(resolveOptionValue(option))
     }
     closeMenu()
     buttonRef.current?.focus()

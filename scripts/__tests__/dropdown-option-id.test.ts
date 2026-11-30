@@ -21,6 +21,7 @@ import { join, sep } from 'node:path'
 import {
   heldOptionId,
   resolveOptionId,
+  resolveOptionValue,
 } from '../../src/components/Field/Dropdown/optionId'
 
 const root = join(import.meta.dir, '..', '..')
@@ -170,5 +171,31 @@ describe('the class — no hand-rolled option-id fallback anywhere in src', () =
       for (const { line, at } of forks(read(path))) found.push(`${path}:${at}: ${line}`)
     }
     expect(found).toEqual([])
+  })
+})
+
+// Code review round 19 of goobs-frontend#87.
+describe('heldOptionId — a string that names two options names neither', () => {
+  test("a label that is also another option's resolved id", () => {
+    // An uncontrolled dropdown holding the label 'Red' of r1; the second
+    // option resolves to 'Red' too.
+    expect(heldOptionId([{ value: 'Red', _id: 'r1' }, { value: 'Red' }], 'Red')).toBeNull()
+    expect(heldOptionId([{ value: 'a', _id: 'b' }, { value: 'b', _id: 'c' }], 'b')).toBeNull()
+  })
+  test('an option named by its id and its own label is still one option', () => {
+    expect(heldOptionId([{ value: 'Low' }, { value: 'High' }], 'High')).toBe('High')
+  })
+})
+
+describe('resolveOptionValue — the stored value keeps its type', () => {
+  test('an _id when it carries one, otherwise the value as it is', () => {
+    expect(resolveOptionValue({ value: 2 })).toBe(2)
+    expect(resolveOptionValue({ value: 2, _id: '' })).toBe(2)
+    expect(resolveOptionValue({ value: 'High', _id: null })).toBe('High')
+    expect(resolveOptionValue({ value: 2, _id: 'level-2' })).toBe('level-2')
+  })
+  test('resolveOptionId is its string form', () => {
+    for (const option of [{ value: 2 }, { value: 'High', _id: '' }, { value: 1, _id: 'x' }])
+      expect(resolveOptionId(option)).toBe(String(resolveOptionValue(option)))
   })
 })

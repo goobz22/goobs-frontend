@@ -189,3 +189,55 @@ test('a bound searchable dropdown stores the resolved id of an option with an em
   )
   expect(submitted).toEqual([{ priority: 'High' }])
 })
+
+// Code review round 19 of goobs-frontend#87: resolveOptionId is a string, so
+// the bound write through it stored '2' for an option whose value is 2, and a
+// numeric schema refused the form. The stored value keeps the option's type.
+test('a bound searchable dropdown stores a numeric option value as a number', async () => {
+  const { default: SearchableSimple } = await import(
+    '../../src/components/Field/Dropdown/SearchableSimple'
+  )
+  const { default: Form } = await import('../../src/components/Form')
+  const { z } = await import('zod')
+  const submitted: unknown[] = []
+  await renderDropdown(
+    <Form
+      schema={z.object({ level: z.number() })}
+      initialValues={{ level: 1 }}
+      onSubmit={values => {
+        submitted.push(values)
+      }}
+    >
+      <SearchableSimple
+        name="level"
+        label="Level"
+        options={[{ value: 1 }, { value: 2 }]}
+      />
+      <button type="submit">Submit</button>
+    </Form>
+  )
+  await pick('2')
+  await act(async () =>
+    host!.querySelector<HTMLButtonElement>('button[type="submit"]')!.click()
+  )
+  expect(submitted).toEqual([{ level: 2 }])
+})
+
+// Code review round 19 of goobs-frontend#87: an uncontrolled dropdown holds
+// the picked option's label. An option without an _id whose value is that
+// label resolved to the same string, so it counted as held and its pick was
+// dropped: the consumer kept 'r1'. A held string that names different options
+// by id and by label names neither: the pick is reported.
+test('an uncontrolled dropdown reports a pick of a same-named option without an _id', async () => {
+  const changes: string[] = []
+  await renderDropdown(
+    <Dropdown
+      label="Colour"
+      options={[{ value: 'Red', _id: 'r1' }, { value: 'Red' }]}
+      onChange={value => changes.push(value)}
+    />
+  )
+  await pickAt(0)
+  await pickAt(1)
+  expect(changes).toEqual(['r1', 'Red'])
+})
