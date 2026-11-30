@@ -241,7 +241,7 @@
    Mobile Responsive
    -------------------------------------------------------------------------- */
 
-@media (width <= 768px) {
+@media (max-width: 768px) {
   .inputWrapper {
     /* Was a hardcoded 36px, i.e. the field SHRANK on the touch breakpoint.
        Reads the shared control token so it rises to the 44px thumb target

@@ -2243,7 +2243,7 @@
 }
 
 /* Mobile breakpoint - switch views at 768px */
-@media (width <= 767px) {
+@media (max-width: 767px) {
   .desktopView {
     display: none;
   }

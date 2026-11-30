@@ -606,7 +606,7 @@
 
 /* Responsive column sizing — replaces the JS useResponsiveLayout window-width
    branching (280px mobile / 300px tablet / 320px desktop + auto height). */
-@media (width <= 767px) {
+@media (max-width: 767px) {
   .board {
     --pb-column-width: 280px;
     --pb-column-height: auto;
@@ -619,7 +619,7 @@
   }
 }
 
-@media (width >= 768px) and (width <= 1279px) {
+@media (min-width: 768px) and (max-width: 1279px) {
   .board {
     --pb-column-width: 300px;
   }

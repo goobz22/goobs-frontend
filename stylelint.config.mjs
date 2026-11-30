@@ -140,6 +140,10 @@ const config = {
     // `composes:` values are case-sensitive CLASS NAMES — the lower-case
     // autofix corrupts them into dangling references that break the build.
     'value-keyword-case': ['lower', { ignoreProperties: ['composes'] }],
+
+    // `(max-width: 768px)` parses in every browser; the range form
+    // `(width <= 768px)` is dropped whole by Safari < 16.4 (iOS 15, 16.0-16.3).
+    'media-feature-range-notation': 'prefix',
   },
 };
 

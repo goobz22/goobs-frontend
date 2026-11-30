@@ -66,6 +66,16 @@ export default defineConfig({
     minify: 'esbuild',
     sourcemap: true,
     target: 'esnext',
+    // The stylesheet gets an explicit browser floor; the JS stays esnext.
+    // Vite 8 minifies CSS with lightningcss, which at the default
+    // `cssTarget` (= `target`, esnext) REWRITES the authored
+    // `@media (max-width: 768px)` into the range form `(width<=768px)`.
+    // Safari < 16.4 (iOS 15, 16.0-16.3) cannot parse that form and drops the
+    // whole block, so dist/goobs-frontend.css shipped none of its breakpoints
+    // there. At this floor (spring-2022 releases; Chrome < 104 lacks the range
+    // form too) lightningcss keeps the prefix form and adds the -webkit-
+    // prefixes those Safaris need (backdrop-filter, user-select).
+    cssTarget: ['chrome100', 'edge100', 'firefox100', 'safari15', 'ios15'],
   },
   optimizeDeps: {
     include: ['react', 'react-dom'],

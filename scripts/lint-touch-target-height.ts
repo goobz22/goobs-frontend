@@ -6,7 +6,7 @@
  * ─────────────────────────────── THE BUG CLASS ───────────────────────────────
  *
  * goobs' control vocabulary was written for a MOUSE. `--goobs-control-height`
- * is 32px, and under `@media (width <= 768px)` components swapped in
+ * is 32px, and under `@media (max-width: 768px)` components swapped in
  * `--goobs-control-height-compact: 28px` — so the library made its controls
  * SMALLER on exactly the viewports where the pointer becomes a thumb. That is
  * the class: **a control that shrinks on the touch breakpoint.**
@@ -156,14 +156,15 @@ function lineAt(text: string, index: number): number {
 
 /**
  * Is this `@media` condition touch-scoped? `pointer: coarse`, or a
- * narrow-width clause at or under TOUCH_BREAKPOINT_MAX_PX in either the legacy
- * (`max-width: 768px`) or range (`width <= 768px`) syntax.
+ * narrow-width clause at or under TOUCH_BREAKPOINT_MAX_PX in either the prefix
+ * (`max-width: 768px`, the house form stylelint enforces) or range
+ * (`width <= 768px`) syntax.
  */
 export function isTouchScopedCondition(condition: string): boolean {
   if (/pointer\s*:\s*coarse/.test(condition)) return true
-  const legacy = /max-width\s*:\s*(\d+)px/g
+  const prefix = /max-width\s*:\s*(\d+)px/g
   let m: RegExpExecArray | null
-  while ((m = legacy.exec(condition)))
+  while ((m = prefix.exec(condition)))
     if (Number(m[1]) <= TOUCH_BREAKPOINT_MAX_PX) return true
   const range = /width\s*<=\s*(\d+)px/g
   while ((m = range.exec(condition)))
@@ -270,7 +271,7 @@ function checkTokenFloor(file: LintFile): Violation[] {
         message:
           `${token} is never raised inside a touch-scoped @media block, so every control that ` +
           `reads it keeps its mouse-era height on a touchscreen. Define it at >= ` +
-          `${TOUCH_TARGET_MIN_PX}px under @media (width <= 768px), (pointer: coarse) — ` +
+          `${TOUCH_TARGET_MIN_PX}px under @media (max-width: 768px), (pointer: coarse) — ` +
           `see the TOUCH TARGET BASELINE block`,
       })
     } else if (px < TOUCH_TARGET_MIN_PX) {
@@ -302,7 +303,7 @@ export function check(files: LintFile[]): Violation[] {
 /** A conforming token home, reused by the fixtures that are not about check A. */
 const GOOD_TOKEN_HOME =
   ':root { --goobs-control-height: 32px; --goobs-control-height-compact: 28px; --goobs-target-min: 24px; }\n' +
-  '@media (width <= 768px), (pointer: coarse) {\n' +
+  '@media (max-width: 768px), (pointer: coarse) {\n' +
   '  :root { --goobs-control-height: 44px; --goobs-control-height-compact: 44px; --goobs-target-min: 44px; }\n' +
   '}\n'
 
@@ -313,7 +314,8 @@ const selftestFixtures: {
   bad: [
     // THE MEASURED SHAPE — TextField/MultiSelect pinned 36px in their mobile block.
     { path: 'x.module.css', text: '@media (max-width: 768px) { .inputWrapper { min-height: 36px; } }' },
-    // Range syntax, the spelling Button's compact block uses.
+    // Range syntax is still recognised (stylelint's media-feature-range-notation
+    // rejects it in src/, but this gate must not depend on that).
     { path: 'x.module.css', text: '@media (width <= 768px) { .button { min-height: 28px; } }' },
     // Coarse-pointer scoping is equally a touch breakpoint.
     { path: 'x.module.css', text: '@media (pointer: coarse) { .chip { height: 32px; } }' },

@@ -475,7 +475,7 @@
 
    THE BUG THIS FIXES, stated exactly. The control vocabulary above is a
    MOUSE vocabulary: 32px normally and --goobs-control-height-compact: 28px
-   under `@media (width <= 768px)`. That breakpoint is the one where the
+   under `@media (max-width: 768px)`. That breakpoint is the one where the
    pointer becomes a THUMB, so the library was making its controls SMALLER on
    precisely the devices where they are hardest to hit. Measured downstream
    (ThothOS G18.mobile-responsive, .runner/ship/mobile-responsive.json,
@@ -493,7 +493,7 @@
    every responsive dev-tools session actually run under, where the emulated
    pointer is not always reported as coarse.
    ========================================================================== */
-@media (width <= 768px), (pointer: coarse) {
+@media (max-width: 768px), (pointer: coarse) {
   :root {
     --goobs-control-height: 44px;
     --goobs-control-height-compact: 44px;
