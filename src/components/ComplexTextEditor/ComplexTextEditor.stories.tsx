@@ -1467,5 +1467,77 @@ export const BlockMenusFollowTheCaret: Story = {
     await caretIn('Second')
     await userEvent.keyboard('XY')
     await waitFor(() => expect(surface.textContent).toBe('FirstSXYecond'))
+    // "paragraph" turns a heading back into a paragraph (it ran formatBlock
+    // with "<paragraph>", not an element, and nothing changed: code review
+    // round 22).
+    await caretIn('First')
+    await pickFrom(/text type/i, 'paragraph')
+    await waitFor(() => expect(blockOf('First')?.tagName).toBe('P'))
+    // A code block is none of the menu's types: the menu shows none, so
+    // "paragraph" is a change there too (it showed "paragraph" and dropped it).
+    canvas.getByRole('button', { name: 'Code' }).click()
+    await waitFor(() => expect(blockOf('First')?.tagName).toBe('PRE'))
+    await caretIn('First')
+    await waitFor(() =>
+      expect(menu(/text type/i)).not.toHaveTextContent(/paragraph|h1|h2|h3/)
+    )
+    await pickFrom(/text type/i, 'paragraph')
+    await waitFor(() => expect(blockOf('First')?.tagName).toBe('P'))
+  },
+}
+
+/**
+ * Two rich editors on one page: each toolbar's menus follow only its own
+ * editor's caret. They read the page's selection, so the second editor's
+ * Text Type showed the first editor's heading, and a pick of h1 there was
+ * taken for no change and dropped (code review round 22 of
+ * goobs-frontend#87).
+ */
+export const BlockMenusPerEditor: Story = {
+  name: "Rich text: each editor's menus follow its own caret",
+  render: () => (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+      <ComplexTextEditorWithState
+        label="Summary"
+        editorType="rich"
+        initialValue="<h1>Alpha</h1>"
+        styles={{ theme: 'light' }}
+      />
+      <ComplexTextEditorWithState
+        label="Details"
+        editorType="rich"
+        initialValue="<p>Beta</p>"
+        styles={{ theme: 'light' }}
+      />
+    </div>
+  ),
+  globals: { backgrounds: { value: 'light' } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const [summary, details] = canvas.getAllByRole('textbox')
+    const [, detailsType] = canvas.getAllByRole('combobox', { name: /text type/i })
+    if (!summary || !details || !detailsType) throw new Error('two editors expected')
+    // The caret in the first editor's heading.
+    const heading = summary.firstChild?.firstChild
+    if (!heading) throw new Error('no heading text')
+    summary.focus()
+    const range = document.createRange()
+    range.setStart(heading, 1)
+    range.collapse(true)
+    window.getSelection()?.removeAllRanges()
+    window.getSelection()?.addRange(range)
+    await new Promise(resolve => setTimeout(resolve, 50))
+    // The second editor's menu is not about that caret.
+    await expect(detailsType).toHaveTextContent('paragraph')
+    detailsType.click()
+    const h1 = await waitFor(() => {
+      const found = Array.from(
+        document.querySelectorAll<HTMLElement>('[role="option"]')
+      ).find(node => node.textContent?.trim() === 'h1')
+      if (!found) throw new Error('no h1 option')
+      return found
+    })
+    h1.click()
+    await waitFor(() => expect(details.firstElementChild?.tagName).toBe('H1'))
   },
 }
