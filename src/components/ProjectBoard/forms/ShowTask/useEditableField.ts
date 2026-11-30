@@ -14,7 +14,9 @@ import { useCallback, useState } from 'react'
  * - `value`: what the editor shows and Save sends. This is the user's draft if
  *   they changed the field, else `stored`, so an untouched field always
  *   follows the record (a change made elsewhere is never overwritten).
- * - `dirty`: whether the user has an unsaved draft.
+ * - `dirty`: whether the user changed the field: a draft that differs from
+ *   `stored` (by `same`). A field put back to its stored value is not a
+ *   change, so a Save neither writes it nor refuses over it.
  *
  * A new record (`recordId`) drops both the draft and the committed value. A
  * prop change keeps the user's draft (their explicit intent). A props value
@@ -54,7 +56,12 @@ export interface EditableField<T> {
    * starts and passes it to `commit` as `since`.
    */
   writeStart: WriteStart
-  /** The user changed the field in the editor. */
+  /**
+   * The user changed the field: their draft differs from `stored` (by
+   * `same`). A field put back to its stored value is not changed (code review
+   * round 16 of goobs-frontend#87: it was written, and a list built from an
+   * ambiguous label refused a Save that changed nothing).
+   */
   set: (value: T) => void
   /** Drop the user's draft: the field shows `stored` again. */
   reset: () => void
@@ -182,7 +189,7 @@ export function useEditableField<T>(
   return {
     stored,
     value: current.draft ? current.draft.value : stored,
-    dirty: current.draft !== null,
+    dirty: current.draft !== null && !same(current.draft.value, stored),
     ownWrite: current.committed !== null,
     writeStart: {
       recordId: current.recordId,
