@@ -96,3 +96,27 @@ test('a value that is not one of the form’s writes ends the catch-up: a later 
   await committed('queue-b', startB)
   expect(field!.stored).toBe('queue-a')
 })
+
+// Code review round 13 of goobs-frontend#87: a write of the value the host
+// already shows leaves nothing for the host to catch up on, so it is not an
+// own write (it stayed one forever, and every later Save re-sent it over
+// changes made elsewhere).
+test('a write of the value the host already shows is not an own write', async () => {
+  await hostHas('region-1')
+  await committed('region-1', field!.writeStart)
+  expect(field!.ownWrite).toBe(false)
+  expect(field!.stored).toBe('region-1')
+})
+
+test('a write back to the host value after an own write ends the own write', async () => {
+  await hostHas('region-1')
+  await committed('region-2', field!.writeStart)
+  expect(field!.ownWrite).toBe(true)
+  // The user picks the original back, and saves: the host shows it already.
+  await committed('region-1', field!.writeStart)
+  expect(field!.ownWrite).toBe(false)
+  expect(field!.stored).toBe('region-1')
+  // Someone else's later value is followed, not overwritten as an own write.
+  await hostHas('region-3')
+  expect(field!.stored).toBe('region-3')
+})
