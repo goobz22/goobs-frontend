@@ -174,7 +174,7 @@ const SaveButton: React.FC<SaveButtonProps> = ({
       completedLabel !== '' &&
       completedLabel !== DEFAULT_COMPLETED_LABEL
     )
-      void (
+      console.warn(
         'goobs SaveButton: a save ended with no `outcome`, so nothing was ' +
           'announced: beside a custom `completedLabel`, an unreported ' +
           "outcome is silent. Pass `outcome` ('success' or 'error') when " +

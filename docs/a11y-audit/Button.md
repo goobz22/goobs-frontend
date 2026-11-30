@@ -9,6 +9,14 @@ error alert). An omitted outcome uses the neutral `unknownLabel`, defaulting to
 "Save attempt finished". Pending still announces "Saving…" and disables submit;
 native submit semantics and success/error labels are preserved.
 
+Beside a caller's own `completedLabel`, the default `unknownLabel` is silence
+(the library never speaks English over translated words), so a caller that
+never reports an outcome announces nothing when a save ends. In development
+that silent end logs a `console.warn` naming the fix (pass `outcome`, or an
+`unknownLabel` of its own); it never fires for a reported outcome, a caller's
+own `unknownLabel`, the default completion words or `completedLabel=''`, and
+is compiled out of production (code review round 34 of goobs-frontend#87).
+
 `lint:save-announcement` is part of `lint:all`: it interprets the actual shared
 transition AST over six pending/outcome combinations and refuses missing,
 duplicated or unsupported transitions. Its selftest rejects four planted defects

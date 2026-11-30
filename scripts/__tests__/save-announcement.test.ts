@@ -135,3 +135,44 @@ for (const scenario of [
     )
   })
 }
+
+// Code review round 34 of goobs-frontend#87: beside a caller's own completion
+// words, an unreported outcome is silent (the library never speaks English
+// over them, nor claims a success it was not told of). A caller that never
+// passes `outcome` was muted without a sign. In development, the silent close
+// warns, naming the fix; a reported outcome, an `unknownLabel`, or the default
+// words never warn.
+for (const [name, extra, warns] of [
+  ['custom words, no outcome', { completedLabel: 'Gespeichert' }, true],
+  ['custom words, an outcome', { completedLabel: 'Gespeichert', outcome: 'success' }, false],
+  ['custom words, an unknownLabel', { completedLabel: 'Gespeichert', unknownLabel: 'Fertig' }, false],
+  ['custom words cleared on purpose', { completedLabel: '' }, false],
+  ['the default words', {}, false],
+] as const) {
+  test(`a silent close warns in development: ${name}`, () => {
+    const warnings: string[] = []
+    const original = console.warn
+    console.warn = (...args: unknown[]) => {
+      warnings.push(args.map(String).join(' '))
+    }
+    try {
+      host = document.createElement('div')
+      document.body.appendChild(host)
+      root = createRoot(host)
+      const render = (pending: boolean) =>
+        act(() => {
+          root!.render(
+            createElement(SaveButton, { valid: true, pending, ...extra })
+          )
+        })
+      render(false)
+      render(true)
+      render(false)
+    } finally {
+      console.warn = original
+    }
+    const ours = warnings.filter(text => text.includes('goobs SaveButton'))
+    expect(ours.length).toBe(warns ? 1 : 0)
+    if (warns) expect(ours[0]).toContain('outcome')
+  })
+}
