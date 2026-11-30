@@ -57,6 +57,7 @@ const lint: A11yLint = {
           let m: RegExpExecArray | null
           while ((m = matcher.exec(line)) !== null) {
             const spec = m[1]
+            if (spec === undefined) continue
             if (isBannedSpecifier(spec)) {
               violations.push({
                 file: path,

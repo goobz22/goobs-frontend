@@ -111,7 +111,7 @@ function blankComments(text: string): string {
  * expression is counted) while raw template text is skipped.
  */
 function matchDelim(text: string, openIdx: number): number {
-  const pairs: Record<string, string> = { '(': ')', '{': '}', '[': ']' }
+  const pairs: Record<'(' | '{' | '[', string> = { '(': ')', '{': '}', '[': ']' }
   type Frame = { type: 'delim'; close: string } | { type: 'tmpl'; inExpr: boolean }
   const stack: Frame[] = []
   let strMode: string | null = null // "'" or '"' while inside a normal string
@@ -179,7 +179,8 @@ function offsetToLine(newlineOffsets: number[], offset: number): number {
   let hi = newlineOffsets.length
   while (lo < hi) {
     const mid = (lo + hi) >> 1
-    if (newlineOffsets[mid] < offset) lo = mid + 1
+    const nl = newlineOffsets[mid]
+    if (nl !== undefined && nl < offset) lo = mid + 1
     else hi = mid
   }
   return lo + 1
@@ -263,9 +264,9 @@ function callArgs(text: string, open: number): string {
  */
 function staticEventName(arg: string): string | null {
   const quoted = /^\s*(['"])((?:[^'"\\]|\\.)*)\1\s*$/.exec(arg)
-  if (quoted) return quoted[2]
+  if (quoted) return quoted[2] ?? null
   const tmpl = /^\s*`([^`$\\]*)`\s*$/.exec(arg) // backtick with no ${…} and no escapes
-  if (tmpl) return tmpl[1]
+  if (tmpl) return tmpl[1] ?? null
   return null
 }
 

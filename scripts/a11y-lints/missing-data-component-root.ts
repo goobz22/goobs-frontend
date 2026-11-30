@@ -47,8 +47,9 @@ const TOP_LEVEL_ENTRY = /^src\/components\/([^/]+)\/index\.tsx$/
 function pathInScope(path: string): boolean {
   if (path.startsWith('__selftest__/')) return true
   const match = TOP_LEVEL_ENTRY.exec(path)
-  if (!match) return false
-  return !EXCLUDED_DIRS.has(match[1])
+  const dir = match?.[1]
+  if (dir === undefined) return false
+  return !EXCLUDED_DIRS.has(dir)
 }
 
 /** Renders a component root: contains at least one JSX opening tag. */
