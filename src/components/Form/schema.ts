@@ -191,3 +191,45 @@ export function zodTypeToFieldKind(fieldSchema: unknown): FieldKind {
     return 'text'
   }
 }
+
+/** The field schema at a dotted path (`items.0.name`), or undefined. */
+function fieldSchemaAtPath(schema: unknown, path: string): unknown {
+  let node: unknown = schema
+  for (const segment of path.split('.')) {
+    const unwrapped = unwrapFieldSchema(node)
+    node = /^\d+$/.test(segment)
+      ? unwrapped?._zod?.def?.element
+      : getShape(unwrapped)?.[segment]
+    if (node === undefined) return undefined
+  }
+  return node
+}
+
+/**
+ * The value a bound field stores for `name`: `value` itself when the field's
+ * schema accepts it, else the string form of a number when the schema accepts
+ * that, else `value` (the schema's own error then shows). A dropdown's option
+ * value keeps its type (a numeric schema refused '2', code review round 20 of
+ * goobs-frontend#87), and a string schema refused that number with an error
+ * the user could not fix (round 27): the schema says which it accepts.
+ * Defensive like the rest of this module: anything it cannot read stores
+ * `value` unchanged, and it never throws.
+ */
+export function valueForField(
+  schema: unknown,
+  name: string,
+  value: unknown
+): unknown {
+  if (typeof value !== 'number') return value
+  try {
+    const fieldSchema = fieldSchemaAtPath(schema, name) as
+      | ZodFieldLike
+      | undefined
+    if (typeof fieldSchema?.safeParse !== 'function') return value
+    if (fieldSchema.safeParse(value).success) return value
+    const text = String(value)
+    return fieldSchema.safeParse(text).success ? text : value
+  } catch {
+    return value
+  }
+}

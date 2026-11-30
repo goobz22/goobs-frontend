@@ -25,6 +25,7 @@
 
 import { useCallback } from 'react'
 import { useOptionalFormContext } from '../../Form/context'
+import { valueForField } from '../../Form/schema'
 
 /**
  * Adapter for fields whose UI value type `T` differs from the value stored in
@@ -75,7 +76,16 @@ export function useFieldBinding<T>({
   const boundOnChange = useCallback(
     (next: T): void => {
       if (!ctx || !name) return
-      ctx.engine.setValue(name, adapter ? adapter.payloadToStore(next) : next)
+      // Stored in the form the field's schema accepts (a number under a
+      // string schema is stored as its string: valueForField).
+      ctx.engine.setValue(
+        name,
+        valueForField(
+          ctx.schema,
+          name,
+          adapter ? adapter.payloadToStore(next) : next
+        )
+      )
       originalOnChange?.(next)
     },
     [ctx, name, adapter, originalOnChange]

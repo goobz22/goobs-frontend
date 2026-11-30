@@ -346,3 +346,39 @@ test('the searchable dropdown: after a refused pick, the option shown is still n
   await pick('Closed')
   expect(changes).toEqual(['open'])
 })
+
+// Code review round 27 of goobs-frontend#87: since round 20 a bound dropdown
+// stores an option's value with its type, so numeric options under a STRING
+// schema stored 2025 and the form refused it ("Expected string, received
+// number") with an error the user could not fix. A bound write stores the
+// value the field's schema accepts: the option's own value when it does, else
+// its string form (the round-20 numeric schema still gets a number).
+for (const variant of ['Regular', 'SearchableSimple'] as const) {
+  test(`a bound ${variant} dropdown stores a numeric option as a string under a string schema`, async () => {
+    const { default: Form } = await import('../../src/components/Form')
+    const { z } = await import('zod')
+    const Picker =
+      variant === 'Regular'
+        ? Dropdown
+        : (await import('../../src/components/Field/Dropdown/SearchableSimple'))
+            .default
+    const submitted: unknown[] = []
+    await renderDropdown(
+      <Form
+        schema={z.object({ year: z.string() })}
+        initialValues={{ year: '' }}
+        onSubmit={values => {
+          submitted.push(values)
+        }}
+      >
+        <Picker name="year" label="Year" options={[{ value: 2025 }, { value: 2026 }]} />
+        <button type="submit">Submit</button>
+      </Form>
+    )
+    await pick('2026')
+    await act(async () =>
+      host!.querySelector<HTMLButtonElement>('button[type="submit"]')!.click()
+    )
+    expect(submitted).toEqual([{ year: '2026' }])
+  })
+}
