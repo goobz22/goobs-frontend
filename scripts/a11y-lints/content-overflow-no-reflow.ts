@@ -224,7 +224,10 @@ function classMembers(attrText: string): string[] {
   const out: string[] = []
   const re = /\.([A-Za-z_$][\w$]*)/g
   let m: RegExpExecArray | null
-  while ((m = re.exec(expr))) out.push(m[1])
+  while ((m = re.exec(expr))) {
+    const member = m[1]
+    if (member !== undefined) out.push(member)
+  }
   return out
 }
 
@@ -249,7 +252,12 @@ function cssRules(css: string): CssRule[] {
   const out: CssRule[] = []
   const re = /([^{}]+)\{([^{}]*)\}/g
   let m: RegExpExecArray | null
-  while ((m = re.exec(css))) out.push({ selector: m[1].trim(), block: m[2] })
+  while ((m = re.exec(css))) {
+    const selector = m[1]
+    const block = m[2]
+    if (selector === undefined || block === undefined) continue
+    out.push({ selector: selector.trim(), block })
+  }
   return out
 }
 
@@ -325,7 +333,7 @@ function cssImportPaths(tsxPath: string, tsxText: string): string[] {
   let m: RegExpExecArray | null
   while ((m = re.exec(tsxText))) {
     const rel = m[1]
-    if (!rel.startsWith('.')) continue
+    if (rel === undefined || !rel.startsWith('.')) continue
     out.push(posix.normalize(posix.join(dir, rel)))
   }
   return out

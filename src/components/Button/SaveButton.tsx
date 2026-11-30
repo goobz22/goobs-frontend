@@ -22,9 +22,8 @@
  *   - A polite `role="status"` live region announces the busy lifecycle to
  *     assistive tech (WCAG 4.1.3): `pendingLabel` when a save starts and, when
  *     `pending` returns to `false`, the label for the OUTCOME the caller
- *     reports via the optional `outcome` prop — `completedLabel` for
- *     `'success'` (and for `undefined`, i.e. a caller that reports no outcome,
- *     which keeps the pre-`outcome` behaviour byte-for-byte) and `failedLabel`
+ *     reports via the optional `outcome` prop — `completedLabel` only for
+ *     `'success'`, `unknownLabel` for an unreported outcome, and `failedLabel`
  *     for `'error'`. `failedLabel` defaults to `''` — a FAILED save must NOT
  *     announce "Save complete", and the failure itself is announced by the
  *     caller's own error `<Alert role="alert">`, so the default for the error
@@ -33,8 +32,8 @@
  *
  *     SaveButton still only OBSERVES state — it never infers the outcome. The
  *     caller sets `outcome` in the same state update that clears `pending`
- *     (i.e. when the save resolves or rejects); leaving it `undefined` is a
- *     valid "unknown" and changes nothing for existing consumers.
+ *     (i.e. when the save resolves or rejects); leaving it `undefined` means
+ *     "unknown", so the neutral cue reports only that the attempt finished.
  *   - Reuses CustomButton's `data-action="save"` selector and its
  *     `action.invoke` diagnostic emit (fired from CustomButton's own click
  *     handler) — SaveButton adds no diag of its own.
@@ -78,7 +77,7 @@ export interface SaveButtonProps extends Omit<
   /**
    * Announcement pushed to the polite live region when a save finishes
    * SUCCESSFULLY — i.e. `pending` transitions `true → false` while `outcome` is
-   * `'success'` or `undefined` — so assistive tech hears the busy lifecycle
+   * `'success'` — so assistive tech hears the busy lifecycle
    * CLOSE, not just its start (WCAG 4.1.3). Default `'Save complete'`.
    *
    * Pass `''` to suppress the completion cue entirely. A FAILED save never
@@ -93,10 +92,18 @@ export interface SaveButtonProps extends Omit<
    * it rejects.
    *
    * `undefined` means "unknown" and is the default: the completion edge then
-   * announces `completedLabel` exactly as it did before this prop existed, so
-   * every existing consumer is unchanged.
+   * announces `unknownLabel`. Finishing an attempt cannot imply a saved write.
    */
   outcome?: 'success' | 'error'
+  /**
+   * Neutral end-of-attempt announcement when no outcome is reported. Default
+   * `'Save attempt finished'` while `completedLabel` is its default, else `''`:
+   * a caller with its own completion words (translated, its own wording, or
+   * `''` because it announces its own result) never hears the library's
+   * English and never its success words for an outcome it did not report.
+   * Pass `outcome` to have them announced, or words of its own here.
+   */
+  unknownLabel?: string
   /**
    * Announcement pushed to the polite live region when a save finishes and the
    * caller reports `outcome="error"`. Default `''` — SILENT on purpose: the
@@ -115,6 +122,9 @@ export interface SaveButtonProps extends Omit<
   subject?: string
 }
 
+/** `completedLabel`'s default. */
+const DEFAULT_COMPLETED_LABEL = 'Save complete'
+
 /** A self-contained CSS spinner shown in the button's icon slot while pending. */
 const PendingSpinner: React.FC = () => (
   <span
@@ -130,14 +140,47 @@ const SaveButton: React.FC<SaveButtonProps> = ({
   onSave,
   label = 'Save',
   pendingLabel = 'Saving…',
-  completedLabel = 'Save complete',
+  completedLabel = DEFAULT_COMPLETED_LABEL,
   outcome,
+  unknownLabel: unknownLabelProp,
   failedLabel = '',
   subject,
   styles,
   ...restProps
 }) => {
   const isDisabled = !valid || pending
+  // The English neutral cue only beside the English default: a caller with
+  // its own completion words (translated, its own wording, or '') hears
+  // nothing for an unreported outcome, never the library's English and never
+  // its own success words (code review round 25 of goobs-frontend#87).
+  const unknownLabel =
+    unknownLabelProp ??
+    (completedLabel === DEFAULT_COMPLETED_LABEL ? 'Save attempt finished' : '')
+
+  // That silence is muted without a sign for a caller that never reports an
+  // outcome (code review round 34 of goobs-frontend#87): in development, a
+  // save that ends silently for that reason warns, naming the fix. Never for
+  // a reported outcome, an `unknownLabel` of the caller's own, the default
+  // words, or completion words cleared on purpose (''). Compiled out of
+  // production bundles, like Dialog's missing-name warning.
+  const lastPending = React.useRef(pending)
+  React.useEffect(() => {
+    const ended = lastPending.current && !pending
+    lastPending.current = pending
+    if (process.env.NODE_ENV === 'production' || !ended) return
+    if (
+      outcome === undefined &&
+      unknownLabelProp === undefined &&
+      completedLabel !== '' &&
+      completedLabel !== DEFAULT_COMPLETED_LABEL
+    )
+      console.warn(
+        'goobs SaveButton: a save ended with no `outcome`, so nothing was ' +
+          'announced: beside a custom `completedLabel`, an unreported ' +
+          "outcome is silent. Pass `outcome` ('success' or 'error') when " +
+          'the save settles, or an `unknownLabel` in your own words (WCAG 4.1.3).'
+      )
+  }, [pending, outcome, unknownLabelProp, completedLabel])
 
   // Live-region text tracks the FULL busy lifecycle, not just its start. We
   // announce `pendingLabel` when a save begins and, when it ends, the label
@@ -149,8 +192,8 @@ const SaveButton: React.FC<SaveButtonProps> = ({
   // EVERY close, including a save that FAILED, so an AT user heard "Save
   // complete" beside the caller's role="alert" error. `outcome === 'error'`
   // routes the close to `failedLabel` (default '' — the caller's alert is the
-  // announcer); `'success'` and `undefined` both keep `completedLabel`, so a
-  // consumer that reports no outcome is unaffected. Derived from the
+  // announcer); only `'success'` selects `completedLabel`. An unreported
+  // outcome selects the neutral `unknownLabel`. Derived from the
   // previous-render `pending` via React's adjust-state-during-render pattern
   // (previous value held in state, not a ref, and no effect — so neither the
   // react-hooks refs nor set-state-in-effect rules apply); the `announcement`
@@ -164,9 +207,11 @@ const SaveButton: React.FC<SaveButtonProps> = ({
     setAnnouncement(
       pending
         ? pendingLabel
-        : outcome === 'error'
-          ? failedLabel
-          : completedLabel
+        : outcome === 'success'
+          ? completedLabel
+          : outcome === 'error'
+            ? failedLabel
+            : unknownLabel
     )
   }
 
@@ -208,8 +253,9 @@ const SaveButton: React.FC<SaveButtonProps> = ({
           4.1.3). Empty when idle; announces `pendingLabel` while a save is in
           flight (so AT hears "Saving…" even though the button is disabled) and,
           once it finishes, the label for the caller-reported `outcome` —
-          `completedLabel` on success/unknown, `failedLabel` (silent by
-          default) on `'error'` — closing the busy lifecycle instead of
+          `completedLabel` on success, `unknownLabel` on unknown, and
+          `failedLabel` (silent by default) on `'error'` — closing the busy
+          lifecycle instead of
           clearing silently, and without ever claiming a failed save
           completed. */}
       <span className={cssStyles.srOnly} role="status" aria-live="polite">

@@ -4,6 +4,7 @@ import React, { useRef, useEffect } from 'react'
 import cssStyles from './TimeRange.module.css'
 import FieldShell, { type FieldStyleOverrides } from '../../Shell'
 import { useFieldBinding } from '../../Shell/useFieldBinding'
+import { fieldIdentity } from '../../Shell/identity'
 
 export interface TimeRange {
   start: Date | null
@@ -171,7 +172,7 @@ const TimeRangeComponent: React.FC<TimeRangeProps> = ({
       role="group"
       aria-label={ariaLabel ?? 'Time range'}
       data-field={dataField}
-      data-field-name={dataFieldName ?? name}
+      {...fieldIdentity(name, dataFieldName)}
     >
       <div className={cssStyles.fieldsWrapper}>
         <div className={cssStyles.fieldContainer}>

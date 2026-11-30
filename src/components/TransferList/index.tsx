@@ -6,6 +6,7 @@ import CustomCheckbox from '../Checkbox'
 import { useFieldBinding } from '../Field/Shell/useFieldBinding'
 import { useOptionalFormContext } from '../Form/context'
 import cssStyles from './TransferList.module.css'
+import { fieldIdentity } from '../Field/Shell/identity'
 
 function not(a: readonly string[], b: readonly string[]) {
   return a.filter(value => b.indexOf(value) === -1)
@@ -504,7 +505,7 @@ const TransferList: React.FC<TransferListProps> = ({
       className={mergeClassNames(cssStyles.container, className)}
       data-theme={theme}
       data-component="TransferList"
-      data-field-name={dataFieldName ?? name}
+      {...fieldIdentity(name, dataFieldName)}
       data-filled={hasValue ? 'true' : undefined}
       // Group the two lists + transfer controls so a validation error can be
       // programmatically associated with the whole composite field. A group

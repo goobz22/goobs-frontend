@@ -68,6 +68,7 @@ import React, {
   type ReactElement,
   type ReactNode,
 } from 'react'
+import { useLatestRef } from '../../utils/useLatestRef'
 import IconButton from '../IconButton'
 import { ArrowBackIcon } from '../Icons'
 import Typography from '../Typography'
@@ -224,10 +225,7 @@ function PanelInner({
   // Keep the latest onClose without making it an effect dependency, so the
   // focus-trap effect runs once per fullscreen-transition (not on every parent
   // re-render, which would otherwise yank focus back to the first element).
-  const onCloseRef = useRef(onClose)
-  useEffect(() => {
-    onCloseRef.current = onClose
-  }, [onClose])
+  const onCloseRef = useLatestRef(onClose)
 
   // FULLSCREEN = MODAL. The `.fullscreen` variant is `position:fixed; inset:0`
   // over an opaque backdrop, obscuring the whole page — a modal takeover. A
@@ -285,7 +283,7 @@ function PanelInner({
       document.removeEventListener('keydown', handleKeydown)
       previouslyFocused?.focus?.()
     }
-  }, [variant])
+  }, [variant, onCloseRef])
 
   // Dev-only: a fullscreen takeover renders as a modal `role="dialog"`, which
   // MUST expose an accessible name (WCAG 4.1.2). Warn at author time when one

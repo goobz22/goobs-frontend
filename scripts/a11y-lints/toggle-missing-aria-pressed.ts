@@ -201,7 +201,12 @@ function offsetToLine(newlineOffsets: number[], offset: number): number {
   let hi = newlineOffsets.length
   while (lo < hi) {
     const mid = (lo + hi) >> 1
-    if (newlineOffsets[mid] < offset) lo = mid + 1
+    const at = newlineOffsets[mid]
+    if (at === undefined)
+      throw new Error(
+        `offsetToLine: index ${mid} is outside the newline index (length ${newlineOffsets.length})`
+      )
+    if (at < offset) lo = mid + 1
     else hi = mid
   }
   return lo + 1

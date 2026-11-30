@@ -1384,3 +1384,927 @@ export const MarkdownPreviewEscapesSource: Story = {
     await expect(link?.getAttribute('href')).not.toMatch(/javascript:/i)
   },
 }
+
+/**
+ * The Text Type and Alignment menus show the block the caret is in, and a
+ * pick applies to that block. Text Type showed the last type picked (local
+ * state), so after making one paragraph a heading it showed "h1" over a plain
+ * paragraph, and since round 17 of goobs-frontend#87 (a pick of the option a
+ * dropdown already holds is no change) picking h1 there did nothing (code
+ * review round 21). Alignment never applied at all: its pick only set the
+ * menu's own value. Both menus now follow the caret through selectionchange,
+ * and Alignment applies its pick.
+ */
+export const BlockMenusFollowTheCaret: Story = {
+  name: 'Rich text: block menus follow the caret',
+  render: () => (
+    <ComplexTextEditorWithState
+      label="Notes"
+      editorType="rich"
+      initialValue="<p>First</p><p>Second</p>"
+      styles={{ theme: 'light' }}
+    />
+  ),
+  globals: { backgrounds: { value: 'light' } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const surface = canvas.getByRole('textbox')
+    const blockOf = (text: string) =>
+      Array.from(surface.children).find(
+        node => node.textContent === text
+      ) as HTMLElement | undefined
+    // A caret placed in a block, as a click there would (programmatic, so no
+    // pointer event moves it again).
+    const caretIn = async (text: string) => {
+      const block = blockOf(text)
+      if (!block?.firstChild) throw new Error(`no block "${text}"`)
+      surface.focus()
+      const range = document.createRange()
+      range.setStart(block.firstChild, 1)
+      range.collapse(true)
+      const selection = window.getSelection()
+      if (!selection) throw new Error('no selection')
+      selection.removeAllRanges()
+      selection.addRange(range)
+    }
+    const menu = (name: RegExp) => canvas.getByRole('combobox', { name })
+    // Clicks without pointer events, which would move the selection out of
+    // the editor (a real click on a button leaves it where it is).
+    const pickFrom = async (name: RegExp, option: string) => {
+      menu(name).click()
+      const choice = await waitFor(() => {
+        const found = Array.from(
+          document.querySelectorAll<HTMLElement>('[role="option"]')
+        ).find(node => node.textContent?.trim() === option)
+        if (!found) throw new Error(`no option "${option}"`)
+        return found
+      })
+      choice.click()
+    }
+
+    await caretIn('First')
+    await pickFrom(/text type/i, 'h1')
+    await waitFor(() => expect(blockOf('First')?.tagName).toBe('H1'))
+    // The caret moves to the plain paragraph: the menu says so.
+    await caretIn('Second')
+    await waitFor(() => expect(menu(/text type/i)).toHaveTextContent('paragraph'))
+    await pickFrom(/text type/i, 'h1')
+    await waitFor(() => expect(blockOf('Second')?.tagName).toBe('H1'))
+    // The caret stays in the block it formatted. The editor replaces its HTML
+    // with the sanitized form when they differ, and that rewrite dropped the
+    // caret at the start: the next command formatted "First".
+    await expect(window.getSelection()?.anchorNode?.textContent).toBe('Second')
+    // Alignment applies to the caret's block, and the menu follows it.
+    await pickFrom(/alignment/i, 'center')
+    await waitFor(() => expect(blockOf('Second')?.style.textAlign).toBe('center'))
+    // The sanitizer normalises the browser's alignment style, so the editor
+    // rewrote its HTML here too: the caret stays in the block.
+    await expect(window.getSelection()?.anchorNode?.textContent).toBe('Second')
+    await caretIn('First')
+    await waitFor(() => expect(menu(/alignment/i)).toHaveTextContent('left'))
+    // Typing keeps the caret too: every echo of the value re-rendered the
+    // surface's HTML, and each character after the first landed at the start.
+    await caretIn('Second')
+    await userEvent.keyboard('XY')
+    await waitFor(() => expect(surface.textContent).toBe('FirstSXYecond'))
+    // "paragraph" turns a heading back into a paragraph (it ran formatBlock
+    // with "<paragraph>", not an element, and nothing changed: code review
+    // round 22).
+    await caretIn('First')
+    await pickFrom(/text type/i, 'paragraph')
+    await waitFor(() => expect(blockOf('First')?.tagName).toBe('P'))
+    // The toolbar's buttons act in the rich editor. Every one (Bold, Code,
+    // the lists, undo...) ran only when a Slate `editor` prop was passed,
+    // which nothing passes: none did anything (found with code review round
+    // 22 of goobs-frontend#87).
+    {
+      const text = blockOf('First')?.firstChild
+      if (!text) throw new Error('no text in "First"')
+      surface.focus()
+      const range = document.createRange()
+      range.selectNodeContents(text)
+      window.getSelection()?.removeAllRanges()
+      window.getSelection()?.addRange(range)
+    }
+    canvas.getByRole('button', { name: 'Bold' }).click()
+    await waitFor(() =>
+      expect(surface.querySelector('b, strong')?.textContent).toBe('First')
+    )
+    // Code formats the selected text as inline code, and the block stays a
+    // paragraph (it made the block a <pre>: code review round 33).
+    canvas.getByRole('button', { name: 'Code' }).click()
+    await waitFor(() =>
+      expect(surface.querySelector('code')?.textContent).toBe('First')
+    )
+    expect(blockOf('First')?.tagName).toBe('P')
+    // A preformatted block is none of the menu's types: the menu shows none,
+    // so "paragraph" is a change there too (it showed "paragraph" and
+    // dropped it).
+    await caretIn('First')
+    document.execCommand('formatBlock', false, '<pre>')
+    await waitFor(() => expect(blockOf('First')?.tagName).toBe('PRE'))
+    await caretIn('First')
+    await waitFor(() =>
+      expect(menu(/text type/i)).not.toHaveTextContent(/paragraph|h1|h2|h3/)
+    )
+    await pickFrom(/text type/i, 'paragraph')
+    await waitFor(() => expect(blockOf('First')?.tagName).toBe('P'))
+    // Justified text is none of the Alignment menu's options: it shows none,
+    // so Left is a change (it showed "left", and the pick was dropped: code
+    // review round 23).
+    await caretIn('First')
+    document.execCommand('justifyFull')
+    await waitFor(() => expect(blockOf('First')?.style.textAlign).toBe('justify'))
+    await caretIn('First')
+    await waitFor(() =>
+      expect(menu(/alignment/i)).not.toHaveTextContent(/left|center|right/)
+    )
+    await pickFrom(/alignment/i, 'left')
+    await waitFor(() =>
+      expect(blockOf('First')?.style.textAlign).not.toBe('justify')
+    )
+  },
+}
+
+/**
+ * Two rich editors on one page: each toolbar's menus follow only its own
+ * editor's caret. They read the page's selection, so the second editor's
+ * Text Type showed the first editor's heading, and a pick of h1 there was
+ * taken for no change and dropped (code review round 22 of
+ * goobs-frontend#87).
+ */
+export const BlockMenusPerEditor: Story = {
+  name: "Rich text: each editor's menus follow its own caret",
+  render: () => (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+      <ComplexTextEditorWithState
+        label="Summary"
+        editorType="rich"
+        initialValue="<h1>Alpha</h1>"
+        styles={{ theme: 'light' }}
+      />
+      <ComplexTextEditorWithState
+        label="Details"
+        editorType="rich"
+        initialValue="<p>Beta</p>"
+        styles={{ theme: 'light' }}
+      />
+    </div>
+  ),
+  globals: { backgrounds: { value: 'light' } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const [summary, details] = canvas.getAllByRole('textbox')
+    const [, detailsType] = canvas.getAllByRole('combobox', { name: /text type/i })
+    if (!summary || !details || !detailsType) throw new Error('two editors expected')
+    // The caret in the first editor's heading.
+    const heading = summary.firstChild?.firstChild
+    if (!heading) throw new Error('no heading text')
+    summary.focus()
+    const range = document.createRange()
+    range.setStart(heading, 1)
+    range.collapse(true)
+    window.getSelection()?.removeAllRanges()
+    window.getSelection()?.addRange(range)
+    await new Promise(resolve => setTimeout(resolve, 50))
+    // The second editor's menu is not about that caret: the user has not
+    // been in this editor, so it shows no type (round 29).
+    await expect(`type:${detailsType.textContent}`).not.toMatch(/paragraph|h1|h2|h3/)
+    detailsType.click()
+    const h1 = await waitFor(() => {
+      const found = Array.from(
+        document.querySelectorAll<HTMLElement>('[role="option"]')
+      ).find(node => node.textContent?.trim() === 'h1')
+      if (!found) throw new Error('no h1 option')
+      return found
+    })
+    h1.click()
+    await waitFor(() => expect(details.firstElementChild?.tagName).toBe('H1'))
+  },
+}
+
+/**
+ * Typing never rewrites the editor. It replaces its HTML with the sanitized
+ * form when the two differ, and the sanitizer writes some markup unlike the
+ * browser (`<br />` for `<br>`, `text-align:center` for `text-align: center;`,
+ * a raw no-break space for `&nbsp;`): once a document held an empty line, a
+ * double space or an aligned block, every keystroke rewrote the whole editor,
+ * which broke the browser's undo and composed (IME) input (code review round
+ * 23 of goobs-frontend#87). The two are compared in one canonical form now,
+ * so only a real sanitization rewrites.
+ */
+export const TypingNeverRewrites: Story = {
+  name: 'Rich text: typing never rewrites the editor',
+  render: () => (
+    <ComplexTextEditorWithState
+      label="Notes"
+      editorType="rich"
+      initialValue='<p>One</p><p><br></p><p style="text-align: center;">Two</p>'
+      styles={{ theme: 'light' }}
+    />
+  ),
+  globals: { backgrounds: { value: 'light' } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const surface = canvas.getByRole('textbox')
+    const two = Array.from(surface.children).find(
+      node => node.textContent === 'Two'
+    )?.firstChild
+    if (!two) throw new Error('no "Two"')
+    surface.focus()
+    const range = document.createRange()
+    range.setStart(two, 3)
+    range.collapse(true)
+    window.getSelection()?.removeAllRanges()
+    window.getSelection()?.addRange(range)
+    // A full rewrite replaces every top-level block.
+    let rewrites = 0
+    const observer = new MutationObserver(records => {
+      for (const record of records)
+        if (record.target === surface && record.removedNodes.length > 1)
+          rewrites += 1
+    })
+    observer.observe(surface, { childList: true })
+    // Native editing, as a keyboard or an IME does it.
+    document.execCommand('insertText', false, 'Z')
+    document.execCommand('insertText', false, 'Y')
+    await new Promise(resolve => setTimeout(resolve, 50))
+    observer.disconnect()
+    await expect(surface.textContent).toBe('OneTwoZY')
+    await expect(rewrites).toBe(0)
+    // The browser's own undo still has the typing to undo.
+    canvas.getByRole('button', { name: 'Undo' }).click()
+    await waitFor(() => expect(surface.textContent).not.toBe('OneTwoZY'))
+  },
+}
+
+/**
+ * A toolbar command acts on its own editor's last caret. Each command focused
+ * its editor first, and the browser put the caret at the start when the
+ * selection was elsewhere (another editor), so the command applied to the
+ * first block instead of the one the user left the caret in (code review
+ * round 24 of goobs-frontend#87).
+ */
+export const CommandsUseTheirEditorsCaret: Story = {
+  name: "Rich text: a command acts on its own editor's last caret",
+  render: () => (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+      <ComplexTextEditorWithState
+        label="Summary"
+        editorType="rich"
+        initialValue="<p>One</p><p>Two</p>"
+        styles={{ theme: 'light' }}
+      />
+      <ComplexTextEditorWithState
+        label="Details"
+        editorType="rich"
+        initialValue="<p>Beta</p>"
+        styles={{ theme: 'light' }}
+      />
+    </div>
+  ),
+  globals: { backgrounds: { value: 'light' } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const [summary, details] = canvas.getAllByRole('textbox')
+    const [summaryBold] = canvas.getAllByRole('button', { name: 'Bold' })
+    if (!summary || !details || !summaryBold) throw new Error('two editors expected')
+    const caretAt = async (surface: HTMLElement, text: Node, offset: number) => {
+      surface.focus()
+      const range = document.createRange()
+      range.setStart(text, offset)
+      range.setEnd(text, text.textContent?.length ?? offset)
+      window.getSelection()?.removeAllRanges()
+      window.getSelection()?.addRange(range)
+      await new Promise(resolve => setTimeout(resolve, 50))
+    }
+    const two = summary.children[1]?.firstChild
+    const beta = details.firstElementChild?.firstChild
+    if (!two || !beta) throw new Error('no text')
+    // "Two" selected in the first editor, then the caret moves to the second.
+    await caretAt(summary, two, 0)
+    await caretAt(details, beta, 0)
+    summaryBold.click()
+    // The first editor's Bold applies to "Two", where its caret was left.
+    await waitFor(() =>
+      expect(summary.querySelector('b, strong')?.textContent).toBe('Two')
+    )
+    await expect(details.querySelector('b, strong')).toBeNull()
+  },
+}
+
+/**
+ * A selection across blocks of different types or alignments shows none in
+ * that menu, so any pick applies. The menus showed the block where the
+ * selection starts, and a pick of the option shown is no change: selecting
+ * from a heading into the paragraph below and picking h1 did nothing (code
+ * review round 25 of goobs-frontend#87). A <div> line or bare text is none
+ * of the menu's types either, so "paragraph" makes it a <p>; and Enter makes
+ * a <p>, not the browser's default <div>.
+ */
+export const MixedSelectionMenus: Story = {
+  name: 'Rich text: a mixed selection shows no type or alignment',
+  render: () => (
+    <ComplexTextEditorWithState
+      label="Notes"
+      editorType="rich"
+      initialValue='<h1>Head</h1><p style="text-align: center;">Body</p><div>Line</div>'
+      styles={{ theme: 'light' }}
+    />
+  ),
+  globals: { backgrounds: { value: 'light' } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const surface = canvas.getByRole('textbox')
+    const blockOf = (text: string) =>
+      Array.from(surface.children).find(
+        node => node.textContent === text
+      ) as HTMLElement | undefined
+    const select = async (from: string, to: string) => {
+      const start = blockOf(from)?.firstChild
+      const end = blockOf(to)?.firstChild
+      if (!start || !end) throw new Error(`no "${from}" or "${to}"`)
+      surface.focus()
+      const range = document.createRange()
+      range.setStart(start, 1)
+      range.setEnd(end, 2)
+      window.getSelection()?.removeAllRanges()
+      window.getSelection()?.addRange(range)
+      await new Promise(resolve => setTimeout(resolve, 50))
+    }
+    const menu = (name: RegExp) => canvas.getByRole('combobox', { name })
+    const pickFrom = async (name: RegExp, option: string) => {
+      menu(name).click()
+      const choice = await waitFor(() => {
+        const found = Array.from(
+          document.querySelectorAll<HTMLElement>('[role="option"]')
+        ).find(node => node.textContent?.trim() === option)
+        if (!found) throw new Error(`no option "${option}"`)
+        return found
+      })
+      choice.click()
+    }
+    // Heading into paragraph: no type, no alignment.
+    await select('Head', 'Body')
+    await waitFor(() =>
+      expect(menu(/text type/i)).not.toHaveTextContent(/paragraph|h1|h2|h3/)
+    )
+    await expect(menu(/alignment/i)).not.toHaveTextContent(/left|center|right/)
+    await pickFrom(/text type/i, 'h1')
+    await waitFor(() => expect(blockOf('Body')?.tagName).toBe('H1'))
+    await expect(blockOf('Head')?.tagName).toBe('H1')
+    await select('Head', 'Body')
+    await pickFrom(/alignment/i, 'center')
+    await waitFor(() =>
+      expect(blockOf('Head')?.style.textAlign).toBe('center')
+    )
+    await expect(blockOf('Body')?.style.textAlign).toBe('center')
+    // A <div> line is not a paragraph: "paragraph" makes it one.
+    await select('Line', 'Line')
+    await waitFor(() =>
+      expect(menu(/text type/i)).not.toHaveTextContent(/paragraph|h1|h2|h3/)
+    )
+    await pickFrom(/text type/i, 'paragraph')
+    await waitFor(() => expect(blockOf('Line')?.tagName).toBe('P'))
+  },
+}
+
+/**
+ * Enter splits bare text into paragraphs, not the browser's default <div>s,
+ * which the Text Type menu shows as none of its types (code review round 25
+ * of goobs-frontend#87). The setting is the page's: the one in place before
+ * comes back when the editor loses focus.
+ */
+export const EnterMakesParagraphs: Story = {
+  name: 'Rich text: Enter makes paragraphs',
+  render: () => (
+    <ComplexTextEditorWithState
+      label="Notes"
+      editorType="rich"
+      initialValue="Plain"
+      styles={{ theme: 'light' }}
+    />
+  ),
+  globals: { backgrounds: { value: 'light' } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const surface = canvas.getByRole('textbox')
+    const text = surface.firstChild
+    if (!text) throw new Error('no text')
+    surface.focus()
+    const end = document.createRange()
+    end.setStart(text, 5)
+    end.collapse(true)
+    window.getSelection()?.removeAllRanges()
+    window.getSelection()?.addRange(end)
+    document.execCommand('insertParagraph')
+    document.execCommand('insertText', false, 'Next')
+    // The new line is a paragraph (the browser's default made it a <div>).
+    await waitFor(() =>
+      expect(
+        Array.from(surface.children).find(node => node.textContent === 'Next')
+          ?.tagName
+      ).toBe('P')
+    )
+    // Blur puts the page's setting back.
+    surface.blur()
+    await expect(document.queryCommandValue('defaultParagraphSeparator')).toBe('div')
+  },
+}
+
+/** Unmounts its editor on a `remove-editor` window event, focus untouched. */
+const RemovableEditor = () => {
+  const [shown, setShown] = useState(true)
+  React.useEffect(() => {
+    const remove = () => setShown(false)
+    window.addEventListener('remove-editor', remove)
+    return () => window.removeEventListener('remove-editor', remove)
+  }, [])
+  return shown ? (
+    <ComplexTextEditorWithState
+      label="Notes"
+      editorType="rich"
+      initialValue="<p>Text</p>"
+      styles={{ theme: 'light' }}
+    />
+  ) : (
+    <p>Removed</p>
+  )
+}
+
+/**
+ * An editor removed while it has focus puts the page's paragraph setting
+ * back. It is put back on blur, and a removed editor may get none: the
+ * setting stuck at "p" for every other editable area on the page (code
+ * review round 26 of goobs-frontend#87).
+ */
+export const RemovedEditorRestoresSeparator: Story = {
+  name: 'Rich text: a removed editor restores the paragraph setting',
+  render: () => <RemovableEditor />,
+  globals: { backgrounds: { value: 'light' } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const surface = canvas.getByRole('textbox')
+    surface.focus()
+    await expect(
+      document.queryCommandValue('defaultParagraphSeparator')
+    ).toBe('p')
+    window.dispatchEvent(new Event('remove-editor'))
+    await waitFor(() => expect(canvas.getByText('Removed')).toBeTruthy())
+    await expect(
+      document.queryCommandValue('defaultParagraphSeparator')
+    ).toBe('div')
+  },
+}
+
+/**
+ * A selection that only touches the next block at its start (a triple-click
+ * in Chrome selects a paragraph up to the next block's start) is about the one
+ * block it covers: the menus showed none, as if the selection were mixed
+ * (code review round 27 of goobs-frontend#87).
+ */
+export const TripleClickSelectsOneBlock: Story = {
+  name: 'Rich text: a selection up to the next block is about one block',
+  render: () => (
+    <ComplexTextEditorWithState
+      label="Notes"
+      editorType="rich"
+      initialValue='<p>One</p><h1 style="text-align: center;">Two</h1>'
+      styles={{ theme: 'light' }}
+    />
+  ),
+  globals: { backgrounds: { value: 'light' } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const surface = canvas.getByRole('textbox')
+    const menu = (name: RegExp) => canvas.getByRole('combobox', { name })
+    const [one, two] = Array.from(surface.children)
+    if (!one?.firstChild || !two?.firstChild) throw new Error('two blocks expected')
+    // Both shapes a triple-click can end in: the next block, or its text.
+    for (const end of [two, two.firstChild]) {
+      surface.focus()
+      const range = document.createRange()
+      range.setStart(one.firstChild, 0)
+      range.setEnd(end, 0)
+      window.getSelection()?.removeAllRanges()
+      window.getSelection()?.addRange(range)
+      await waitFor(() =>
+        expect(`type:${menu(/text type/i).textContent}`).toContain('type:paragraph')
+      )
+      await expect(`align:${menu(/alignment/i).textContent}`).toContain('align:left')
+      // Collapse elsewhere so the next shape is a fresh reading.
+      const caret = document.createRange()
+      caret.setStart(two.firstChild, 1)
+      caret.collapse(true)
+      window.getSelection()?.removeAllRanges()
+      window.getSelection()?.addRange(caret)
+      await waitFor(() => expect(menu(/text type/i)).toHaveTextContent('h1'))
+    }
+  },
+}
+
+/**
+ * In right-to-left text the default alignment (`start`) is the right side.
+ * The Alignment menu mapped `start` to left, so a selection of two
+ * default-aligned paragraphs showed "left", and picking Left was taken for
+ * no change (code review round 28 of goobs-frontend#87).
+ */
+export const RightToLeftAlignment: Story = {
+  name: 'Rich text: right-to-left text starts on the right',
+  render: () => (
+    <div dir="rtl">
+      <ComplexTextEditorWithState
+        label="Notes"
+        editorType="rich"
+        initialValue="<p>One</p><p>Two</p>"
+        styles={{ theme: 'light' }}
+      />
+    </div>
+  ),
+  globals: { backgrounds: { value: 'light' } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const surface = canvas.getByRole('textbox')
+    const menu = (name: RegExp) => canvas.getByRole('combobox', { name })
+    const [one, two] = Array.from(surface.children) as HTMLElement[]
+    if (!one?.firstChild || !two?.firstChild) throw new Error('two blocks expected')
+    surface.focus()
+    const range = document.createRange()
+    range.setStart(one.firstChild, 1)
+    range.setEnd(two.firstChild, 2)
+    window.getSelection()?.removeAllRanges()
+    window.getSelection()?.addRange(range)
+    await waitFor(() =>
+      expect(`align:${menu(/alignment/i).textContent}`).toContain('align:right')
+    )
+    menu(/alignment/i).click()
+    const left = await waitFor(() => {
+      const found = Array.from(
+        document.querySelectorAll<HTMLElement>('[role="option"]')
+      ).find(node => node.textContent?.trim() === 'left')
+      if (!found) throw new Error('no option "left"')
+      return found
+    })
+    left.click()
+    await waitFor(() => expect(getComputedStyle(one).textAlign).toBe('left'))
+    await expect(getComputedStyle(two).textAlign).toBe('left')
+  },
+}
+
+/** Picks `option` from a menu without pointer events, which would move focus. */
+const pickOption = async (menu: HTMLElement, option: string) => {
+  menu.click()
+  const choice = await waitFor(() => {
+    const found = Array.from(
+      document.querySelectorAll<HTMLElement>('[role="option"]')
+    ).find(node => node.textContent?.trim() === option)
+    if (!found) throw new Error(`no option "${option}"`)
+    return found
+  })
+  choice.click()
+}
+
+/**
+ * The menus claim nothing about an editor the user has not been in. They
+ * started at "paragraph" and "left", so in an editor that opens on a centred
+ * heading both of those picks were taken for no change and dropped (code
+ * review round 29 of goobs-frontend#87).
+ */
+export const UntouchedEditorMenus: Story = {
+  name: 'Rich text: an untouched editor shows no type or alignment',
+  render: () => (
+    <ComplexTextEditorWithState
+      label="Notes"
+      editorType="rich"
+      initialValue='<h1 style="text-align: center;">Head</h1><p>Body</p>'
+      styles={{ theme: 'light' }}
+    />
+  ),
+  globals: { backgrounds: { value: 'light' } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const surface = canvas.getByRole('textbox')
+    window.getSelection()?.removeAllRanges()
+    const type = canvas.getByRole('combobox', { name: /text type/i })
+    const alignment = canvas.getByRole('combobox', { name: /alignment/i })
+    await expect(`type:${type.textContent}`).not.toMatch(/paragraph|h1|h2|h3/)
+    await expect(`align:${alignment.textContent}`).not.toMatch(/left|center|right/)
+    const first = () => surface.firstElementChild as HTMLElement
+    await pickOption(type, 'paragraph')
+    await waitFor(() => expect(first().tagName).toBe('P'))
+    await expect(first().textContent).toBe('Head')
+  },
+}
+
+/** An editor whose host replaces the value on a `replace-value` window event. */
+const HostReplacedEditor = () => {
+  const [value, setValue] = useState('<p>First</p><h1>Second</h1>')
+  React.useEffect(() => {
+    const replace = () => setValue('<p>New</p><p>Text</p>')
+    window.addEventListener('replace-value', replace)
+    return () => window.removeEventListener('replace-value', replace)
+  }, [])
+  return (
+    <ComplexTextEditor
+      label="Notes"
+      editorType="rich"
+      value={value}
+      onChange={setValue}
+      styles={{ theme: 'light' }}
+    />
+  )
+}
+
+/**
+ * Content the host replaces while the caret is elsewhere takes the block the
+ * menus described with it. A saved range is live, so it moved to the start of
+ * the new content while the menus still showed the old block's type: picking
+ * that type was taken for no change (code review round 29 of
+ * goobs-frontend#87). The menus show none until the caret is back.
+ */
+export const HostReplacedContentMenus: Story = {
+  name: 'Rich text: content replaced by the host clears the block menus',
+  render: () => <HostReplacedEditor />,
+  globals: { backgrounds: { value: 'light' } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const surface = canvas.getByRole('textbox')
+    const type = canvas.getByRole('combobox', { name: /text type/i })
+    const text = surface.children[1]?.firstChild
+    if (!text) throw new Error('two blocks expected')
+    surface.focus()
+    const range = document.createRange()
+    range.setStart(text, 1)
+    range.collapse(true)
+    window.getSelection()?.removeAllRanges()
+    window.getSelection()?.addRange(range)
+    await waitFor(() => expect(`type:${type.textContent}`).toContain('type:h1'))
+    // Let every listener of that selection change run (the menu's update is
+    // flushed between two of them).
+    await new Promise(resolve => setTimeout(resolve, 50))
+    // The caret leaves the editor: its menu still describes the block a
+    // command would change.
+    surface.blur()
+    window.getSelection()?.removeAllRanges()
+    await new Promise(resolve => setTimeout(resolve, 50))
+    await expect(`type:${type.textContent}`).toContain('type:h1')
+    window.dispatchEvent(new Event('replace-value'))
+    await waitFor(() => expect(surface.textContent).toBe('NewText'))
+    await waitFor(() =>
+      expect(`type:${type.textContent}`).not.toMatch(/paragraph|h1|h2|h3/)
+    )
+    await pickOption(type, 'h1')
+    await waitFor(() => expect(surface.firstElementChild?.tagName).toBe('H1'))
+  },
+}
+
+/**
+ * A selection reads the alignment of the block that holds its text: the
+ * list item, or the paragraph inside a wrapper. It read the editor's
+ * top-level child (the list), so a word selected in a centred item showed
+ * "left", and picking Left was taken for no change (code review round 30 of
+ * goobs-frontend#87).
+ */
+export const NestedBlockAlignment: Story = {
+  name: 'Rich text: a selection in a list item reads that item',
+  render: () => (
+    <ComplexTextEditorWithState
+      label="Notes"
+      editorType="rich"
+      initialValue='<ul><li style="text-align: center;">One</li><li>Two</li></ul><div><p style="text-align: right;">Three</p><p style="text-align: right;">Four</p></div><div style="text-align: center;">Five<p>Six</p></div>'
+      styles={{ theme: 'light' }}
+    />
+  ),
+  globals: { backgrounds: { value: 'light' } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const surface = canvas.getByRole('textbox')
+    const alignment = canvas.getByRole('combobox', { name: /alignment/i })
+    const textOf = (text: string) => {
+      const walker = document.createTreeWalker(surface, NodeFilter.SHOW_TEXT)
+      for (let node = walker.nextNode(); node; node = walker.nextNode())
+        if (node.textContent === text) return node
+      throw new Error(`no "${text}"`)
+    }
+    const select = async (from: string, to: string) => {
+      surface.focus()
+      const range = document.createRange()
+      range.setStart(textOf(from), 1)
+      range.setEnd(textOf(to), 2)
+      window.getSelection()?.removeAllRanges()
+      window.getSelection()?.addRange(range)
+      await new Promise(resolve => setTimeout(resolve, 50))
+    }
+    await select('One', 'One')
+    await waitFor(() => expect(`align:${alignment.textContent}`).toContain('align:center'))
+    await pickOption(alignment, 'left')
+    await waitFor(() =>
+      expect(getComputedStyle(textOf('One').parentElement as HTMLElement).textAlign).not.toBe('center')
+    )
+    await select('Three', 'Four')
+    await waitFor(() => expect(`align:${alignment.textContent}`).toContain('align:right'))
+    // Bare text beside a paragraph is aligned by the block it is in.
+    await select('Five', 'Five')
+    await waitFor(() => expect(`align:${alignment.textContent}`).toContain('align:center'))
+  },
+}
+
+/**
+ * A browser whose block-type query throws shows no type, like every other
+ * unknown: it showed "paragraph", and that pick was then dropped (code review
+ * round 30 of goobs-frontend#87).
+ */
+export const BlockTypeQueryThrows: Story = {
+  name: 'Rich text: an unreadable block type shows none',
+  render: () => (
+    <ComplexTextEditorWithState
+      label="Notes"
+      editorType="rich"
+      initialValue="<h1>Head</h1>"
+      styles={{ theme: 'light' }}
+    />
+  ),
+  globals: { backgrounds: { value: 'light' } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const surface = canvas.getByRole('textbox')
+    const type = canvas.getByRole('combobox', { name: /text type/i })
+    const original = document.queryCommandValue
+    document.queryCommandValue = command => {
+      if (command === 'formatBlock') throw new Error('unsupported')
+      return original.call(document, command)
+    }
+    try {
+      const text = surface.firstElementChild?.firstChild
+      if (!text) throw new Error('no heading text')
+      surface.focus()
+      const range = document.createRange()
+      range.setStart(text, 1)
+      range.collapse(true)
+      window.getSelection()?.removeAllRanges()
+      window.getSelection()?.addRange(range)
+      await new Promise(resolve => setTimeout(resolve, 50))
+      await expect(`type:${type.textContent}`).not.toMatch(/paragraph|h1|h2|h3/)
+    } finally {
+      document.queryCommandValue = original
+    }
+  },
+}
+
+/**
+ * Code formats the selected text as inline code, and a second click removes
+ * it. It made the whole block a <pre> (the selected word's paragraph became
+ * preformatted), and a second click did not undo it (code review round 33 of
+ * goobs-frontend#87). A selection across blocks gets one <code> per block:
+ * inline code never holds a block.
+ */
+export const CodeTogglesInlineCode: Story = {
+  name: 'Rich text: Code wraps the selection in inline code, and unwraps it',
+  render: () => (
+    <ComplexTextEditorWithState
+      label="Notes"
+      editorType="rich"
+      initialValue="<p>one two three</p><p>four five</p>"
+      styles={{ theme: 'light' }}
+    />
+  ),
+  globals: { backgrounds: { value: 'light' } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const surface = canvas.getByRole('textbox')
+    const code = canvas.getByRole('button', { name: 'Code' })
+    const select = async (from: [Node, number], to: [Node, number]) => {
+      surface.focus()
+      const range = document.createRange()
+      range.setStart(...from)
+      range.setEnd(...to)
+      window.getSelection()?.removeAllRanges()
+      window.getSelection()?.addRange(range)
+      await new Promise(resolve => setTimeout(resolve, 50))
+    }
+    const first = () => surface.children[0]!
+    // Exact markup: no space beside the code turns into a no-break space.
+    const markup = () => surface.innerHTML
+    // The point `offset` characters into `block`'s text, across text nodes
+    // (a command splits them).
+    const at = (block: Element, offset: number): [Node, number] => {
+      const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT)
+      let left = offset
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const length = node.textContent?.length ?? 0
+        if (left <= length) return [node, left]
+        left -= length
+      }
+      throw new Error(`no offset ${offset} in "${block.textContent}"`)
+    }
+    // "two" in the first paragraph.
+    await select([first().firstChild!, 4], [first().firstChild!, 7])
+    await userEvent.click(code)
+    await waitFor(() =>
+      expect(markup()).toBe('<p>one <code>two</code> three</p><p>four five</p>')
+    )
+    // The code stays selected: the button shows it pressed, and a second
+    // click removes it.
+    await waitFor(() => expect(code).toHaveAttribute('aria-pressed', 'true'))
+    await userEvent.click(code)
+    await waitFor(() =>
+      expect(markup()).toBe('<p>one two three</p><p>four five</p>')
+    )
+    await waitFor(() => expect(code).toHaveAttribute('aria-pressed', 'false'))
+    // A caret inside code: a click removes that code.
+    await select(at(first(), 4), at(first(), 7))
+    await userEvent.click(code)
+    await waitFor(() => expect(first().querySelector('code')).not.toBeNull())
+    const inCode = first().querySelector('code')!.firstChild!
+    await select([inCode, 1], [inCode, 1])
+    await waitFor(() => expect(code).toHaveAttribute('aria-pressed', 'true'))
+    await userEvent.click(code)
+    await waitFor(() =>
+      expect(markup()).toBe('<p>one two three</p><p>four five</p>')
+    )
+    // Across two paragraphs: one <code> in each, the blocks stay blocks.
+    await select(at(first(), 8), at(surface.children[1]!, 4))
+    await userEvent.click(code)
+    await waitFor(() =>
+      expect(markup()).toBe(
+        '<p>one two <code>three</code></p><p><code>four</code> five</p>'
+      )
+    )
+    // Removing code keeps other formatting on its text.
+    await select(at(first(), 0), at(first(), 3))
+    canvas.getByRole('button', { name: 'Bold' }).click()
+    await waitFor(() => expect(first().querySelector('b, strong')).not.toBeNull())
+    const codeTexts = () =>
+      Array.from(first().querySelectorAll('code')).map(node => node.textContent)
+    await userEvent.click(code)
+    await waitFor(() => expect(codeTexts()).toEqual(['one', 'three']))
+    expect(first().querySelector('b, strong')?.textContent).toBe('one')
+    await userEvent.click(code)
+    await waitFor(() => expect(codeTexts()).toEqual(['three']))
+    expect(first().querySelector('b, strong')?.textContent).toBe('one')
+  },
+}
+
+/**
+ * Code never puts a block inside inline code, and never nests code (code
+ * review round 34 of goobs-frontend#87). Text before and after a nested block
+ * shared one part, whose range took the nested block into the <code>; and a
+ * selection that ended inside code wrapped again, nesting it. Each run of text
+ * between blocks gets its own <code>, and a selection that reaches code
+ * removes it.
+ */
+export const CodeAroundNestedBlocks: Story = {
+  name: 'Rich text: Code wraps text around a nested block, and reaches into code',
+  render: () => (
+    <ComplexTextEditorWithState
+      label="Notes"
+      editorType="rich"
+      initialValue="<blockquote>Intro<p>Para</p>Outro</blockquote><blockquote>Left<p><br></p>Right</blockquote><p>foo <code>bar</code></p>"
+      styles={{ theme: 'light' }}
+    />
+  ),
+  globals: { backgrounds: { value: 'light' } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const surface = canvas.getByRole('textbox')
+    const code = canvas.getByRole('button', { name: 'Code' })
+    const textNode = (text: string) => {
+      const walker = document.createTreeWalker(surface, NodeFilter.SHOW_TEXT)
+      for (let node = walker.nextNode(); node; node = walker.nextNode())
+        if (node.textContent === text) return node
+      throw new Error(`no "${text}"`)
+    }
+    const select = async (from: [Node, number], to: [Node, number]) => {
+      surface.focus()
+      const range = document.createRange()
+      range.setStart(...from)
+      range.setEnd(...to)
+      window.getSelection()?.removeAllRanges()
+      window.getSelection()?.addRange(range)
+      await new Promise(resolve => setTimeout(resolve, 50))
+    }
+    const quote = surface.querySelector('blockquote')!
+    await select([textNode('Intro'), 0], [textNode('Outro'), 5])
+    await userEvent.click(code)
+    await waitFor(() =>
+      expect(quote.innerHTML).toBe(
+        '<code>Intro</code><p><code>Para</code></p><code>Outro</code>'
+      )
+    )
+    expect(quote.querySelector('code p, code code')).toBeNull()
+    // An empty line between two runs of one block still ends the run.
+    const second = surface.querySelectorAll('blockquote')[1]!
+    await select([textNode('Left'), 0], [textNode('Right'), 5])
+    await userEvent.click(code)
+    await waitFor(() =>
+      expect(second.innerHTML).toBe('<code>Left</code><p><br></p><code>Right</code>')
+    )
+    // From plain text into code: the button shows code, and a click removes it.
+    await select([textNode('foo '), 0], [textNode('bar'), 1])
+    await waitFor(() => expect(code).toHaveAttribute('aria-pressed', 'true'))
+    await userEvent.click(code)
+    await waitFor(() =>
+      expect(surface.lastElementChild?.innerHTML).toBe('foo bar')
+    )
+  },
+}

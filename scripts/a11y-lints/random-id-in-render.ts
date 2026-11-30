@@ -90,6 +90,7 @@ const lint: A11yLint = {
         const decl = DECL_NONDET.exec(line)
         if (!decl) return
         const name = decl[1]
+        if (name === undefined) return
         const usedInIdAttr = new RegExp(
           String.raw`\b(?:id|key|htmlFor|aria-[\w-]+)\s*=\s*\{[^}]*\b${escapeRegex(name)}\b`
         )

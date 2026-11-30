@@ -10,6 +10,11 @@ import FieldShell, {
 } from '../../Shell'
 import { useFieldBinding } from '../../Shell/useFieldBinding'
 import { menuGeometry, type MenuGeometry } from '../menuGeometry'
+import {
+  heldOptionId,
+  resolveOptionId,
+  resolveOptionValue,
+} from '../optionId'
 
 export interface DropdownOption {
   value: string | number
@@ -72,9 +77,9 @@ const SearchableSimple: React.FC<SearchableSimpleProps> = ({
   // (`string | number | null`) with an identity adapter — that is the value
   // the store should hold and the value the `value` prop consumes. The
   // option-shaped original `onChange` is preserved and still fired from
-  // `handleSelect` below, and the resolved id (`option._id ?? option.value`)
-  // — exactly the value the spec's `payloadToStore` produces — is what the
-  // bound id-writer persists to the engine. Outside a <Form> (or with an
+  // `handleSelect` below, and the resolved value (`resolveOptionValue`: the
+  // `_id`, or the option's own value with its type) is what the bound
+  // id-writer persists to the engine. Outside a <Form> (or with an
   // explicit `value`), the binding is a pass-through: `valuePropRaw` flows
   // through unchanged and behavior is byte-for-byte as before.
   const {
@@ -224,13 +229,22 @@ const SearchableSimple: React.FC<SearchableSimpleProps> = ({
   })
 
   const handleSelect = (option: DropdownOption) => {
+    // A pick of the option already held is not a change, as in the Regular
+    // variant (code review round 17 of goobs-frontend#87): the menu closes
+    // and nothing is reported or written.
+    // (The held option is the `value` prop: see the Regular variant.)
+    const unchanged = resolveOptionId(option) === heldOptionId(options, value)
     if (!isControlled) setInternalValue(option.value)
-    // Preserve the original option-shaped onChange contract.
-    onChangeProp?.(option)
-    // Persist the resolved id to the form engine when bound (no-op otherwise).
-    // `option._id ?? option.value` is exactly what the spec's payloadToStore
-    // resolves to.
-    bindingWriteId?.(option._id ?? option.value)
+    if (!unchanged) {
+      // Preserve the original option-shaped onChange contract.
+      onChangeProp?.(option)
+      // Persist the resolved value to the form engine when bound (no-op
+      // otherwise), through the one home every dropdown path resolves by: an
+      // option with an empty `_id` stores its value, never '' (code review
+      // round 18 of goobs-frontend#87), and a numeric value stays a number
+      // (round 19: the string form stored '2').
+      bindingWriteId?.(resolveOptionValue(option))
+    }
     closeMenu()
     buttonRef.current?.focus()
   }

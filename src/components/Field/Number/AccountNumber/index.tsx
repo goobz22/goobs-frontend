@@ -3,6 +3,7 @@ import React, { useCallback, useState, useEffect, useRef } from 'react'
 import cssStyles from './AccountNumber.module.css'
 import FieldShell, { type FieldStyleOverrides } from '../../Shell'
 import { useFieldBinding } from '../../Shell/useFieldBinding'
+import { innerControlIdentity } from '../../Shell/identity'
 
 export interface AccountNumberProps {
   /**
@@ -254,7 +255,7 @@ const AccountNumber: React.FC<AccountNumberProps> = ({
             disabled={disabled}
             placeholder={finalPlaceholder}
             maxLength={maxLength + 5}
-            data-field-name={dataFieldName}
+            {...innerControlIdentity(dataFieldName)}
             className={cssStyles.input}
             {...inputAriaProps}
           />

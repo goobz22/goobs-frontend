@@ -33,16 +33,22 @@
 //              not implemented in oxlint. These were OPERATOR-AUTHORED house
 //              bans, so they are NOT lost: reimplemented as
 //              scripts/lint-story-restricted-syntax.ts (same two selectors,
-//              same carve-out, planted-defect selftest), wired into lint:all.
+//              planted-defect selftest, no carve-out), wired into lint:all.
 //         jsdoc/no-types, jsdoc/check-alignment
 //              not implemented in oxlint. Cost: JSDoc hygiene only --
 //              jsdoc/check-tag-names, which is what enforces the house
 //              @fileoverview tag, is native and still on.
 //
-// The four DELIBERATE "off" decisions from eslint.config.mjs are preserved
-// verbatim and are marked at their rule below: typescript/no-explicit-any,
-// react/purity, and (for the three peer-authored stories)
-// storybook/no-renderer-packages + storybook/no-redundant-story-name.
+// The two DELIBERATE "off" decisions from eslint.config.mjs are preserved
+// verbatim and are marked at their rule below: typescript/no-explicit-any and
+// react/purity. (The per-file carve-out for three peer-authored stories was
+// removed once they were migrated; every story gets every story rule.)
+//
+// No override turns a rule "off" (or 0) for some files: a file-scoped disable
+// is a suppression, and scripts/lint-no-suppressions.ts reds on one. An
+// override may only ENABLE or retune a rule for a scope, as src/utils/** does
+// for jsdoc/require-param and jsdoc/require-returns (off by default in oxlint,
+// so no other file needs them turned off).
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["nextjs", "typescript", "react", "import", "jsx-a11y", "jsdoc"],
@@ -83,16 +89,9 @@
   },
   "ignorePatterns": [
     "node_modules/**",
-    ".next/**",
-    "out/**",
-    "build/**",
-    "next-env.d.ts",
-    "src/**/*.d.ts",
-    "src/**/*.d.ts.map",
-    "public/**",
-    "src/data/**/*",
-    "fix-explicit-any.ts",
-    "scripts/**"
+    "dist/**",
+    "storybook-static/**",
+    ".next/**"
   ],
   "rules": {
     "no-array-constructor": "error",
@@ -217,9 +216,7 @@
         "storybook/prefer-pascal-case": "warn",
         "storybook/story-exports": "error",
         "storybook/use-storybook-expect": "error",
-        "storybook/use-storybook-testing-library": "error",
-        "import/no-anonymous-default-export": "off",
-        "react/rules-of-hooks": "off"
+        "storybook/use-storybook-testing-library": "error"
       }
     },
     {
@@ -237,9 +234,7 @@
     {
       "files": ["src/**/*.{ts,tsx}"],
       "rules": {
-        "jsdoc/check-tag-names": "error",
-        "jsdoc/require-param": "off",
-        "jsdoc/require-returns": "off"
+        "jsdoc/check-tag-names": "error"
       }
     },
     {
@@ -252,9 +247,6 @@
     {
       "files": ["src/**/*.stories.tsx"],
       "rules": {
-        "jsdoc/check-tag-names": "off",
-        "jsdoc/require-param": "off",
-        "jsdoc/require-returns": "off",
         "no-restricted-properties": [
           "error",
           {
@@ -288,19 +280,6 @@
             "message": "Banned in stories - use fn() from storybook/test."
           }
         ]
-      }
-    },
-    {
-      "files": [
-        "src/components/Card/card.stories.tsx",
-        "src/components/Filter/Section/filterSection.stories.tsx",
-        "src/components/Metric/Accordion/metricsAccordion.stories.tsx"
-      ],
-      "rules": {
-        "storybook/no-renderer-packages": "off",
-        "storybook/no-redundant-story-name": "off",
-        "no-restricted-properties": "off",
-        "no-restricted-globals": "off"
       }
     }
   ]

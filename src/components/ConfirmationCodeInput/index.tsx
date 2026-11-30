@@ -17,6 +17,7 @@ import { type ConfirmationCodeInputStyles } from './types'
 import { useFieldBinding } from '../Field/Shell/useFieldBinding'
 import { useOptionalFormContext } from '../Form/context'
 import cssStyles from './ConfirmationCodeInput.module.css'
+import { fieldIdentity } from '../Field/Shell/identity'
 
 // --------------------------------------------------------------------------
 // PROPS INTERFACE
@@ -388,7 +389,6 @@ const ConfirmationCodeInputs: FC<ConfirmationCodeInputsProps> = ({
   // Tier-1 root data attributes shared by both render branches. `data-filled`
   // reflects any entered digits; `data-error` surfaces the engine error when
   // bound (the component renders no error UI of its own, per the contract).
-  const resolvedFieldName = dataFieldName ?? name
   const hasValue = currentValue.length > 0
   const engineError =
     formContext && name ? formContext.engine.getError(name) : undefined
@@ -399,7 +399,7 @@ const ConfirmationCodeInputs: FC<ConfirmationCodeInputsProps> = ({
   const resolvedAriaInvalid = ariaInvalid ?? (engineError ? true : undefined)
   const rootDataProps = {
     'data-component': 'ConfirmationCodeInput',
-    ...(resolvedFieldName && { 'data-field-name': resolvedFieldName }),
+    ...fieldIdentity(name, dataFieldName),
     'data-filled': hasValue ? 'true' : undefined,
     ...(engineError && { 'data-error': 'true' }),
   }

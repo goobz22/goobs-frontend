@@ -525,8 +525,10 @@ const meta: Meta<typeof DataGrid> = {
   component: DataGrid,
   parameters: {
     layout: 'fullscreen',
+    // Storybook 9+ viewport API: `options` (the SB8 `viewports` key is
+    // ignored). A story picks one with `globals: { viewport: { value } }`.
     viewport: {
-      viewports: {
+      options: {
         mobile: {
           name: 'Mobile',
           styles: { width: '375px', height: '667px' },
@@ -1879,10 +1881,14 @@ export const CompositeField: Story = {
     // 3. Clicking the composite cell opens the multi-field edit modal,
     //    seeded from the row data.
     await userEvent.click(contactCell)
-    const modal = await canvas.findByRole('dialog', { name: 'Edit fields' })
+    const modal = await canvas.findByRole('dialog', { name: 'Edit Fields' })
     await expect(modal).toBeVisible()
-    await expect(modal).toHaveAttribute('data-composite-modal', 'true')
-    await expect(modal).toHaveAttribute('data-composite-row-id', '1')
+    // The goobs Dialog owns role="dialog"; the composite editor marks its own
+    // content wrapper inside it.
+    const editor = modal.querySelector<HTMLElement>('[data-composite-modal]')
+    if (!editor) throw new Error('Composite editor content did not render')
+    await expect(editor).toHaveAttribute('data-composite-modal', 'true')
+    await expect(editor).toHaveAttribute('data-composite-row-id', '1')
 
     const nameInput = modal.querySelector<HTMLInputElement>(
       '[data-field-name="contactName"] input'
@@ -1914,7 +1920,7 @@ export const CompositeField: Story = {
 
     // 5. The modal closes and the grid optimistically shows the edit.
     await waitFor(() =>
-      expect(canvas.queryByRole('dialog', { name: 'Edit fields' })).toBeNull()
+      expect(canvas.queryByRole('dialog', { name: 'Edit Fields' })).toBeNull()
     )
     await waitFor(() =>
       expect(contactCell).toHaveTextContent('Jane Roe · john.doe@acme.com')
@@ -3113,6 +3119,8 @@ export const MobileTapHintContrast: Story = {
       ))}
     </>
   ),
+  // The mobile card view (and its tap hint) is shown only below 768px.
+  globals: { viewport: { value: 'mobile', isRotated: false } },
   play: async ({ canvasElement }) => {
     const themes = canvasElement.querySelectorAll<HTMLElement>('[data-hint-theme]')
     await expect(themes).toHaveLength(3)

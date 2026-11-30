@@ -226,7 +226,7 @@ function readTagEnd(
   let quote: string | null = null
   let lastNonSpace = ''
   for (let i = from; i < text.length; i++) {
-    const c = text[i]
+    const c = text.charAt(i)
     if (quote) {
       if (c === quote && text[i - 1] !== '\\') quote = null
       continue
@@ -271,7 +271,10 @@ function checkGlyphs(path: string, masked: string): Violation[] {
     let hi = lineStarts.length - 1
     while (lo < hi) {
       const mid = (lo + hi + 1) >> 1
-      if (lineStarts[mid] <= idx) lo = mid
+      const start = lineStarts[mid]
+      if (start === undefined)
+        throw new Error(`lineOf: index ${mid} is outside lineStarts (length ${lineStarts.length})`)
+      if (start <= idx) lo = mid
       else hi = mid - 1
     }
     return lo + 1
@@ -310,6 +313,7 @@ function checkGlyphs(path: string, masked: string): Violation[] {
 
     const isClose = m[1] === '/'
     const name = m[2]
+    if (name === undefined) throw new Error('tagRe matched without its tag-name group')
     const afterName = tagRe.lastIndex
 
     if (isClose) {
@@ -317,7 +321,7 @@ function checkGlyphs(path: string, masked: string): Violation[] {
       lastEnd = gt < 0 ? masked.length : gt + 1
       tagRe.lastIndex = lastEnd
       for (let s = stack.length - 1; s >= 0; s--) {
-        if (stack[s].name === name) {
+        if (stack[s]?.name === name) {
           stack.length = s
           break
         }

@@ -12,7 +12,10 @@ import {
 } from './context/ProjectBoardContext'
 
 import Toolbar from '../Toolbar'
-import { InlineShowTask } from './forms/ShowTask/inline'
+import {
+  InlineShowTask,
+  type InlineShowTaskEdit,
+} from './forms/ShowTask/inline'
 import { InlineAddTask } from './forms/AddTask/inline'
 import {
   ProjectBoardProps,
@@ -512,11 +515,18 @@ function ProjectBoardContent(props: ProjectBoardProps) {
         (props.variant === 'customer' ? props.onRaiseSeverity : undefined))
       : undefined
 
-    const editCallback = (updatedData: any) => {
-      if (hasTaskWriteAccess) {
-        onEdit({ _id: activeTaskId, ...updatedData })
-      }
-    }
+    // Without write access the detail view gets taskAccess 'read' and never
+    // calls these. If one is called anyway it is refused, never resolved: the
+    // form takes a resolved write as saved and would show values nobody wrote.
+    const refuseWithoutAccess = () =>
+      Promise.reject(
+        new Error('You do not have permission to change this task.')
+      )
+
+    const editCallback = (updatedData: InlineShowTaskEdit) =>
+      hasTaskWriteAccess
+        ? onEdit({ _id: activeTaskId, ...updatedData })
+        : refuseWithoutAccess()
 
     // Undefined when the caller withheld onDelete, which is what removes the
     // control rather than disabling it (the onUpdateCustomerNotes contract).
@@ -528,17 +538,13 @@ function ProjectBoardContent(props: ProjectBoardProps) {
           }
         : undefined
 
-    const commentCallback = (text: string, _id: string) => {
-      if (hasTaskWriteAccess) {
-        return onComment(text, _id)
-      }
-    }
+    const commentCallback = (text: string, _id: string) =>
+      hasTaskWriteAccess ? onComment(text, _id) : refuseWithoutAccess()
 
-    const editCommentCallback = (commentId: string, newText: string) => {
-      if (hasTaskWriteAccess) {
-        return handleEditComment(commentId, newText, activeTaskId)
-      }
-    }
+    const editCommentCallback = (commentId: string, newText: string) =>
+      hasTaskWriteAccess
+        ? handleEditComment(commentId, newText, activeTaskId)
+        : refuseWithoutAccess()
 
     // The meeting props below are forwarded by CONDITIONAL SPREAD rather than
     // passed directly: under `exactOptionalPropertyTypes` an explicit
@@ -568,9 +574,22 @@ function ProjectBoardContent(props: ProjectBoardProps) {
         schedulingQueue={currentShowTask.schedulingQueue}
         status={currentShowTask.status}
         subStatus={currentShowTask.subStatus}
+        statusId={currentShowTask.statusId}
+        substatusId={currentShowTask.substatusId}
+        schedulingQueueId={currentShowTask.schedulingQueueId}
+        regionId={currentShowTask.regionId}
+        topicIds={currentShowTask.topicIds}
+        articleIds={currentShowTask.articleIds}
+        resolutionReason={currentShowTask.resolutionReason}
+        resolutionPrevention={currentShowTask.resolutionPrevention}
+        resolutionRecurring={currentShowTask.resolutionRecurring}
+        resolutionWriteup={currentShowTask.resolutionWriteup}
         topics={currentShowTask.topicLabels}
         knowledgebaseArticles={currentShowTask.kbArticles}
         teamMemberAssigned={currentShowTask.teamMember}
+        {...(currentShowTask.teamMemberId !== undefined && {
+          teamMemberId: currentShowTask.teamMemberId,
+        })}
         nextActionDate={currentShowTask.nextActionDate}
         currentUserName={`${currentUser.firstName} ${currentUser.lastName}`}
         productOrService={currentShowTask.productOrService}

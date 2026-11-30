@@ -22,9 +22,8 @@
  *   autodocs is tagged GLOBALLY in .storybook/preview.tsx. Re-tagging per meta
  *   produces a duplicate docs entry.
  *
- * CARVE-OUT. The same three peer-authored stories the ESLint config exempted
- * are exempt here, for the same reason and with the same instruction: delete
- * the carve-out once their author migrates them.
+ * NO CARVE-OUT. Every story file is checked; the three peer-authored stories
+ * once exempted here were migrated (their per-meta autodocs tag removed).
  *
  * IMPLEMENTATION. The selectors are structural, so this is a brace-balanced
  * scan rather than a regex over the whole file: find a `backgrounds` /`tags`
@@ -33,7 +32,7 @@
  * the file.
  *
  * Usage:  bun scripts/lint-story-restricted-syntax.ts [--selftest] [--root <dir>]
- * Exit 1 on any violation outside the carve-out.
+ * Exit 1 on any violation.
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
@@ -48,17 +47,6 @@ export interface Violation {
   line: number
   message: string
 }
-
-/**
- * Peer-authored stories that pre-date the Wave-0 standard and still carry
- * `tags: ['autodocs']`. Exempt exactly as eslint.config.mjs exempted them.
- * Remove this list once their author migrates them.
- */
-export const CARVE_OUT = [
-  'src/components/Card/card.stories.tsx',
-  'src/components/Filter/Section/filterSection.stories.tsx',
-  'src/components/Metric/Accordion/metricsAccordion.stories.tsx',
-] as const
 
 const BACKGROUNDS_DEFAULT_MESSAGE =
   'parameters.backgrounds.default is a dead SB8 API the SB10 runtime ignores. ' +
@@ -110,7 +98,6 @@ function bracketedValueExtent(
 export function check(files: LintFile[]): Violation[] {
   const violations: Violation[] = []
   for (const file of files) {
-    if ((CARVE_OUT as readonly string[]).includes(file.path)) continue
     const { text } = file
 
     // BAN 1 — a `default` key anywhere inside a `backgrounds` object value.
@@ -198,16 +185,23 @@ function runSelftest(): void {
       failures.push(`good fixture produced ${found.length} violation(s): ${name}`)
     }
   }
-  // The carve-out must actually carve out.
-  const carved = check([{ path: CARVE_OUT[0], text: "const meta = { tags: ['autodocs'] }\n" }])
-  if (carved.length !== 0) failures.push('carve-out did not exempt its file')
+  // No path is exempt: a formerly carved-out story is checked like any other.
+  const formerlyExempt = check([
+    {
+      path: 'src/components/Card/card.stories.tsx',
+      text: "const meta = { tags: ['autodocs'] }\n",
+    },
+  ])
+  if (formerlyExempt.length !== 1) {
+    failures.push('a formerly exempt story path escaped the gate')
+  }
   if (failures.length) {
     for (const f of failures) console.error(`✗ selftest: ${f}`)
     console.error('lint-story-restricted-syntax SELFTEST FAILED — the gate cannot be trusted')
     process.exit(1)
   }
   console.log(
-    `lint-story-restricted-syntax selftest OK (${BAD.length} bad, ${GOOD.length} good, carve-out honored)`
+    `lint-story-restricted-syntax selftest OK (${BAD.length} bad, ${GOOD.length} good, no exempt path)`
   )
 }
 
@@ -256,5 +250,5 @@ if (violations.length) {
 }
 console.log(
   `lint-story-restricted-syntax clean — 0 dead-SB8 backgrounds.default, 0 per-meta autodocs, ` +
-    `across ${storyFiles.length} story file(s) (${CARVE_OUT.length} carved out)`
+    `across ${storyFiles.length} story file(s), none exempt`
 )

@@ -1,6 +1,7 @@
 'use client'
 
 import React, { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useLatestRef } from '../../utils/useLatestRef'
 import { emitDiag } from '../../utils/diag'
 import cssStyles from './Dialog.module.css'
 
@@ -155,10 +156,7 @@ const Dialog: React.FC<DialogProps> = ({
   // Keep the latest onClose without making it an effect dependency, so the
   // focus-trap effect runs once per open-transition (not on every parent
   // re-render, which would otherwise yank focus back to the first element).
-  const onCloseRef = useRef(onClose)
-  useEffect(() => {
-    onCloseRef.current = onClose
-  }, [onClose])
+  const onCloseRef = useLatestRef(onClose)
 
   // WCAG modal focus management (APG dialog pattern): on open, move focus into
   // the dialog and remember the trigger; while open, Escape closes and Tab is
@@ -221,7 +219,7 @@ const Dialog: React.FC<DialogProps> = ({
       // Restore focus to the element that opened the dialog.
       previouslyFocused?.focus?.()
     }
-  }, [open])
+  }, [open, onCloseRef])
 
   // Diagnostic bus — emit modal open/close transitions so outcome tests (and
   // the dev diagnostics stream) can assert dialog lifecycle without scraping

@@ -39,7 +39,7 @@
 /* ── Tone: total — the summed line, reads bolder + gold ─────────────────── */
 .money[data-money-tone='total'] {
   font-weight: 700;
-  color: rgba(255, 215, 0, 0.95);
+  color: rgba(var(--goobs-gold-rgb), 0.95);
 }
 
 .money[data-money-tone='total'][data-money-negative='true'] {

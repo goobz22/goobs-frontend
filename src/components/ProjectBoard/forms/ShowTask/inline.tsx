@@ -6,6 +6,7 @@ import React, {
   useEffect,
   useLayoutEffect,
   useRef,
+  useCallback,
   type ElementType,
 } from 'react'
 import type {
@@ -35,6 +36,15 @@ import SearchBar from '../../../Field/Search'
 import TextField from '../../../Field/Text'
 import DateField from '../../../Field/Date/DateField'
 import TimeField from '../../../Field/Time/TimeField'
+import { storedTaskStatusPair } from '../../utils/storedTaskStatusPair'
+import { sameIds, useEditableField } from './useEditableField'
+import {
+  useLatestReporter,
+  useWriteBoundary,
+  useWriteLock,
+} from './useWriteBoundary'
+import { refusalMessage } from '../../../../utils/refusalMessage'
+import { useLatestRef } from '../../../../utils/useLatestRef'
 import cssStyles from './ShowTask.module.css'
 
 /**
@@ -54,6 +64,37 @@ const activateOnKey = (handler: () => void) => (event: React.KeyboardEvent) => {
   }
 }
 
+/**
+ * What `onEdit` receives: a PARTIAL update of the task. Every key is
+ * optional, and a write sends only its own: the fields the user changed (plus
+ * this form's earlier writes the host has not shown yet), `{ articleIds }` for
+ * a knowledge-base link, the four `resolution*` fields for a resolution save.
+ * A host keeps the stored value of every key a write leaves out. Typed (it was
+ * `any`), so a host that rebuilds a full update from it, reading a key the
+ * form never sends, does not compile (code review round 20 of
+ * goobs-frontend#87). Pinned by scripts/__tests__/task-edit-payload-type.test.ts.
+ */
+export type InlineShowTaskEdit = {
+  statusId?: string
+  substatusId?: string
+  schedulingQueueId?: string
+  regionId?: string
+  /**
+   * The assigned member's name ('' = unassigned); sent with `teamMemberId`
+   * when the member list names that id, else left out.
+   */
+  teamMember?: string
+  /** The assigned member's id ('' = unassigned); sent with each member change. */
+  teamMemberId?: string
+  nextActionDate?: string
+  topicIds?: string[]
+  articleIds?: string[]
+  resolutionReason?: string
+  resolutionPrevention?: string
+  resolutionRecurring?: string
+  resolutionWriteup?: string
+}
+
 export interface InlineShowTaskProps {
   taskId: string
   taskTitle: string
@@ -67,6 +108,41 @@ export interface InlineShowTaskProps {
   region: string
   status: string
   subStatus: string
+  /** Persisted identity; labels remain presentation data. */
+  statusId?: string
+  substatusId?: string
+  /**
+   * Persisted queue id. Pass it, and the three ids below: two catalog rows
+   * can share a name, and a label cannot say which one the task has. Without
+   * an id the editor shows the label, and a save writes the field only when
+   * each label names exactly one catalog row or the user changed it (a guess
+   * is never saved). An empty id or id list is treated as not set.
+   */
+  schedulingQueueId?: string
+  /** Persisted region id; see `schedulingQueueId`. */
+  regionId?: string
+  /**
+   * Persisted assigned member id; see `schedulingQueueId`. Two members can
+   * share a name (code review round 23 of goobs-frontend#87: picking the
+   * second of two "Sam Lee"s was no change, and nothing was written).
+   */
+  teamMemberId?: string
+  /** Persisted topic ids; see `schedulingQueueId`. */
+  topicIds?: string[]
+  /** Persisted knowledge-base article ids; see `schedulingQueueId`. */
+  articleIds?: string[]
+  /**
+   * The saved resolution (the same keys Save Resolution sends to `onEdit`).
+   * The Resolution tab shows it and edits from it; without it the tab starts
+   * empty and shows only what this form saved.
+   */
+  resolutionReason?: string | undefined
+  /** The saved "Anything we can do to prevent this?" answer; see `resolutionReason`. */
+  resolutionPrevention?: string | undefined
+  /** The saved "Is this a recurring issue?" answer; see `resolutionReason`. */
+  resolutionRecurring?: string | undefined
+  /** The saved resolution write-up; see `resolutionReason`. */
+  resolutionWriteup?: string | undefined
   topics: string[]
   knowledgebaseArticles: string[]
   teamMemberAssigned: string
@@ -78,7 +154,22 @@ export interface InlineShowTaskProps {
   serviceId: string
   /** Task-record permission. Independent note/meeting capabilities stay handler-gated. */
   taskAccess: 'read' | 'write'
-  onEdit: (updatedData: any) => void
+  /**
+   * Writes a change to the task. Every payload is a PARTIAL update: it holds
+   * only the keys this write is about, and the host must keep the stored
+   * value of every key it leaves out (never blank it). A sidebar Save sends
+   * the fields the user changed, plus each one holding this form's own write
+   * the host has not shown yet (`statusId`/`substatusId`,
+   * `schedulingQueueId`, `regionId`, `teamMemberId` with `teamMember` (the
+   * name, left out when the list cannot name the id), `nextActionDate`,
+   * `topicIds`, `articleIds`); a knowledge-base link sends `{ articleIds }`;
+   * the resolution save sends the four `resolution*` fields. Title and
+   * description have no editor here and are never sent, and a sidebar Save
+   * with nothing changed makes no call at all. Resolve when the
+   * write is saved; reject (or throw) to refuse it, and the form keeps the
+   * draft and shows the error.
+   */
+  onEdit: (updatedData: InlineShowTaskEdit) => Promise<void> | void
   /**
    * OPTIONAL since 2026-09-03. A withheld handler renders NO Delete control —
    * never a disabled one — the same contract `onUpdateCustomerNotes?` and the
@@ -168,7 +259,6 @@ export interface InlineShowTaskProps {
   /** Per-capability grants; an unnamed capability falls back to the handler check. */
   meetingPermissions?: MeetingCapabilityPermissions
   currentDate: Date
-  /** Whether this is being viewed by an employee (can accept/decline bookings) or a customer */
   /**
    * The single audience discriminator. Customer mode removes staff-private
    * fields and actions; employee mode renders the back-office experience.
@@ -201,36 +291,6 @@ type TabType =
   | 'resolution'
   | 'scheduling'
   | 'knowledgeBase'
-
-/**
- * A local draft value that is SEEDED from props and then owned by the user
- * until the props it was seeded from change again.
- *
- * This is React's documented "adjusting state when a prop changes" pattern,
- * factored out because this form seeds six such drafts from six different
- * option lists. `seed` is the value to (re)seed with; `seedKey` is the list of
- * inputs the seed derives from, compared by identity exactly as an effect
- * dependency array would be. When any entry changes, the draft is re-seeded
- * DURING RENDER, so the re-render settles before the browser paints instead of
- * painting the stale draft and then correcting it, which is what the
- * `useEffect(() => setDraft(seed), [seedKey])` shape did
- * (react-hooks/set-state-in-effect).
- */
-function usePropSeededDraft<T>(
-  seed: T,
-  seedKey: readonly unknown[]
-): [T, React.Dispatch<React.SetStateAction<T>>] {
-  const [draft, setDraft] = useState<T>(seed)
-  const [lastSeedKey, setLastSeedKey] = useState<readonly unknown[]>(seedKey)
-  if (
-    lastSeedKey.length !== seedKey.length ||
-    lastSeedKey.some((entry, i) => entry !== seedKey[i])
-  ) {
-    setLastSeedKey(seedKey)
-    setDraft(seed)
-  }
-  return [draft, setDraft]
-}
 
 /**
  * Hydration probe for useSyncExternalStore: the store never changes, so
@@ -323,9 +383,7 @@ function SeverityChange({
       clearDraft()
     } catch (raised) {
       setError(
-        raised instanceof Error && raised.message
-          ? raised.message
-          : 'The severity could not be changed. Try again.'
+        refusalMessage(raised, 'The severity could not be changed. Try again.')
       )
     } finally {
       inFlight.current = false
@@ -428,6 +486,8 @@ function CustomerStatusPicker({
   const [subStatusId, setSubStatusId] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  // Synchronous: two clicks before a re-render still write once.
+  const inFlight = useRef(false)
   const allowedSubStatuses = subStatuses.filter(
     sub => sub.statusId === statusId
   )
@@ -441,10 +501,12 @@ function CustomerStatusPicker({
     ...allowedSubStatuses.map(sub => ({ value: sub.subStatus, _id: sub._id })),
   ]
   const apply = async () => {
+    if (inFlight.current) return
     if (!statusId) {
       setError('Choose a status.')
       return
     }
+    inFlight.current = true
     setError('')
     setBusy(true)
     try {
@@ -457,11 +519,10 @@ function CustomerStatusPicker({
       setSubStatusId('')
     } catch (raised) {
       setError(
-        raised instanceof Error
-          ? raised.message
-          : 'The status could not be changed. Try again.'
+        refusalMessage(raised, 'The status could not be changed. Try again.')
       )
     } finally {
+      inFlight.current = false
       setBusy(false)
     }
   }
@@ -508,6 +569,168 @@ function CustomerStatusPicker({
   )
 }
 
+/** The four resolution answers, edited and saved together. */
+type ResolutionValues = {
+  reason: string
+  prevention: string
+  recurring: string
+  writeup: string
+}
+const sameResolution = (a: ResolutionValues, b: ResolutionValues) =>
+  a.reason === b.reason &&
+  a.prevention === b.prevention &&
+  a.recurring === b.recurring &&
+  a.writeup === b.writeup
+
+const AMBIGUOUS_ARTICLE_LINKS =
+  "This task's knowledge-base articles are named by a title that matches more than one article, so its links cannot be changed here."
+/**
+ * The host labels a write of a label-built list drops: those that name no
+ * catalog row (a deleted or renamed one), which the list leaves out. None when
+ * the write does not send the list, or the list is this form's own write or
+ * the host's stored ids. History records each one as removed, for the sidebar
+ * Save and the Knowledgebase tab's link alike.
+ */
+const droppedLabels = (
+  sends: boolean,
+  own: boolean,
+  storedIds: readonly string[] | undefined,
+  labels: readonly string[],
+  names: readonly string[]
+): string[] =>
+  sends && !own && !storedIds?.length
+    ? labels.filter(label => !names.includes(label))
+    : []
+
+// The sidebar Save's refusals for a list built from a label that names
+// several catalog rows (see listNamedAmbiguously).
+const AMBIGUOUS_TOPICS =
+  "This task's topics are named by a label that matches more than one topic, so they cannot be changed here."
+const AMBIGUOUS_ARTICLES =
+  "This task's knowledge-base articles are named by a title that matches more than one article, so they cannot be changed here."
+
+// The resolution dropdowns: each option saves its code (`_id`, what the
+// Dropdown emits and `onEdit` sends) and is shown by its name (`value`).
+const RESOLUTION_REASONS: DropdownOption[] = [
+  { value: 'Technical Issue', _id: 'technical' },
+  { value: 'Billing Question', _id: 'billing' },
+  { value: 'Feature Request', _id: 'feature' },
+  { value: 'Account Access', _id: 'access' },
+  { value: 'Training/How-To', _id: 'training' },
+  { value: 'Bug Report', _id: 'bug' },
+  { value: 'Configuration Change', _id: 'config' },
+  { value: 'Integration Issue', _id: 'integration' },
+  { value: 'Performance Problem', _id: 'performance' },
+  { value: 'Security Concern', _id: 'security' },
+  { value: 'Other', _id: 'other' },
+]
+const RESOLUTION_PREVENTIONS: DropdownOption[] = [
+  { value: 'Better Documentation', _id: 'docs' },
+  { value: 'Improved Training', _id: 'training' },
+  { value: 'Product Enhancement', _id: 'product' },
+  { value: 'Process Improvement', _id: 'process' },
+  { value: 'Communication Update', _id: 'communication' },
+  { value: 'Automation Opportunity', _id: 'automation' },
+  { value: 'UI/UX Improvement', _id: 'uiux' },
+  { value: 'Not Preventable', _id: 'not-preventable' },
+  { value: 'Already Addressed', _id: 'addressed' },
+  { value: 'Under Investigation', _id: 'investigating' },
+]
+const RESOLUTION_RECURRING: DropdownOption[] = [
+  { value: 'No - First Time', _id: 'first-time' },
+  { value: 'Yes - Second Occurrence', _id: 'second' },
+  { value: 'Yes - Recurring (3+ times)', _id: 'recurring' },
+  { value: 'Yes - Chronic Issue', _id: 'chronic' },
+  { value: 'Related to Previous Case', _id: 'related' },
+  { value: 'Unknown', _id: 'unknown' },
+]
+/** `text` with its spacing normalized: trimmed, each run of space one space. */
+const sameSpacing = (text: string) => text.trim().replace(/\s+/g, ' ')
+
+/**
+ * A member's shown name; either part may be missing (both are optional).
+ * Spacing is normalized, so a host label built as `${first} ${last}` ("Sam "
+ * for a member with no last name) still names its member (code review round
+ * 27 of goobs-frontend#87).
+ */
+const memberName = (member: RawEmployee) =>
+  sameSpacing([member.firstName, member.lastName].filter(Boolean).join(' '))
+
+/**
+ * A comment post or edit refused after the user left its task: the task
+ * switch reset the draft, and the refusal has no editor to show in. Kept per
+ * task and restored when the user comes back (code review round 23 of
+ * goobs-frontend#87: back on the task there was no comment, no message and
+ * no draft).
+ */
+type CommentSection = 'external' | 'internal'
+const NO_COMMENT_DRAFTS: Readonly<Record<CommentSection, string>> = {
+  external: '',
+  internal: '',
+}
+type LateCommentRefusal = {
+  post?: { text: string; section: CommentSection; message: string }
+  edit?: { commentId: string; text: string; message: string }
+}
+
+/**
+ * A dropdown's options with the stored id offered under the host's name when
+ * the catalog no longer has it (a deleted queue or region), or with the held
+ * label (labelHeld): the editor shows what the sidebar shows instead of an
+ * empty selection, and an untouched Save keeps it (code review round 16 of
+ * goobs-frontend#87). The stored id stays
+ * the field's value either way, so a catalog that loads late is never taken
+ * for someone else's change.
+ */
+const withStoredChoice = (
+  options: DropdownOption[],
+  storedId: string,
+  hostLabel: string
+): DropdownOption[] =>
+  storedId && !options.some(option => option._id === storedId)
+    ? [...options, { value: hostLabel || 'Unknown', _id: storedId }]
+    : options
+
+/**
+ * What a label-only host's label holds in the editor: the id of the one row
+ * with that label. A label that names several rows, or none (a member since
+ * removed), holds the label itself, which withStoredChoice offers under the
+ * host's name: the editor shows what the sidebar shows, and a pick of any
+ * row, or of none, is a change. It held the first row with the label, so
+ * picking that row was dropped, and an unmatched label held "none", so
+ * clearing it was dropped (code review round 30 of goobs-frontend#87). The
+ * held label is never written: only a value that differs from it is.
+ */
+const HELD_LABEL = 'held-label:'
+/** What the editor holds for a host label no catalog row resolves ('' for none). */
+const heldLabelOf = (label: string) => (label ? `${HELD_LABEL}${label}` : '')
+/** Whether a field holds a host label rather than a catalog id. */
+const isHeldLabel = (id: string) => id.startsWith(HELD_LABEL)
+const labelHeld = (ids: readonly string[], label: string) =>
+  ids.length === 1 ? ids[0]! : heldLabelOf(label)
+
+/**
+ * Whether the host's value `host` shows the written id `written`: it is that
+ * id, or it holds a label (labelHeld) that is the written row's name. A
+ * label-only host names a pick between same-named rows by that same label
+ * before and after the write, so the label is all it can show: the write
+ * counts as shown, and a later Save never re-sends it over a change made
+ * elsewhere that the label cannot show either (code review round 32 of
+ * goobs-frontend#87).
+ */
+const showsByLabel =
+  (nameOf: (id: string) => string | undefined) =>
+  (host: string, written: string) =>
+    host === written ||
+    (isHeldLabel(host) && nameOf(written) === host.slice(HELD_LABEL.length))
+
+/**
+ * A saved resolution answer by its option's name. A value that is no option's
+ * code (a host that stored its own text, or a name) is shown as it is.
+ */
+const resolutionName = (options: DropdownOption[], saved: string) =>
+  String(options.find(option => option._id === saved)?.value ?? saved)
+
 export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
   taskId,
   taskTitle,
@@ -521,6 +744,17 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
   region,
   status,
   subStatus,
+  statusId: storedStatusId,
+  substatusId: storedSubstatusId,
+  schedulingQueueId: storedQueueId,
+  regionId: storedRegionId,
+  teamMemberId: storedTeamMemberId,
+  topicIds: storedTopicIds,
+  articleIds: storedArticleIds,
+  resolutionReason: storedResolutionReason,
+  resolutionPrevention: storedResolutionPrevention,
+  resolutionRecurring: storedResolutionRecurring,
+  resolutionWriteup: storedResolutionWriteup,
   topics,
   knowledgebaseArticles,
   teamMemberAssigned,
@@ -647,6 +881,30 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     requestAnimationFrame(() => tabRefs.current[next]?.focus())
   }
   const [isEditMode, setIsEditMode] = useState(false)
+  // Task writes (edit Save, KB link, resolution Save) are keyed to the task
+  // (a host may switch tasks while a write is in flight) and share one lock:
+  // a write from any of them blocks the others. Each is partial, but they
+  // overlap (a KB link and an edit Save both write `articleIds`) and each
+  // builds its payload from the stored values another may be about to
+  // change, so one at a time keeps every write starting from settled values.
+  // Each surface keeps its own refusal, so closing one editor never hides
+  // another's.
+  const taskLock = useWriteLock()
+  const editWrite = useWriteBoundary(
+    'Unable to save task changes. Please retry.',
+    taskId,
+    taskLock
+  )
+  const kbWrite = useWriteBoundary(
+    'Unable to save the article link. Please retry.',
+    taskId,
+    taskLock
+  )
+  const resolutionWrite = useWriteBoundary(
+    'Unable to save the resolution. Please retry.',
+    taskId,
+    taskLock
+  )
 
   /**
    * The company's side of the ticket — status workflow, sub-status, assigned
@@ -667,27 +925,62 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     ? (onSetSeverity ?? (viewerIsCustomer ? onRaiseSeverity : undefined))
     : undefined
   const [isMobile, setIsMobile] = useState(false)
-  const [editedTitle, setEditedTitle] = useState(taskTitle)
-  const [editedDescription, setEditedDescription] = useState(description)
-  const [newCommentText, setNewCommentText] = useState('')
+  // One draft per section: text typed as an internal note never sits in the
+  // public composer, where one Send posted it to the customer (code review
+  // round 30 of goobs-frontend#87; the base branch shared one draft too).
+  const [commentDrafts, setCommentDrafts] = useState<
+    Readonly<Record<CommentSection, string>>
+  >(NO_COMMENT_DRAFTS)
+  const setCommentDraft = (section: CommentSection, text: string) =>
+    setCommentDrafts(drafts => ({ ...drafts, [section]: text }))
   const [editingCommentId, setEditingCommentId] = useState<string | null>(null)
   const [editingCommentText, setEditingCommentText] = useState('')
   const [commentError, setCommentError] = useState<string | null>(null)
+  const beginCommentReport = useLatestReporter(setCommentError)
   const [editCommentError, setEditCommentError] = useState<string | null>(null)
-  const [isSubmittingComment, setIsSubmittingComment] = useState(false)
-  const [isSavingComment, setIsSavingComment] = useState(false)
-  // Refs lock synchronously, including two clicks before React renders disabled.
-  const commentPending = useRef(false)
-  const editCommentPending = useRef(false)
-  const commentRevision = useRef(0)
+  // Per-task locks: a comment still posting on one task never blocks (or
+  // shows as pending on) another, and two clicks before a re-render still
+  // post once.
+  const commentLock = useWriteLock()
+  const editCommentLock = useWriteLock()
+  const commentRevision = useRef({ external: 0, internal: 0 })
   const editCommentRevision = useRef(0)
   const editCommentSession = useRef(0)
   const commentTask = useRef(taskId)
+  // Each visit to a task (the host switching tasks starts a new one): a
+  // refusal that lands after the user left and came back finds its draft
+  // reset by the switch.
+  const taskVisit = useRef(0)
+  // Each view the scheduling tab shows, a visit: a meeting write that lands
+  // after the user moved on must not reset or leave what
+  // they have open now (code review round 29 of goobs-frontend#87: a form
+  // cancelled and reopened while a write was pending was cleared and closed,
+  // and an accepted booking threw away another booking's reschedule).
+  const [schedulingVisit, setSchedulingVisit] = useState(0)
+  const shownSchedulingVisit = useLatestRef(schedulingVisit)
+  /** Whether the scheduling view open now is still the one open at this call. */
+  const watchSchedulingView = () => () =>
+    shownSchedulingVisit.current === schedulingVisit
   useLayoutEffect(() => {
     commentTask.current = taskId
-    commentRevision.current++
+    taskVisit.current++
+    commentRevision.current.external++
+    commentRevision.current.internal++
     editCommentRevision.current++
   }, [taskId])
+  const [lateCommentRefusals, setLateCommentRefusals] = useState<
+    Readonly<Record<string, LateCommentRefusal>>
+  >({})
+  const keepLateCommentRefusal = useCallback(
+    (forTask: string, refusal: LateCommentRefusal) =>
+      setLateCommentRefusals(kept => ({
+        ...kept,
+        [forTask]: { ...kept[forTask], ...refusal },
+      })),
+    []
+  )
+  const commentDraftsRef = useLatestRef(commentDrafts)
+  const editingCommentIdRef = useLatestRef(editingCommentId)
   // Internal state for viewing revision history (handled locally, no prop needed)
   const [viewingRevisionHistoryId, setViewingRevisionHistoryId] = useState<
     string | null
@@ -697,6 +990,11 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
   const [schedulingView, setSchedulingView] = useState<
     'list' | 'form' | 'details' | 'reschedule'
   >('list')
+  const goToSchedulingView = (view: typeof schedulingView) => {
+    meetingWrite.setError(null)
+    setSchedulingVisit(visit => visit + 1)
+    setSchedulingView(view)
+  }
   const [selectedMeeting, setSelectedMeeting] = useState<TaskMeeting | null>(
     null
   )
@@ -711,8 +1009,15 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
   >('video')
   const [meetingLocation, setMeetingLocation] = useState('')
   const [meetingNotes, setMeetingNotes] = useState('')
-  const [meetingError, setMeetingError] = useState<string | null>(null)
-  const [isSubmittingMeeting, setIsSubmittingMeeting] = useState(false)
+  // Meeting writes (schedule, confirm, reschedule, cancel) share one
+  // boundary of their own, keyed to the task: single-flight among meeting
+  // writes, refusals and history failures shown in the scheduling tab of the
+  // task that made them. It is separate from the task writes' lock: a meeting
+  // write never blocks an edit Save, and reports to its own banner.
+  const meetingWrite = useWriteBoundary(
+    'The meeting could not be updated. Please retry.',
+    taskId
+  )
   const [cancelReason, setCancelReason] = useState('')
   // Reschedule state
   const [rescheduleDate, setRescheduleDate] = useState<Date | null>(null)
@@ -739,40 +1044,261 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     return createdBy
   }
 
-  // Edit drafts are seeded from their props and option lists.
-  const [editedStatusId, setEditedStatusId] = usePropSeededDraft(
-    statusOptions.find(s => s.status === status)?._id || '',
-    [status, statusOptions]
+  // Every editable task field keeps its stored value, the value this form last
+  // wrote successfully, and the user's draft apart (useEditableField). An
+  // untouched field follows the record; a draft survives a catalog refresh;
+  // a successful write stands in for the lagging props until they refresh.
+  // Status and sub-status are ONE field so a parent/child pair cannot split.
+  const storedPair = storedTaskStatusPair({
+    ...(storedStatusId !== undefined && { statusId: storedStatusId }),
+    ...(storedSubstatusId !== undefined && { substatusId: storedSubstatusId }),
+    status,
+    subStatus,
+    statuses: statusOptions,
+    subStatuses: subStatusOptions,
+  })
+  // Each catalog-resolved field names the host inputs it is resolved from,
+  // so a catalog that loads late is never taken for a new host value
+  // (useEditableField's `source`).
+  // Each catalog row's name, by id.
+  const statusLabel = (id: string) =>
+    statusOptions.find(s => s._id === id)?.status
+  const subStatusLabel = (id: string) =>
+    subStatusOptions.find(s => s._id === id)?.subStatus
+  const queueLabel = (id: string) =>
+    schedulingQueueOptions.find(q => q._id === id)?.queueName
+  const regionLabel = (id: string) =>
+    regionOptions.find(r => r._id === id)?.regionName
+  const teamMemberLabel = (id: string) => {
+    const member = teamMemberOptions.find(m => m._id === id)
+    return member ? memberName(member) : undefined
+  }
+  // A side the catalog cannot resolve (a deleted status, a stale child, a
+  // label that names no row or several) holds the host's label, offered
+  // under that name: the editor shows what the sidebar shows, and clearing
+  // it is a change (code review round 33 of goobs-frontend#87: it held
+  // "none", so clearing it was dropped). A host shows a write by its labels
+  // only, as for the queue (round 32).
+  const showsStatusId = showsByLabel(statusLabel)
+  const showsSubStatusId = showsByLabel(subStatusLabel)
+  const statusField = useEditableField(
+    {
+      statusId: storedPair.statusId || heldLabelOf(status),
+      substatusId: storedPair.substatusId || heldLabelOf(subStatus),
+    },
+    taskId,
+    (a, b) => a.statusId === b.statusId && a.substatusId === b.substatusId,
+    JSON.stringify([storedStatusId, storedSubstatusId, status, subStatus]),
+    (host, written) =>
+      showsStatusId(host.statusId, written.statusId) &&
+      showsSubStatusId(host.substatusId, written.substatusId)
   )
-  const [editedSubStatusId, setEditedSubStatusId] = usePropSeededDraft(
-    subStatusOptions.find(s => s.subStatus === subStatus)?._id || '',
-    [subStatus, subStatusOptions]
+  // Stored ids first; labels only for a host that does not pass them.
+  const queueField = useEditableField(
+    storedQueueId ||
+      labelHeld(
+        schedulingQueueOptions
+          .filter(q => q.queueName === schedulingQueue)
+          .map(q => q._id),
+        schedulingQueue
+      ),
+    taskId,
+    Object.is,
+    JSON.stringify([storedQueueId, schedulingQueue]),
+    showsByLabel(queueLabel)
   )
-  const [editedQueueId, setEditedQueueId] = usePropSeededDraft(
-    schedulingQueueOptions.find(q => q.queueName === schedulingQueue)?._id ||
-      '',
-    [schedulingQueue, schedulingQueueOptions]
+  const regionField = useEditableField(
+    storedRegionId ||
+      labelHeld(
+        regionOptions.filter(r => r.regionName === region).map(r => r._id),
+        region
+      ),
+    taskId,
+    Object.is,
+    JSON.stringify([storedRegionId, region]),
+    showsByLabel(regionLabel)
   )
-  const [editedRegionId, setEditedRegionId] = usePropSeededDraft(
-    regionOptions.find(r => r.regionName === region)?._id || '',
-    [region, regionOptions]
+  // The member's id, never the name: two members can share one.
+  const teamMemberField = useEditableField(
+    storedTeamMemberId ||
+      labelHeld(
+        teamMemberOptions
+          .filter(m => memberName(m) === sameSpacing(teamMemberAssigned))
+          .map(m => m._id),
+        sameSpacing(teamMemberAssigned)
+      ),
+    taskId,
+    Object.is,
+    JSON.stringify([storedTeamMemberId, teamMemberAssigned]),
+    showsByLabel(teamMemberLabel)
   )
-  const [editedTeamMember, setEditedTeamMember] = usePropSeededDraft(
-    teamMemberAssigned,
-    [teamMemberAssigned]
+  const nextActionDateField = useEditableField(nextActionDate, taskId)
+  // An empty id list is not set, like an empty id: Task documents the labels
+  // as usable instead of the id lists, so [] must not erase them.
+  const topicsField = useEditableField(
+    storedTopicIds?.length
+      ? storedTopicIds
+      : topicOptions.filter(t => topics.includes(t.topic)).map(t => t._id),
+    taskId,
+    sameIds,
+    JSON.stringify([storedTopicIds, topics])
   )
-  const [editedNextActionDate, setEditedNextActionDate] =
-    useState(nextActionDate)
-
-  // State for topics and articles (need to convert labels to IDs)
-  const [editedTopicIds, setEditedTopicIds] = useState<string[]>(
-    topicOptions.filter(t => topics.includes(t.topic)).map(t => t._id)
+  const articlesField = useEditableField(
+    storedArticleIds?.length
+      ? storedArticleIds
+      : knowledgebaseArticleOptions
+          .filter(a => knowledgebaseArticles.includes(a.articleTitle))
+          .map(a => a._id),
+    taskId,
+    sameIds,
+    JSON.stringify([storedArticleIds, knowledgebaseArticles])
   )
-  const [editedArticleIds, setEditedArticleIds] = useState<string[]>(
-    knowledgebaseArticleOptions
-      .filter(a => knowledgebaseArticles.includes(a.articleTitle))
-      .map(a => a._id)
+  const editFields = [
+    statusField,
+    queueField,
+    regionField,
+    teamMemberField,
+    nextActionDateField,
+    topicsField,
+    articlesField,
+  ]
+  const memberNameForWrite = (id: string): { teamMember?: string } => {
+    if (!id) return { teamMember: '' }
+    const name = teamMemberLabel(id)
+    return name === undefined ? {} : { teamMember: name }
+  }
+  // What the read-only sidebar and details show: this form's own successful
+  // write until the host's props catch up (ownWrite), else the host's labels.
+  // Edit opens on the stored values, so what is shown is what is edited.
+  // A cleared own write ('') shows as cleared; an id the catalog cannot name
+  // falls back to the host's label.
+  const shownLabel = (
+    ownWrite: boolean,
+    id: string,
+    label: (id: string) => string | undefined,
+    hostLabel: string
+  ) => (ownWrite ? (id ? (label(id) ?? hostLabel) : '') : hostLabel)
+  const shownStatus = shownLabel(
+    statusField.ownWrite,
+    statusField.stored.statusId,
+    statusLabel,
+    status
   )
+  const shownSubStatus = shownLabel(
+    statusField.ownWrite,
+    statusField.stored.substatusId,
+    subStatusLabel,
+    subStatus
+  )
+  const shownQueue = shownLabel(
+    queueField.ownWrite,
+    queueField.stored,
+    queueLabel,
+    schedulingQueue
+  )
+  const shownRegion = shownLabel(
+    regionField.ownWrite,
+    regionField.stored,
+    regionLabel,
+    region
+  )
+  const shownTeamMember = shownLabel(
+    teamMemberField.ownWrite,
+    teamMemberField.stored,
+    teamMemberLabel,
+    teamMemberAssigned
+  )
+  const shownTopics = topicsField.ownWrite
+    ? topicOptions
+        .filter(t => topicsField.stored.includes(t._id))
+        .map(t => t.topic)
+    : topics
+  const shownArticles = articlesField.ownWrite
+    ? knowledgebaseArticleOptions
+        .filter(a => articlesField.stored.includes(a._id))
+        .map(a => a.articleTitle)
+    : knowledgebaseArticles
+  // A list built from a label that names several catalog rows holds every
+  // such row, and nothing says which one the task has: a change to that list
+  // would save the rows it does not have, so it cannot be changed here. (A
+  // label that names no row is left out of the list: the editor shows the list
+  // a change writes, and the case history records the label's removal.)
+  const listNamedAmbiguously = (
+    labels: readonly string[],
+    names: readonly string[]
+  ) => labels.some(label => names.filter(name => name === label).length > 1)
+  const topicsAmbiguous =
+    !storedTopicIds?.length &&
+    !topicsField.ownWrite &&
+    listNamedAmbiguously(
+      topics,
+      topicOptions.map(t => t.topic)
+    )
+  const articlesAmbiguous =
+    !storedArticleIds?.length &&
+    !articlesField.ownWrite &&
+    listNamedAmbiguously(
+      knowledgebaseArticles,
+      knowledgebaseArticleOptions.map(a => a.articleTitle)
+    )
+  type TaskFieldValues = {
+    status: { statusId: string; substatusId: string }
+    queueId: string
+    regionId: string
+    teamMemberId: string
+    nextActionDate: string
+    topicIds: string[]
+    articleIds: string[]
+  }
+  // The task fields of a write: each one the user changed, plus each one that
+  // holds this form's own write the host has not shown yet (a host that fills
+  // a left-out key from its own copy, which lags, would undo that write).
+  // Every other field is left out, and the host keeps it: a value the props
+  // have not refreshed is never written back over a change made elsewhere,
+  // and a guess from labels is never written at all.
+  const fieldsForWrite = (
+    values: TaskFieldValues,
+    changed: Partial<Record<keyof TaskFieldValues, boolean>>
+  ) => {
+    const writable = (
+      key: keyof TaskFieldValues,
+      field: { ownWrite: boolean }
+    ) => changed[key] === true || field.ownWrite
+    return {
+      ...(writable('status', statusField) ? values.status : {}),
+      ...(writable('queueId', queueField)
+        ? { schedulingQueueId: values.queueId }
+        : {}),
+      ...(writable('regionId', regionField)
+        ? { regionId: values.regionId }
+        : {}),
+      ...(writable('teamMemberId', teamMemberField)
+        ? {
+            // The name with the id, for a host that stores names; left out
+            // when the list cannot name the id (the host's name is then
+            // another member's: code review round 24 of goobs-frontend#87).
+            ...memberNameForWrite(values.teamMemberId),
+            teamMemberId: values.teamMemberId,
+          }
+        : {}),
+      ...(writable('nextActionDate', nextActionDateField)
+        ? { nextActionDate: values.nextActionDate }
+        : {}),
+      ...(writable('topicIds', topicsField)
+        ? { topicIds: values.topicIds }
+        : {}),
+      ...(writable('articleIds', articlesField)
+        ? { articleIds: values.articleIds }
+        : {}),
+    }
+  }
+  const editedStatusId = statusField.value.statusId
+  const editedSubStatusId = statusField.value.substatusId
+  const editedQueueId = queueField.value
+  const editedRegionId = regionField.value
+  const editedTeamMemberId = teamMemberField.value
+  const editedTopicIds = topicsField.value
+  const editedArticleIds = articlesField.value
 
   // Knowledge Base tab state
   const [kbSearchTerm, setKbSearchTerm] = useState('')
@@ -780,31 +1306,137 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     useState<RawArticle | null>(null)
 
   // Comments tab section state
-  const [commentSection, setCommentSection] = useState<'external' | 'internal'>(
-    'external'
-  )
+  const [commentSection, setCommentSection] =
+    useState<CommentSection>('external')
+  const shownCommentSection = useLatestRef(commentSection)
 
-  // Company notes editing state (for administration -> company context)
+  // Company notes (administration -> company context) and customer notes
+  // (company -> customer context) live on THOSE records, so each is keyed by
+  // its own record id and has its own write boundary, shared in shape with
+  // the task's: awaited, single-flight, a refusal kept with the draft.
   const [isEditingCompanyNotes, setIsEditingCompanyNotes] = useState(false)
-  const [editedCompanyNotes, setEditedCompanyNotes] = useState(
-    companyInternalNotes || ''
+  const companyNotesField = useEditableField(
+    companyInternalNotes || '',
+    associatedCompanyId ?? ''
   )
-
-  // Customer notes editing state (for company -> customer context)
+  const companyNotesWrite = useWriteBoundary(
+    'Unable to save the company notes. Please retry.',
+    associatedCompanyId ?? ''
+  )
   const [isEditingCustomerNotes, setIsEditingCustomerNotes] = useState(false)
-  const [editedCustomerNotes, setEditedCustomerNotes] = useState(
-    customerInternalNotes || ''
+  const customerNotesField = useEditableField(
+    customerInternalNotes || '',
+    associatedCustomerId ?? ''
+  )
+  const customerNotesWrite = useWriteBoundary(
+    'Unable to save the customer notes. Please retry.',
+    associatedCustomerId ?? ''
   )
 
   // Resolution tab state
   const [isEditingResolution, setIsEditingResolution] = useState(false)
-  const [resolutionReason, setResolutionReason] = useState('')
-  const [resolutionPrevention, setResolutionPrevention] = useState('')
-  const [resolutionRecurring, setResolutionRecurring] = useState('')
-  const [resolutionWriteup, setResolutionWriteup] = useState('')
+  // The resolution is a record field like the others: shown from the host's
+  // saved values (or this form's own write), edited as a draft that Cancel
+  // drops, and never carried to another task.
+  const resolutionField = useEditableField<ResolutionValues>(
+    {
+      reason: storedResolutionReason ?? '',
+      prevention: storedResolutionPrevention ?? '',
+      recurring: storedResolutionRecurring ?? '',
+      writeup: storedResolutionWriteup ?? '',
+    },
+    taskId,
+    sameResolution
+  )
+  const savedResolution = resolutionField.stored
+  // A resolution is saved when any of its four answers is (the view showed
+  // only a write-up or reason, so one with only a prevention or recurring
+  // answer looked unsaved: code review round 23 of goobs-frontend#87).
+  const hasSavedResolution = Object.values(savedResolution).some(Boolean)
+  const resolutionDraft = resolutionField.value
+  const setResolutionDraft = (patch: Partial<ResolutionValues>) =>
+    resolutionField.set({ ...resolutionField.value, ...patch })
 
   // Sidebar collapsed state
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false)
+
+  // Per-task UI state follows the task. A host may keep this form mounted and
+  // switch records (a router moving between tickets): the editors the last
+  // task had open, its drafts (a comment, a meeting form, a cancel reason, a
+  // reschedule) and its selections and searches never carry over. Record
+  // values have record-keyed homes (useEditableField, useWriteBoundary); view
+  // preferences (the tab, the comment section, the sidebar) are kept.
+  // Adjusted during render, so the last task's state is never painted.
+  const [uiTaskId, setUiTaskId] = useState(taskId)
+  // The company and customer the shown task's notes belong to, as last
+  // rendered: their messages are keyed by them, not by the task.
+  const notesRecords = {
+    company: associatedCompanyId ?? '',
+    customer: associatedCustomerId ?? '',
+  }
+  const [uiNotesRecords, setUiNotesRecords] = useState(notesRecords)
+  if (uiTaskId !== taskId) {
+    setUiTaskId(taskId)
+    // The left task's editors and drafts are reset below, so the messages the
+    // user already saw about them go too (a "Please retry" with nothing left
+    // to retry). A refusal that lands after this, unseen, is kept for the
+    // return (useWriteBoundary.forget). The notes editors close too: their
+    // messages, keyed by the company or customer the left task showed, go
+    // with them (code review round 21 of goobs-frontend#87: they showed on
+    // the next task of the same company).
+    for (const write of [editWrite, kbWrite, resolutionWrite, meetingWrite])
+      write.forget(uiTaskId)
+    companyNotesWrite.forget(uiNotesRecords.company)
+    customerNotesWrite.forget(uiNotesRecords.customer)
+    setIsEditMode(false)
+    setIsEditingCompanyNotes(false)
+    setIsEditingCustomerNotes(false)
+    setIsEditingResolution(false)
+    // A comment refused after the user left this task comes back with its
+    // text and message (in its own section: an internal note never returns
+    // as a public reply); otherwise the drafts start empty.
+    const late = lateCommentRefusals[taskId]
+    setCommentDrafts(
+      late?.post
+        ? { ...NO_COMMENT_DRAFTS, [late.post.section]: late.post.text }
+        : NO_COMMENT_DRAFTS
+    )
+    setCommentError(late?.post?.message ?? null)
+    if (late?.post) setCommentSection(late.post.section)
+    setEditingCommentId(late?.edit?.commentId ?? null)
+    setEditingCommentText(late?.edit?.text ?? '')
+    setEditCommentError(late?.edit?.message ?? null)
+    if (late)
+      setLateCommentRefusals(kept => {
+        const next = { ...kept }
+        delete next[taskId]
+        return next
+      })
+    setViewingRevisionHistoryId(null)
+    setSchedulingView('list')
+    setSelectedMeeting(null)
+    setMeetingTitle('')
+    setMeetingAttendeeName('')
+    setMeetingAttendeeEmail('')
+    setMeetingDate(null)
+    setMeetingTime(null)
+    setMeetingDuration('30')
+    setMeetingType('video')
+    setMeetingLocation('')
+    setMeetingNotes('')
+    setCancelReason('')
+    setRescheduleDate(null)
+    setRescheduleTime(null)
+    setRescheduleDuration('30')
+    setKbSearchTerm('')
+    setSelectedArticleForView(null)
+  }
+  if (
+    uiNotesRecords.company !== notesRecords.company ||
+    uiNotesRecords.customer !== notesRecords.customer
+  ) {
+    setUiNotesRecords(notesRecords)
+  }
 
   useEffect(() => {
     if (typeof window === 'undefined') return
@@ -831,8 +1463,21 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     setIsSidebarCollapsed(false)
   }
 
-  // Helper function to log case updates for audit trail
+  // A history failure follows a write that already succeeded: it is shown as
+  // exactly that, by the surface that made the write (its `report`).
+  const reportHistoryFailure =
+    (report: (message: string) => void) => (error: unknown) =>
+      report(
+        `Changes saved, but the case history could not be updated: ${refusalMessage(
+          error,
+          'no reason was given'
+        )}`
+      )
+
+  // Helper function to log case updates for audit trail. `report` is where a
+  // failure to record the entry is shown: the write's own surface.
   const logCaseUpdate = (
+    report: (message: string) => void,
     updateType: CaseUpdate['updateType'],
     description: string,
     fieldChanged?: string,
@@ -860,14 +1505,22 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
       if (newValue !== undefined) {
         caseUpdateData.newValue = newValue
       }
-      void onCaseUpdate(taskId, caseUpdateData)
+      // The audit entry follows a write that already succeeded: a failure to
+      // record it (thrown or rejected) is reported as exactly that, never as a
+      // failed save, and never left as an unhandled rejection.
+      try {
+        void Promise.resolve(onCaseUpdate(taskId, caseUpdateData)).catch(
+          reportHistoryFailure(report)
+        )
+      } catch (error) {
+        reportHistoryFailure(report)(error)
+      }
     }
   }
 
-  // The six "keep edited values in sync with current props" effects that used
-  // to live here are now expressed at the useState sites above through
-  // usePropSeededDraft — same inputs, same trigger conditions, but re-seeded
-  // during render instead of after paint.
+  // The "keep edited values in sync with current props" effects that used to
+  // live here are expressed at the field sites above through useEditableField,
+  // adjusted during render instead of after paint.
 
   // --- Hydration-safe date/time formatting ---------------------------------
   // The server cannot know the viewer's locale or time zone, so formatting a
@@ -958,36 +1611,51 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
   // Dropdown options for edit mode
 
   const queueDropdownOptions: DropdownOption[] = useMemo(
-    () => [
-      { value: '', _id: '' },
-      ...schedulingQueueOptions.map(queue => ({
-        value: queue.queueName,
-        _id: queue._id,
-      })),
-    ],
-    [schedulingQueueOptions]
+    () =>
+      withStoredChoice(
+        [
+          { value: '', _id: '' },
+          ...schedulingQueueOptions.map(queue => ({
+            value: queue.queueName,
+            _id: queue._id,
+          })),
+        ],
+        queueField.stored,
+        schedulingQueue
+      ),
+    [schedulingQueueOptions, queueField.stored, schedulingQueue]
   )
 
   const regionDropdownOptions: DropdownOption[] = useMemo(
-    () => [
-      { value: '', _id: '' },
-      ...regionOptions.map(region => ({
-        value: region.regionName,
-        _id: region._id,
-      })),
-    ],
-    [regionOptions]
+    () =>
+      withStoredChoice(
+        [
+          { value: '', _id: '' },
+          ...regionOptions.map(region => ({
+            value: region.regionName,
+            _id: region._id,
+          })),
+        ],
+        regionField.stored,
+        region
+      ),
+    [regionOptions, regionField.stored, region]
   )
 
   const statusDropdownOptions: DropdownOption[] = useMemo(
-    () => [
-      { value: '', _id: '' },
-      ...statusOptions.map(status => ({
-        value: status.status,
-        _id: status._id,
-      })),
-    ],
-    [statusOptions]
+    () =>
+      withStoredChoice(
+        [
+          { value: '', _id: '' },
+          ...statusOptions.map(status => ({
+            value: status.status,
+            _id: status._id,
+          })),
+        ],
+        statusField.stored.statusId,
+        status
+      ),
+    [statusOptions, statusField.stored.statusId, status]
   )
 
   const filteredSubStatusOptions = useMemo(() => {
@@ -995,184 +1663,363 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     return subStatusOptions.filter(sub => sub.statusId === editedStatusId)
   }, [subStatusOptions, editedStatusId])
 
+  // The stored child is offered under its stored parent only: a new parent
+  // starts with no child.
+  const storedChildShown =
+    editedStatusId === statusField.stored.statusId
+      ? statusField.stored.substatusId
+      : ''
   const subStatusDropdownOptions: DropdownOption[] = useMemo(
-    () => [
-      { value: '', _id: '' },
-      ...filteredSubStatusOptions.map(subStatus => ({
-        value: subStatus.subStatus,
-        _id: subStatus._id,
-      })),
-    ],
-    [filteredSubStatusOptions]
+    () =>
+      withStoredChoice(
+        [
+          { value: '', _id: '' },
+          ...filteredSubStatusOptions.map(subStatus => ({
+            value: subStatus.subStatus,
+            _id: subStatus._id,
+          })),
+        ],
+        storedChildShown,
+        subStatus
+      ),
+    [filteredSubStatusOptions, storedChildShown, subStatus]
   )
 
+  // A stored member the list no longer has (a deactivated employee) is
+  // offered under the host's name, as the queue and region are: the editor
+  // showed none while the sidebar named them (code review round 24 of
+  // goobs-frontend#87).
   const teamMemberDropdownOptions: DropdownOption[] = useMemo(
-    () => [
-      { value: '', _id: '' },
-      ...teamMemberOptions.map(member => ({
-        value: `${member.firstName} ${member.lastName}`,
-        _id: member._id,
-      })),
-    ],
-    [teamMemberOptions]
+    () =>
+      withStoredChoice(
+        [
+          { value: '', _id: '' },
+          ...teamMemberOptions.map(member => ({
+            value: memberName(member),
+            _id: member._id,
+          })),
+        ],
+        teamMemberField.stored,
+        teamMemberAssigned
+      ),
+    [teamMemberOptions, teamMemberField.stored, teamMemberAssigned]
   )
+
+  // One history entry per article linked or unlinked, the same from the
+  // Knowledgebase tab and from a sidebar Save.
+  const logArticleLink = (
+    report: (message: string) => void,
+    linked: boolean,
+    title: string
+  ) =>
+    logCaseUpdate(
+      report,
+      linked ? 'knowledgebase_attached' : 'knowledgebase_removed',
+      (linked
+        ? 'Attached knowledge base article: '
+        : 'Removed knowledge base article: ') + title,
+      'knowledgebaseArticles',
+      linked ? undefined : title,
+      linked ? title : undefined
+    )
 
   const handleEditClick = () => {
-    if (!canWriteTask) return
+    // A pending write (a KB link, a resolution save) must settle first, or
+    // the editor would open on values that write is about to change.
+    if (!canWriteTask || editWrite.isPending()) return
+    editWrite.setError(null)
+    editFields.forEach(field => field.reset())
     setIsEditMode(true)
   }
 
-  const handleSaveEdit = () => {
+  const handleSaveEdit = async () => {
     if (!canWriteTask) return
-    if (onEdit) {
-      // Log case updates for each changed field
-      const currentStatusId =
-        statusOptions.find(s => s.status === status)?._id || ''
-      const currentSubStatusId =
-        subStatusOptions.find(s => s.subStatus === subStatus)?._id || ''
-      const currentQueueId =
-        schedulingQueueOptions.find(q => q.queueName === schedulingQueue)
-          ?._id || ''
-      const currentRegionId =
-        regionOptions.find(r => r.regionName === region)?._id || ''
-      const currentTopicIds = topicOptions
-        .filter(t => topics.includes(t.topic))
-        .map(t => t._id)
-
-      // Log status change
-      if (editedStatusId !== currentStatusId) {
-        const newStatus =
-          statusOptions.find(s => s._id === editedStatusId)?.status || 'Unknown'
-        logCaseUpdate(
-          'status_change',
-          `Changed status from "${status}" to "${newStatus}"`,
-          'status',
-          status,
-          newStatus
-        )
-      }
-
-      // Log substatus change
-      if (editedSubStatusId !== currentSubStatusId) {
-        const newSubStatus =
-          subStatusOptions.find(s => s._id === editedSubStatusId)?.subStatus ||
-          'Unknown'
-        logCaseUpdate(
-          'substatus_change',
-          `Changed sub-status from "${subStatus}" to "${newSubStatus}"`,
-          'subStatus',
-          subStatus,
-          newSubStatus
-        )
-      }
-
-      // Log queue change
-      if (editedQueueId !== currentQueueId) {
-        const newQueue =
-          schedulingQueueOptions.find(q => q._id === editedQueueId)
-            ?.queueName || 'Unknown'
-        logCaseUpdate(
-          'queue_change',
-          `Changed scheduling queue from "${schedulingQueue}" to "${newQueue}"`,
-          'schedulingQueue',
-          schedulingQueue,
-          newQueue
-        )
-      }
-
-      // Log region change
-      if (editedRegionId !== currentRegionId) {
-        const newRegion =
-          regionOptions.find(r => r._id === editedRegionId)?.regionName ||
-          'Unknown'
-        logCaseUpdate(
-          'region_change',
-          `Changed region from "${region}" to "${newRegion}"`,
-          'region',
-          region,
-          newRegion
-        )
-      }
-
-      // Log team member assignment change
-      if (editedTeamMember !== teamMemberAssigned) {
-        logCaseUpdate(
-          'assignment',
-          `Changed assignment from "${teamMemberAssigned || 'Unassigned'}" to "${editedTeamMember || 'Unassigned'}"`,
-          'teamMember',
-          teamMemberAssigned || 'Unassigned',
-          editedTeamMember || 'Unassigned'
-        )
-      }
-
-      // Log topic changes
-      const topicsChanged =
-        editedTopicIds.length !== currentTopicIds.length ||
-        !editedTopicIds.every(id => currentTopicIds.includes(id))
-      if (topicsChanged) {
-        const oldTopics = topics.join(', ') || 'None'
-        const newTopics =
-          topicOptions
-            .filter(t => editedTopicIds.includes(t._id))
-            .map(t => t.topic)
-            .join(', ') || 'None'
-        logCaseUpdate(
-          'topic_change',
-          `Changed topics from "${oldTopics}" to "${newTopics}"`,
-          'topics',
-          oldTopics,
-          newTopics
-        )
-      }
-
-      onEdit(
-        viewerIsCustomer
-          ? {
-              title: editedTitle,
-              description: editedDescription,
-            }
-          : {
-              title: editedTitle,
-              description: editedDescription,
-              statusId: editedStatusId,
-              substatusId: editedSubStatusId,
-              schedulingQueueId: editedQueueId,
-              regionId: editedRegionId,
-              teamMember: editedTeamMember,
-              nextActionDate: editedNextActionDate,
-              topicIds: editedTopicIds,
-              articleIds: editedArticleIds,
-            }
-      )
+    // The exact values this Save sends. On success these, and nothing typed
+    // later, become the stored values (the editors are read-only meanwhile).
+    const sent: TaskFieldValues = {
+      status: statusField.value,
+      queueId: queueField.value,
+      regionId: regionField.value,
+      teamMemberId: teamMemberField.value,
+      nextActionDate: nextActionDateField.value,
+      topicIds: topicsField.value,
+      articleIds: articlesField.value,
     }
-    setIsEditMode(false)
+    // The fields the user changed. Only these become this form's own writes:
+    // an untouched field keeps following the host (and one left out of the
+    // write as a guess must not be shown as saved either).
+    const changed = {
+      status: statusField.dirty,
+      queueId: queueField.dirty,
+      regionId: regionField.dirty,
+      teamMemberId: teamMemberField.dirty,
+      nextActionDate: nextActionDateField.dirty,
+      topicIds: topicsField.dirty,
+      articleIds: articlesField.dirty,
+    }
+    // Nothing changed (a customer has no editor here at all): there is
+    // nothing to write, so no write is made and the editor just closes. An
+    // empty payload would still reach the host as a write ({ _id } on the
+    // board), which a host that fills left-out keys would apply.
+    if (!Object.values(changed).some(Boolean)) {
+      editWrite.setError(null)
+      setIsEditMode(false)
+      return
+    }
+    // A changed list that holds rows guessed from a shared name is refused,
+    // and the draft is kept (see listNamedAmbiguously).
+    if (changed.topicIds && topicsAmbiguous) {
+      editWrite.setError(AMBIGUOUS_TOPICS)
+      return
+    }
+    if (changed.articleIds && articlesAmbiguous) {
+      editWrite.setError(AMBIGUOUS_ARTICLES)
+      return
+    }
+    // History compares what was sent with what was stored BEFORE this write
+    // (the committed value, else the props), never with lagging props or a
+    // host refresh that lands mid-write, so a change made elsewhere is not
+    // logged as this user's and an optimistic host does not hide theirs.
+    const was = {
+      status: statusField.stored,
+      queueId: queueField.stored,
+      regionId: regionField.stored,
+      teamMemberId: teamMemberField.stored,
+      topicIds: topicsField.stored,
+      articleIds: articlesField.stored,
+    }
+    // Whether each previous value is this form's own write: then it is exact
+    // (a value it cleared is "None"), while the host's label may lag.
+    const wasOwn = {
+      status: statusField.ownWrite,
+      queueId: queueField.ownWrite,
+      regionId: regionField.ownWrite,
+      teamMemberId: teamMemberField.ownWrite,
+      topicIds: topicsField.ownWrite,
+    }
+    // The host's values as this write starts: a newer host value wins over
+    // what this write sent (useEditableField's commit).
+    const since = {
+      status: statusField.writeStart,
+      queueId: queueField.writeStart,
+      regionId: regionField.writeStart,
+      teamMemberId: teamMemberField.writeStart,
+      nextActionDate: nextActionDateField.writeStart,
+      topicIds: topicsField.writeStart,
+      articleIds: articlesField.writeStart,
+    }
+    const payload = fieldsForWrite(sent, changed)
+    // A label from the host that names no catalog row is left out of its list
+    // (the editor shows the list a change writes), so a write that sends the
+    // list drops it: history records each such removal.
+    const droppedTopics = droppedLabels(
+      'topicIds' in payload,
+      topicsField.ownWrite,
+      storedTopicIds,
+      topics,
+      topicOptions.map(t => t.topic)
+    )
+    const droppedArticles = droppedLabels(
+      'articleIds' in payload,
+      articlesField.ownWrite,
+      storedArticleIds,
+      knowledgebaseArticles,
+      knowledgebaseArticleOptions.map(a => a.articleTitle)
+    )
+    await editWrite.run(
+      () => onEdit(payload),
+      context => {
+        if (context.current) setIsEditMode(false)
+        if (changed.status)
+          statusField.commit(sent.status, { since: since.status })
+        if (changed.queueId)
+          queueField.commit(sent.queueId, { since: since.queueId })
+        if (changed.regionId)
+          regionField.commit(sent.regionId, { since: since.regionId })
+        if (changed.teamMemberId)
+          teamMemberField.commit(sent.teamMemberId, {
+            since: since.teamMemberId,
+          })
+        if (changed.nextActionDate)
+          nextActionDateField.commit(sent.nextActionDate, {
+            since: since.nextActionDate,
+          })
+        if (changed.topicIds)
+          topicsField.commit(sent.topicIds, { since: since.topicIds })
+        if (changed.articleIds)
+          articlesField.commit(sent.articleIds, { since: since.articleIds })
+
+        // History names a cleared field "None", and an id the catalog
+        // cannot name "Unknown"; the previous value falls back to the host's
+        // label when its id could not be identified.
+        const nowLabel = (
+          id: string,
+          label: (id: string) => string | undefined
+        ) => (id ? label(id) || 'Unknown' : 'None')
+        // A previous value from this form's own write is named like a new one;
+        // one from the host falls back to its label when its id is unknown.
+        const wasLabel = (
+          id: string,
+          label: (id: string) => string | undefined,
+          hostLabel: string,
+          own: boolean
+        ) =>
+          own
+            ? nowLabel(id, label)
+            : id
+              ? (label(id) ?? hostLabel)
+              : hostLabel || 'None'
+
+        if (sent.status.statusId !== was.status.statusId) {
+          const oldStatus = wasLabel(
+            was.status.statusId,
+            statusLabel,
+            status,
+            wasOwn.status
+          )
+          const newStatus = nowLabel(sent.status.statusId, statusLabel)
+          logCaseUpdate(
+            context.report,
+            'status_change',
+            `Changed status from "${oldStatus}" to "${newStatus}"`,
+            'status',
+            oldStatus,
+            newStatus
+          )
+        }
+
+        if (sent.status.substatusId !== was.status.substatusId) {
+          const oldSubStatus = wasLabel(
+            was.status.substatusId,
+            subStatusLabel,
+            subStatus,
+            wasOwn.status
+          )
+          const newSubStatus = nowLabel(sent.status.substatusId, subStatusLabel)
+          logCaseUpdate(
+            context.report,
+            'substatus_change',
+            `Changed sub-status from "${oldSubStatus}" to "${newSubStatus}"`,
+            'subStatus',
+            oldSubStatus,
+            newSubStatus
+          )
+        }
+
+        if (sent.queueId !== was.queueId) {
+          const oldQueue = wasLabel(
+            was.queueId,
+            queueLabel,
+            schedulingQueue,
+            wasOwn.queueId
+          )
+          const newQueue = nowLabel(sent.queueId, queueLabel)
+          logCaseUpdate(
+            context.report,
+            'queue_change',
+            `Changed scheduling queue from "${oldQueue}" to "${newQueue}"`,
+            'schedulingQueue',
+            oldQueue,
+            newQueue
+          )
+        }
+
+        if (sent.regionId !== was.regionId) {
+          const oldRegion = wasLabel(
+            was.regionId,
+            regionLabel,
+            region,
+            wasOwn.regionId
+          )
+          const newRegion = nowLabel(sent.regionId, regionLabel)
+          logCaseUpdate(
+            context.report,
+            'region_change',
+            `Changed region from "${oldRegion}" to "${newRegion}"`,
+            'region',
+            oldRegion,
+            newRegion
+          )
+        }
+
+        if (sent.teamMemberId !== was.teamMemberId) {
+          const memberLabel = (id: string, hostLabel: string, own: boolean) =>
+            id
+              ? (teamMemberLabel(id) ?? (own ? 'Unknown' : hostLabel || 'Unknown'))
+              : own || !hostLabel
+                ? 'Unassigned'
+                : hostLabel
+          const oldMember = memberLabel(
+            was.teamMemberId,
+            teamMemberAssigned,
+            wasOwn.teamMemberId
+          )
+          const newMember = memberLabel(sent.teamMemberId, '', true)
+          logCaseUpdate(
+            context.report,
+            'assignment',
+            `Changed assignment from "${oldMember}" to "${newMember}"`,
+            'teamMember',
+            oldMember,
+            newMember
+          )
+        }
+
+        if (!sameIds(sent.topicIds, was.topicIds) || droppedTopics.length > 0) {
+          const topicLabel = (id: string) =>
+            topicOptions.find(t => t._id === id)?.topic
+          // Like nowLabel and wasLabel, for a list: each id by its catalog
+          // name or "Unknown", "None" when empty; a previous value from the
+          // host keeps the host's labels unless the catalog names every id
+          // and no label of the host's is being dropped.
+          const nowTopics = (ids: readonly string[]) =>
+            ids.map(id => topicLabel(id) || 'Unknown').join(', ') || 'None'
+          const oldTopics =
+            wasOwn.topicIds ||
+            (droppedTopics.length === 0 &&
+              was.topicIds.length > 0 &&
+              was.topicIds.every(id => topicLabel(id) !== undefined))
+              ? nowTopics(was.topicIds)
+              : topics.join(', ') || 'None'
+          const newTopics = nowTopics(sent.topicIds)
+          logCaseUpdate(
+            context.report,
+            'topic_change',
+            `Changed topics from "${oldTopics}" to "${newTopics}"`,
+            'topics',
+            oldTopics,
+            newTopics
+          )
+        }
+
+        // Articles, as the Knowledgebase tab records them: one entry per
+        // article unlinked or linked. (The next-action date has no editor
+        // here, so a Save never changes it.)
+        if (
+          !sameIds(sent.articleIds, was.articleIds) ||
+          droppedArticles.length > 0
+        ) {
+          const articleTitle = (id: string) =>
+            knowledgebaseArticleOptions.find(a => a._id === id)?.articleTitle ||
+            'Unknown'
+          for (const title of droppedArticles)
+            logArticleLink(context.report, false, title)
+          for (const id of was.articleIds)
+            if (!sent.articleIds.includes(id))
+              logArticleLink(context.report, false, articleTitle(id))
+          for (const id of sent.articleIds)
+            if (!was.articleIds.includes(id))
+              logArticleLink(context.report, true, articleTitle(id))
+        }
+      }
+    )
   }
 
   const handleCancelEdit = () => {
-    // Reset all edited values to original
-    setEditedTitle(taskTitle)
-    setEditedDescription(description)
-    setEditedStatusId(statusOptions.find(s => s.status === status)?._id || '')
-    setEditedSubStatusId(
-      subStatusOptions.find(s => s.subStatus === subStatus)?._id || ''
-    )
-    setEditedQueueId(
-      schedulingQueueOptions.find(q => q.queueName === schedulingQueue)?._id ||
-        ''
-    )
-    setEditedTopicIds(
-      topicOptions.filter(t => topics.includes(t.topic)).map(t => t._id)
-    )
-    setEditedArticleIds(
-      knowledgebaseArticleOptions
-        .filter(a => knowledgebaseArticles.includes(a.articleTitle))
-        .map(a => a._id)
-    )
-    setEditedRegionId(
-      regionOptions.find(r => r.regionName === region)?._id || ''
-    )
-    setEditedTeamMember(teamMemberAssigned)
-    setEditedNextActionDate(nextActionDate)
+    if (editWrite.isPending()) return
+    editWrite.setError(null)
+    // Drop every draft: each field shows its stored value again.
+    editFields.forEach(field => field.reset())
     setIsEditMode(false)
   }
 
@@ -1240,14 +2087,19 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 label="Queue"
                 options={queueDropdownOptions}
                 value={editedQueueId}
-                onChange={value => setEditedQueueId(value)}
-                styles={{ theme: styles?.theme || 'light' }}
+                onChange={value => queueField.set(value)}
+                styles={{
+                  theme: styles?.theme || 'light',
+                  disabled: editWrite.pending,
+                }}
               />
             </div>
           ) : (
             <div className={cssStyles.fieldRow}>
               <div className={cssStyles.fieldLabel}>Queue</div>
-              <div className={cssStyles.fieldValue}>{schedulingQueue}</div>
+              <div className={cssStyles.fieldValue}>
+                {shownQueue || 'Not set'}
+              </div>
             </div>
           )}
 
@@ -1258,14 +2110,19 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 label="Region"
                 options={regionDropdownOptions}
                 value={editedRegionId}
-                onChange={value => setEditedRegionId(value)}
-                styles={{ theme: styles?.theme || 'light' }}
+                onChange={value => regionField.set(value)}
+                styles={{
+                  theme: styles?.theme || 'light',
+                  disabled: editWrite.pending,
+                }}
               />
             </div>
           ) : (
             <div className={cssStyles.fieldRow}>
               <div className={cssStyles.fieldLabel}>Region</div>
-              <div className={cssStyles.fieldValue}>{region || 'Not set'}</div>
+              <div className={cssStyles.fieldValue}>
+                {shownRegion || 'Not set'}
+              </div>
             </div>
           )}
 
@@ -1276,40 +2133,66 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 label="Status"
                 options={statusDropdownOptions}
                 value={editedStatusId}
-                onChange={value => {
-                  setEditedStatusId(value)
-                  setEditedSubStatusId('') // Reset substatus when status changes
+                onChange={value =>
+                  // A new parent clears the child: the pair moves together.
+                  // The stored parent picked again brings back its stored
+                  // child, so a status picked away and back is no change
+                  // (code review round 20 of goobs-frontend#87: it kept an
+                  // empty child, which Save wrote over the stored one). The
+                  // Dropdown reports no pick of the option already selected.
+                  statusField.set({
+                    statusId: value,
+                    substatusId:
+                      value === statusField.stored.statusId
+                        ? statusField.stored.substatusId
+                        : '',
+                  })
+                }
+                styles={{
+                  theme: styles?.theme || 'light',
+                  disabled: editWrite.pending,
                 }}
-                styles={{ theme: styles?.theme || 'light' }}
               />
             </div>
           ) : (
             <div className={cssStyles.fieldRow}>
               <div className={cssStyles.fieldLabel}>Status</div>
-              <div className={cssStyles.fieldValue}>{status}</div>
+              <div className={cssStyles.fieldValue}>
+                {shownStatus || 'Not set'}
+              </div>
             </div>
           )}
 
           {/* Substatus - Editable in edit mode */}
           {isEditMode && canEditCompanyFields
-            ? filteredSubStatusOptions.length > 0 && (
+            ? subStatusDropdownOptions.length > 1 && (
                 <div className={cssStyles.editFieldWrap}>
                   <Dropdown
                     label="Substatus"
                     options={subStatusDropdownOptions}
                     value={editedSubStatusId}
-                    onChange={value => setEditedSubStatusId(value)}
+                    onChange={value =>
+                      statusField.set({
+                        statusId: editedStatusId,
+                        substatusId: value,
+                      })
+                    }
                     styles={{
                       theme: styles?.theme || 'light',
-                      disabled: !editedStatusId,
+                      // Under a parent that is only a label, a child change
+                      // would write no parent: pick a parent first.
+                      disabled:
+                        !editedStatusId ||
+                        isHeldLabel(editedStatusId) ||
+                        editWrite.pending,
                     }}
                   />
                 </div>
               )
-            : subStatus && (
+            : shownSubStatus && (
                 <div className={cssStyles.fieldRow}>
                   <div className={cssStyles.fieldLabel}>Substatus</div>
-                  <div className={cssStyles.fieldValue}>{subStatus}</div>
+                  <div className={cssStyles.fieldValue}>{shownSubStatus}</div>
                 </div>
               )}
 
@@ -1331,6 +2214,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
           )}
           {viewerIsCustomer && canWriteTask && onCustomerSetStatus && (
             <CustomerStatusPicker
+              key={taskId}
               taskId={taskId}
               currentStatus={status}
               currentSubStatus={subStatus}
@@ -1347,25 +2231,19 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
               <Dropdown
                 label="Assigned To"
                 options={teamMemberDropdownOptions}
-                value={
-                  teamMemberOptions.find(
-                    m => `${m.firstName} ${m.lastName}` === editedTeamMember
-                  )?._id || ''
-                }
-                onChange={value => {
-                  const member = teamMemberOptions.find(m => m._id === value)
-                  setEditedTeamMember(
-                    member ? `${member.firstName} ${member.lastName}` : ''
-                  )
+                value={editedTeamMemberId}
+                onChange={value => teamMemberField.set(value)}
+                styles={{
+                  theme: styles?.theme || 'light',
+                  disabled: editWrite.pending,
                 }}
-                styles={{ theme: styles?.theme || 'light' }}
               />
             </div>
           ) : (
-            teamMemberAssigned && (
+            shownTeamMember && (
               <div className={cssStyles.fieldRow}>
                 <div className={cssStyles.fieldLabel}>Assigned To</div>
-                <div className={cssStyles.fieldValue}>{teamMemberAssigned}</div>
+                <div className={cssStyles.fieldValue}>{shownTeamMember}</div>
               </div>
             )
           )}
@@ -1375,22 +2253,27 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
             <div className={cssStyles.editFieldWrap}>
               <MultiSelectChip
                 label="Topics"
-                defaultSelected={editedTopicIds}
+                value={editedTopicIds}
                 onChange={(selectedIds: string[]) =>
-                  setEditedTopicIds(selectedIds)
+                  topicsField.set(selectedIds)
                 }
                 options={topicOptions.map(t => ({
                   value: t.topic,
                   _id: t._id,
                 }))}
-                styles={{ theme: styles?.theme || 'light' }}
+                styles={{
+                  theme: styles?.theme || 'light',
+                  disabled: editWrite.pending,
+                }}
               />
             </div>
           ) : (
-            topics.length > 0 && (
+            shownTopics.length > 0 && (
               <div className={cssStyles.fieldRow}>
                 <div className={cssStyles.fieldLabel}>Topics</div>
-                <div className={cssStyles.fieldValue}>{topics.join(', ')}</div>
+                <div className={cssStyles.fieldValue}>
+                  {shownTopics.join(', ')}
+                </div>
               </div>
             )
           )}
@@ -1400,23 +2283,26 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
             <div className={cssStyles.editFieldWrap}>
               <MultiSelectChip
                 label="KB Articles"
-                defaultSelected={editedArticleIds}
+                value={editedArticleIds}
                 onChange={(selectedIds: string[]) =>
-                  setEditedArticleIds(selectedIds)
+                  articlesField.set(selectedIds)
                 }
                 options={knowledgebaseArticleOptions.map(a => ({
                   value: a.articleTitle,
                   _id: a._id,
                 }))}
-                styles={{ theme: styles?.theme || 'light' }}
+                styles={{
+                  theme: styles?.theme || 'light',
+                  disabled: editWrite.pending,
+                }}
               />
             </div>
           ) : (
-            knowledgebaseArticles.length > 0 && (
+            shownArticles.length > 0 && (
               <div className={cssStyles.fieldRow}>
                 <div className={cssStyles.fieldLabel}>KB Articles</div>
                 <div className={cssStyles.fieldValue}>
-                  {knowledgebaseArticles.join(', ')}
+                  {shownArticles.join(', ')}
                 </div>
               </div>
             )
@@ -1441,6 +2327,8 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                     )}
                     data-action="save"
                     onClick={handleSaveEdit}
+                    disabled={editWrite.pending}
+                    aria-busy={editWrite.pending}
                   >
                     Save
                   </button>
@@ -1452,6 +2340,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                     )}
                     data-action="cancel"
                     onClick={handleCancelEdit}
+                    disabled={editWrite.pending}
                   >
                     Cancel
                   </button>
@@ -1466,6 +2355,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                     )}
                     data-action="edit"
                     onClick={handleEditClick}
+                    disabled={editWrite.pending}
                   >
                     Edit
                   </button>
@@ -1507,42 +2397,71 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
   )
 
   const renderDetailsTab = () => {
-    // Handler for saving company notes (updates company record, NOT task comments)
-    const handleSaveCompanyNotes = () => {
-      if (onUpdateCompanyNotes && associatedCompanyId) {
-        onUpdateCompanyNotes(associatedCompanyId, editedCompanyNotes)
+    const notesSummary = (notes: string) =>
+      notes.substring(0, 100) + (notes.length > 100 ? '...' : '')
 
-        // Log case update for company notes
-        logCaseUpdate(
-          'customer_notes_update',
-          `Updated company internal notes`,
-          'companyInternalNotes',
-          companyInternalNotes || '(empty)',
-          editedCompanyNotes.substring(0, 100) +
-            (editedCompanyNotes.length > 100 ? '...' : '')
-        )
-
+    // Saves company notes (updates the company record, NOT task comments).
+    // The editor closes and history is logged only once the write succeeds.
+    const handleSaveCompanyNotes = async () => {
+      if (!onUpdateCompanyNotes || !associatedCompanyId) return
+      // Nothing changed: no write and no history entry, the editor closes
+      // (code review round 17 of goobs-frontend#87).
+      if (!companyNotesField.dirty) {
+        companyNotesWrite.setError(null)
+        companyNotesField.reset()
         setIsEditingCompanyNotes(false)
+        return
       }
+      const companyId = associatedCompanyId
+      const previous = companyNotesField.stored
+      const next = companyNotesField.value
+      const since = companyNotesField.writeStart
+      await companyNotesWrite.run(
+        () => onUpdateCompanyNotes(companyId, next),
+        context => {
+          companyNotesField.commit(next, { since })
+          if (context.current) setIsEditingCompanyNotes(false)
+          logCaseUpdate(
+            context.report,
+            'customer_notes_update',
+            `Updated company internal notes`,
+            'companyInternalNotes',
+            previous || '(empty)',
+            notesSummary(next)
+          )
+        }
+      )
     }
 
-    // Handler for saving customer notes (updates customer record, NOT task comments)
-    const handleSaveCustomerNotes = () => {
-      if (onUpdateCustomerNotes && associatedCustomerId) {
-        onUpdateCustomerNotes(associatedCustomerId, editedCustomerNotes)
-
-        // Log case update for customer notes
-        logCaseUpdate(
-          'customer_notes_update',
-          `Updated customer internal notes`,
-          'customerInternalNotes',
-          customerInternalNotes || '(empty)',
-          editedCustomerNotes.substring(0, 100) +
-            (editedCustomerNotes.length > 100 ? '...' : '')
-        )
-
+    // Saves customer notes (updates the customer record, NOT task comments).
+    const handleSaveCustomerNotes = async () => {
+      if (!onUpdateCustomerNotes || !associatedCustomerId) return
+      // Nothing changed: no write and no history entry, the editor closes.
+      if (!customerNotesField.dirty) {
+        customerNotesWrite.setError(null)
+        customerNotesField.reset()
         setIsEditingCustomerNotes(false)
+        return
       }
+      const customerId = associatedCustomerId
+      const previous = customerNotesField.stored
+      const next = customerNotesField.value
+      const since = customerNotesField.writeStart
+      await customerNotesWrite.run(
+        () => onUpdateCustomerNotes(customerId, next),
+        context => {
+          customerNotesField.commit(next, { since })
+          if (context.current) setIsEditingCustomerNotes(false)
+          logCaseUpdate(
+            context.report,
+            'customer_notes_update',
+            `Updated customer internal notes`,
+            'customerInternalNotes',
+            previous || '(empty)',
+            notesSummary(next)
+          )
+        }
+      )
     }
 
     return (
@@ -1593,18 +2512,20 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
               <div className={cssStyles.fieldValue}>{description}</div>
             </div>
 
-            {topics.length > 0 && (
+            {shownTopics.length > 0 && (
               <div className={cssStyles.fieldRow}>
                 <div className={cssStyles.fieldLabel}>Topics</div>
-                <div className={cssStyles.fieldValue}>{topics.join(', ')}</div>
+                <div className={cssStyles.fieldValue}>
+                  {shownTopics.join(', ')}
+                </div>
               </div>
             )}
 
-            {knowledgebaseArticles.length > 0 && (
+            {shownArticles.length > 0 && (
               <div className={cssStyles.fieldRow}>
                 <div className={cssStyles.fieldLabel}>KB Articles</div>
                 <div className={cssStyles.fieldValue}>
-                  {knowledgebaseArticles.join(', ')}
+                  {shownArticles.join(', ')}
                 </div>
               </div>
             )}
@@ -1613,7 +2534,10 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
 
         {/* Staff-private company record; never render it to a customer audience. */}
         {associatedCompanyId && !viewerIsCustomer && (
-          <div className={cx(cssStyles.card, cssStyles.cardSpacedTop)}>
+          <div
+            data-notes="company"
+            className={cx(cssStyles.card, cssStyles.cardSpacedTop)}
+          >
             <div className={cssStyles.notesHeaderRow}>
               <div
                 className={cx(
@@ -1632,12 +2556,18 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 <button
                   data-action="edit"
                   onClick={() => {
-                    setEditedCompanyNotes(companyInternalNotes || '')
+                    if (companyNotesWrite.isPending()) return
+                    companyNotesField.reset()
+                    companyNotesWrite.setError(null)
                     setIsEditingCompanyNotes(true)
                   }}
-                  className={cssStyles.notesEditButton}
+                  disabled={companyNotesWrite.pending}
+                  className={cx(
+                    cssStyles.notesEditButton,
+                    companyNotesWrite.pending && cssStyles.buttonDisabled
+                  )}
                 >
-                  {companyInternalNotes ? 'Edit Note' : '+ Add Note'}
+                  {companyNotesField.stored ? 'Edit Note' : '+ Add Note'}
                 </button>
               )}
             </div>
@@ -1648,12 +2578,19 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
               use the Comments tab.
             </p>
 
+            {companyNotesWrite.error && (
+              <div role="alert" className={cssStyles.errorBanner}>
+                {companyNotesWrite.error}
+              </div>
+            )}
+
             {/* Edit Company Notes Form */}
             {isEditingCompanyNotes ? (
               <div className={cssStyles.notesEditForm}>
                 <textarea
-                  value={editedCompanyNotes}
-                  onChange={e => setEditedCompanyNotes(e.target.value)}
+                  value={companyNotesField.value}
+                  onChange={e => companyNotesField.set(e.target.value)}
+                  readOnly={companyNotesWrite.pending}
                   placeholder="Add internal notes about this company..."
                   aria-label="Internal company notes"
                   className={cssStyles.notesTextarea}
@@ -1662,6 +2599,8 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                   <button
                     data-action="save"
                     onClick={handleSaveCompanyNotes}
+                    disabled={companyNotesWrite.pending}
+                    aria-busy={companyNotesWrite.pending}
                     className={cssStyles.notesSaveButton}
                   >
                     Save Note
@@ -1669,16 +2608,18 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                   <button
                     data-action="cancel"
                     onClick={() => {
+                      companyNotesField.reset()
+                      companyNotesWrite.setError(null)
                       setIsEditingCompanyNotes(false)
-                      setEditedCompanyNotes(companyInternalNotes || '')
                     }}
+                    disabled={companyNotesWrite.pending}
                     className={cssStyles.smallCancelButton}
                   >
                     Cancel
                   </button>
                 </div>
               </div>
-            ) : companyInternalNotes ? (
+            ) : companyNotesField.stored ? (
               /* Display Company Notes - from company record */
               <div className={cssStyles.notesDisplay}>
                 <div className={cssStyles.notesDisplayHeader}>
@@ -1686,7 +2627,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                   <span>Company Notes</span>
                 </div>
                 <div className={cssStyles.notesDisplayBody}>
-                  {companyInternalNotes}
+                  {companyNotesField.stored}
                 </div>
               </div>
             ) : (
@@ -1710,7 +2651,10 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
             and visible to both sides. The server refuses the write independently;
             this is the rendering half of the same rule. */}
         {associatedCustomerId && !viewerIsCustomer && (
-          <div className={cx(cssStyles.card, cssStyles.cardSpacedTop)}>
+          <div
+            data-notes="customer"
+            className={cx(cssStyles.card, cssStyles.cardSpacedTop)}
+          >
             <div className={cssStyles.notesHeaderRow}>
               <div
                 className={cx(
@@ -1729,12 +2673,18 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 <button
                   data-action="edit"
                   onClick={() => {
-                    setEditedCustomerNotes(customerInternalNotes || '')
+                    if (customerNotesWrite.isPending()) return
+                    customerNotesField.reset()
+                    customerNotesWrite.setError(null)
                     setIsEditingCustomerNotes(true)
                   }}
-                  className={cssStyles.notesEditButton}
+                  disabled={customerNotesWrite.pending}
+                  className={cx(
+                    cssStyles.notesEditButton,
+                    customerNotesWrite.pending && cssStyles.buttonDisabled
+                  )}
                 >
-                  {customerInternalNotes ? 'Edit Note' : '+ Add Note'}
+                  {customerNotesField.stored ? 'Edit Note' : '+ Add Note'}
                 </button>
               )}
             </div>
@@ -1745,12 +2695,19 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
               use the Comments tab.
             </p>
 
+            {customerNotesWrite.error && (
+              <div role="alert" className={cssStyles.errorBanner}>
+                {customerNotesWrite.error}
+              </div>
+            )}
+
             {/* Edit Customer Notes Form */}
             {isEditingCustomerNotes ? (
               <div className={cssStyles.notesEditForm}>
                 <textarea
-                  value={editedCustomerNotes}
-                  onChange={e => setEditedCustomerNotes(e.target.value)}
+                  value={customerNotesField.value}
+                  onChange={e => customerNotesField.set(e.target.value)}
+                  readOnly={customerNotesWrite.pending}
                   placeholder="Add internal notes about this customer..."
                   aria-label="Internal customer notes"
                   className={cssStyles.notesTextarea}
@@ -1759,6 +2716,8 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                   <button
                     data-action="save"
                     onClick={handleSaveCustomerNotes}
+                    disabled={customerNotesWrite.pending}
+                    aria-busy={customerNotesWrite.pending}
                     className={cssStyles.notesSaveButton}
                   >
                     Save Note
@@ -1766,16 +2725,18 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                   <button
                     data-action="cancel"
                     onClick={() => {
+                      customerNotesField.reset()
+                      customerNotesWrite.setError(null)
                       setIsEditingCustomerNotes(false)
-                      setEditedCustomerNotes(customerInternalNotes || '')
                     }}
+                    disabled={customerNotesWrite.pending}
                     className={cssStyles.smallCancelButton}
                   >
                     Cancel
                   </button>
                 </div>
               </div>
-            ) : customerInternalNotes ? (
+            ) : customerNotesField.stored ? (
               /* Display Customer Notes - from customer record */
               <div className={cssStyles.notesDisplay}>
                 <div className={cssStyles.notesDisplayHeader}>
@@ -1783,7 +2744,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                   <span>Customer Notes</span>
                 </div>
                 <div className={cssStyles.notesDisplayBody}>
-                  {customerInternalNotes}
+                  {customerNotesField.stored}
                 </div>
               </div>
             ) : (
@@ -1810,11 +2771,12 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
 
     const handleSaveCommentEdit = async (commentId: string) => {
       const text = editingCommentText.trim()
-      if (!text || !onEditComment || editCommentPending.current) return
+      if (!text || !onEditComment) return
+      const forTask = taskId
+      if (!editCommentLock.acquire(forTask)) return
       const revision = editCommentRevision.current
       const session = editCommentSession.current
-      editCommentPending.current = true
-      setIsSavingComment(true)
+      const visit = taskVisit.current
       setEditCommentError(null)
       try {
         await onEditComment(commentId, text)
@@ -1823,17 +2785,30 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
           setEditingCommentText('')
         }
       } catch (error) {
-        if (
-          editCommentSession.current === session &&
-          commentTask.current === taskId
+        const message = refusalMessage(error, 'Reply could not be saved')
+        if (commentTask.current !== forTask) {
+          // The user left the task: kept for their return.
+          keepLateCommentRefusal(forTask, { edit: { commentId, text, message } })
+        } else if (
+          taskVisit.current !== visit &&
+          editingCommentIdRef.current === null
         ) {
-          setEditCommentError(
-            error instanceof Error ? error.message : 'Reply could not be saved'
-          )
+          // Left and came back: the switch closed the editor. Reopen it with
+          // the refused text and the message.
+          setEditingCommentId(commentId)
+          setEditingCommentText(text)
+          setEditCommentError(message)
+        } else if (editCommentSession.current === session) {
+          setEditCommentError(message)
+        } else {
+          // Its editor is gone (cancelled, or another comment's is open): a
+          // refusal dropped here left the user believing the edit saved
+          // (code review round 24 of goobs-frontend#87). It shows with the
+          // comments.
+          setCommentError(`Your edit to a reply was not saved: ${message}`)
         }
       } finally {
-        editCommentPending.current = false
-        setIsSavingComment(false)
+        editCommentLock.release(forTask)
       }
     }
 
@@ -1859,45 +2834,67 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
         : internalNotes
 
     const handleAddComment = async () => {
-      const text = newCommentText.trim()
-      if (!canWriteTask || !text || commentPending.current) return
-      const revision = commentRevision.current
-      commentPending.current = true
-      setIsSubmittingComment(true)
+      const section = commentSection
+      const text = commentDrafts[section].trim()
+      if (!canWriteTask || !text) return
+      const forTask = taskId
+      if (!commentLock.acquire(forTask)) return
+      const revision = commentRevision.current[section]
+      const visit = taskVisit.current
       setCommentError(null)
+      const latestReport = beginCommentReport()
+      const report = (message: string) => {
+        if (commentTask.current === taskId) latestReport(message)
+      }
       try {
-        if (commentSection === 'internal') {
+        if (section === 'internal') {
           // Prefix with [INTERNAL] for internal notes
           await onComment(`[INTERNAL] ${text}`, taskId)
           logCaseUpdate(
+            report,
             'internal_comment',
             `Added internal comment`,
             'internalComment',
             undefined,
-            newCommentText.trim().substring(0, 100) +
-              (newCommentText.trim().length > 100 ? '...' : '')
+            text.substring(0, 100) + (text.length > 100 ? '...' : '')
           )
         } else {
           await onComment(text, taskId)
           logCaseUpdate(
+            report,
             'comment',
             `Added external comment`,
             'comment',
             undefined,
-            newCommentText.trim().substring(0, 100) +
-              (newCommentText.trim().length > 100 ? '...' : '')
+            text.substring(0, 100) + (text.length > 100 ? '...' : '')
           )
         }
-        if (commentRevision.current === revision) setNewCommentText('')
+        if (commentRevision.current[section] === revision)
+          setCommentDraft(section, '')
       } catch (error) {
-        if (commentTask.current === taskId) {
+        const message = refusalMessage(error, 'Reply could not be saved')
+        if (commentTask.current !== forTask) {
+          // The user left the task: kept for their return.
+          keepLateCommentRefusal(forTask, { post: { text, section, message } })
+        } else {
+          // Left and came back: the switch reset the draft. Bring it back,
+          // in its section, unless the user has started another there.
+          const restore =
+            taskVisit.current !== visit && !commentDraftsRef.current[section]
+          if (restore) {
+            setCommentDraft(section, text)
+            setCommentSection(section)
+          }
+          // The draft stays in its own section; shown under the other one, the
+          // message names the section it was for.
           setCommentError(
-            error instanceof Error ? error.message : 'Reply could not be saved'
+            restore || shownCommentSection.current === section
+              ? message
+              : `${section === 'internal' ? 'Your internal note' : 'Your comment'} was not saved: ${message}`
           )
         }
       } finally {
-        commentPending.current = false
-        setIsSubmittingComment(false)
+        commentLock.release(forTask)
       }
     }
 
@@ -1989,10 +2986,10 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
         {canWriteTask && (
           <div className={cssStyles.commentInputWrap}>
             <textarea
-              value={newCommentText}
+              value={commentDrafts[commentSection]}
               onChange={e => {
-                commentRevision.current++
-                setNewCommentText(e.target.value)
+                commentRevision.current[commentSection]++
+                setCommentDraft(commentSection, e.target.value)
               }}
               placeholder={
                 isInternal
@@ -2013,7 +3010,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
               style={submitVars}
               data-action="add"
               onClick={handleAddComment}
-              disabled={isSubmittingComment}
+              disabled={commentLock.pending.includes(taskId)}
             >
               {isInternal ? 'Add Internal Note' : 'Send Comment'}
             </button>
@@ -2136,7 +3133,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                         <button
                           data-action="save"
                           onClick={() => handleSaveCommentEdit(comment._id)}
-                          disabled={isSavingComment}
+                          disabled={editCommentLock.pending.includes(taskId)}
                           className={cx(
                             cssStyles.button,
                             cssStyles.tinyButton,
@@ -2322,180 +3319,199 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     setMeetingType('video')
     setMeetingLocation('')
     setMeetingNotes('')
-    setMeetingError(null)
+    meetingWrite.setError(null)
   }
 
   // Meeting form submission handler
   const handleScheduleMeeting = async () => {
     // Capability gate, not just a null check: a denying meetingPermissions map
     // must stop the action too, not only hide the button.
-    if (!canScheduleMeeting || !onScheduleMeeting) return
+    if (!canScheduleMeeting || !onScheduleMeeting || meetingWrite.isPending())
+      return
 
     // Validation
     if (!meetingTitle.trim()) {
-      setMeetingError('Please enter a meeting title')
+      meetingWrite.setError('Please enter a meeting title')
       return
     }
     if (!meetingAttendeeName.trim()) {
-      setMeetingError('Please enter attendee name')
+      meetingWrite.setError('Please enter attendee name')
       return
     }
     if (!meetingAttendeeEmail.trim()) {
-      setMeetingError('Please enter attendee email')
+      meetingWrite.setError('Please enter attendee email')
       return
     }
     if (!meetingDate || !meetingTime) {
-      setMeetingError('Please select a date and time')
+      meetingWrite.setError('Please select a date and time')
       return
     }
 
-    setIsSubmittingMeeting(true)
-    setMeetingError(null)
-
-    try {
-      // Combine date and time into a single DateTime
-      const startDateTime = new Date(meetingDate)
-      startDateTime.setHours(
-        meetingTime.getHours(),
-        meetingTime.getMinutes(),
-        0,
-        0
-      )
-      const endDateTime = new Date(
-        startDateTime.getTime() + parseInt(meetingDuration) * 60000
-      )
-
-      await onScheduleMeeting({
-        eventTypeName: meetingTitle,
-        attendeeName: meetingAttendeeName,
-        attendeeEmail: meetingAttendeeEmail,
-        startTime: startDateTime.toISOString(),
-        endTime: endDateTime.toISOString(),
-        status: 'pending',
-        location:
-          meetingType === 'video'
-            ? 'Video Call'
-            : meetingType === 'phone'
-              ? 'Phone Call'
-              : meetingLocation,
-        notes: meetingNotes,
-        meetingType,
-        taskId,
-      })
-
-      // Log case update for meeting scheduled
-      logCaseUpdate(
-        'meeting_scheduled',
-        `Scheduled ${meetingType} meeting with ${meetingAttendeeName} for ${formatLocalDateTime(startDateTime)}`,
-        'meeting',
-        undefined,
-        `${meetingTitle} - ${formatLocalDateTime(startDateTime)}`
-      )
-
-      resetMeetingForm()
-      setSchedulingView('list')
-    } catch (err) {
-      setMeetingError(
-        err instanceof Error ? err.message : 'Failed to schedule meeting'
-      )
-    } finally {
-      setIsSubmittingMeeting(false)
+    // Combine date and time into a single DateTime
+    const startDateTime = new Date(meetingDate)
+    startDateTime.setHours(
+      meetingTime.getHours(),
+      meetingTime.getMinutes(),
+      0,
+      0
+    )
+    const endDateTime = new Date(
+      startDateTime.getTime() + parseInt(meetingDuration) * 60000
+    )
+    const scheduled: NewMeetingData = {
+      eventTypeName: meetingTitle,
+      attendeeName: meetingAttendeeName,
+      attendeeEmail: meetingAttendeeEmail,
+      startTime: startDateTime.toISOString(),
+      endTime: endDateTime.toISOString(),
+      status: 'pending',
+      location:
+        meetingType === 'video'
+          ? 'Video Call'
+          : meetingType === 'phone'
+            ? 'Phone Call'
+            : meetingLocation,
+      notes: meetingNotes,
+      meetingType,
+      taskId,
     }
+
+    const viewStillOpen = watchSchedulingView()
+    await meetingWrite.run(
+      () => onScheduleMeeting(scheduled),
+      context => {
+        // Navigate first (it clears the message), then log, so a history
+        // failure it reports is not wiped.
+        if (context.current && viewStillOpen()) {
+          resetMeetingForm()
+          goToSchedulingView('list')
+        }
+        // Log case update for meeting scheduled
+        logCaseUpdate(
+          context.report,
+          'meeting_scheduled',
+          `Scheduled ${meetingType} meeting with ${meetingAttendeeName} for ${formatLocalDateTime(startDateTime)}`,
+          'meeting',
+          undefined,
+          `${meetingTitle} - ${formatLocalDateTime(startDateTime)}`
+        )
+      },
+      'Failed to schedule meeting'
+    )
   }
 
   // Meeting cancel handler
   const handleCancelMeetingAction = async (meetingId: string) => {
-    if (!canCancelMeeting || !onCancelMeeting) return
+    if (!canCancelMeeting || !onCancelMeeting || meetingWrite.isPending())
+      return
     const meeting = meetings.find(m => m._id === meetingId)
-    await onCancelMeeting(meetingId, cancelReason)
-
-    // Log case update for meeting cancelled
-    logCaseUpdate(
-      'meeting_cancelled',
-      `Cancelled meeting: ${meeting?.eventTypeName || 'Unknown'}`,
-      'meeting',
-      meeting?.eventTypeName,
-      `Cancelled - Reason: ${cancelReason || 'No reason provided'}`
+    const viewStillOpen = watchSchedulingView()
+    await meetingWrite.run(
+      () => onCancelMeeting(meetingId, cancelReason),
+      context => {
+        if (context.current && viewStillOpen()) {
+          setCancelReason('')
+          setSelectedMeeting(null)
+          goToSchedulingView('list')
+        }
+        // Log case update for meeting cancelled
+        logCaseUpdate(
+          context.report,
+          'meeting_cancelled',
+          `Cancelled meeting: ${meeting?.eventTypeName || 'Unknown'}`,
+          'meeting',
+          meeting?.eventTypeName,
+          `Cancelled - Reason: ${cancelReason || 'No reason provided'}`
+        )
+      },
+      'Failed to cancel the meeting'
     )
-
-    setCancelReason('')
-    setSelectedMeeting(null)
-    setSchedulingView('list')
   }
 
   // Meeting confirm handler
   const handleConfirmMeetingAction = async (meetingId: string) => {
-    if (!canConfirmMeeting || !onConfirmMeeting) return
+    if (!canConfirmMeeting || !onConfirmMeeting || meetingWrite.isPending())
+      return
     const meeting = meetings.find(m => m._id === meetingId)
-    await onConfirmMeeting(meetingId)
-
-    // Log case update for meeting confirmed
-    logCaseUpdate(
-      'meeting_confirmed',
-      `Confirmed meeting: ${meeting?.eventTypeName || 'Unknown'}`,
-      'meeting',
-      undefined,
-      `Confirmed - ${formatLocalDateTime(meeting?.startTime || '')}`
+    const viewStillOpen = watchSchedulingView()
+    await meetingWrite.run(
+      () => onConfirmMeeting(meetingId),
+      context => {
+        if (context.current && viewStillOpen()) {
+          setSelectedMeeting(null)
+          goToSchedulingView('list')
+        }
+        // Log case update for meeting confirmed
+        logCaseUpdate(
+          context.report,
+          'meeting_confirmed',
+          `Confirmed meeting: ${meeting?.eventTypeName || 'Unknown'}`,
+          'meeting',
+          undefined,
+          `Confirmed - ${formatLocalDateTime(meeting?.startTime || '')}`
+        )
+      },
+      'Failed to confirm the meeting'
     )
-
-    setSelectedMeeting(null)
-    setSchedulingView('list')
   }
 
   // Meeting reschedule handler
   const handleRescheduleMeetingAction = async () => {
-    if (!canRescheduleMeeting || !onRescheduleMeeting || !selectedMeeting)
+    if (
+      !canRescheduleMeeting ||
+      !onRescheduleMeeting ||
+      !selectedMeeting ||
+      meetingWrite.isPending()
+    )
       return
 
     if (!rescheduleDate || !rescheduleTime) {
-      setMeetingError('Please select a new date and time')
+      meetingWrite.setError('Please select a new date and time')
       return
     }
 
-    setIsSubmittingMeeting(true)
-    setMeetingError(null)
+    const meeting = selectedMeeting
+    const originalStart = new Date(meeting.startTime)
+    // Combine date and time into a single DateTime
+    const newStartDateTime = new Date(rescheduleDate)
+    newStartDateTime.setHours(
+      rescheduleTime.getHours(),
+      rescheduleTime.getMinutes(),
+      0,
+      0
+    )
+    const newEndDateTime = new Date(
+      newStartDateTime.getTime() + parseInt(rescheduleDuration) * 60000
+    )
 
-    try {
-      const originalStart = new Date(selectedMeeting.startTime)
-      // Combine date and time into a single DateTime
-      const newStartDateTime = new Date(rescheduleDate)
-      newStartDateTime.setHours(
-        rescheduleTime.getHours(),
-        rescheduleTime.getMinutes(),
-        0,
-        0
-      )
-      const newEndDateTime = new Date(
-        newStartDateTime.getTime() + parseInt(rescheduleDuration) * 60000
-      )
-
-      await onRescheduleMeeting(
-        selectedMeeting._id,
-        newStartDateTime.toISOString(),
-        newEndDateTime.toISOString()
-      )
-
-      // Log case update for meeting rescheduled
-      logCaseUpdate(
-        'meeting_rescheduled',
-        `Rescheduled meeting: ${selectedMeeting.eventTypeName}`,
-        'meeting',
-        formatLocalDateTime(originalStart),
-        formatLocalDateTime(newStartDateTime)
-      )
-
-      setRescheduleDate(null)
-      setRescheduleTime(null)
-      setRescheduleDuration('30')
-      setSelectedMeeting(null)
-      setSchedulingView('list')
-    } catch (err) {
-      setMeetingError(
-        err instanceof Error ? err.message : 'Failed to reschedule meeting'
-      )
-    } finally {
-      setIsSubmittingMeeting(false)
-    }
+    const viewStillOpen = watchSchedulingView()
+    await meetingWrite.run(
+      () =>
+        onRescheduleMeeting(
+          meeting._id,
+          newStartDateTime.toISOString(),
+          newEndDateTime.toISOString()
+        ),
+      context => {
+        if (context.current && viewStillOpen()) {
+          setRescheduleDate(null)
+          setRescheduleTime(null)
+          setRescheduleDuration('30')
+          setSelectedMeeting(null)
+          goToSchedulingView('list')
+        }
+        // Log case update for meeting rescheduled
+        logCaseUpdate(
+          context.report,
+          'meeting_rescheduled',
+          `Rescheduled meeting: ${meeting.eventTypeName}`,
+          'meeting',
+          formatLocalDateTime(originalStart),
+          formatLocalDateTime(newStartDateTime)
+        )
+      },
+      'Failed to reschedule meeting'
+    )
   }
 
   // Initialize reschedule form with current meeting values
@@ -2515,7 +3531,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     setRescheduleTime(timeOnly)
 
     setRescheduleDuration(String(durationMins))
-    setMeetingError(null)
+    meetingWrite.setError(null)
   }
 
   // Format meeting time for display
@@ -2588,7 +3604,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
               data-action="cancel"
               onClick={() => {
                 resetMeetingForm()
-                setSchedulingView('list')
+                goToSchedulingView('list')
               }}
               className={cx(cssStyles.button, cssStyles.tinyButtonPad)}
             >
@@ -2596,9 +3612,9 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
             </button>
           </div>
 
-          {meetingError && (
+          {meetingWrite.error && (
             <div className={cssStyles.errorBanner} role="alert">
-              {meetingError}
+              {meetingWrite.error}
             </div>
           )}
 
@@ -2612,6 +3628,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
               type="text"
               aria-required="true"
               value={meetingTitle}
+              disabled={meetingWrite.pending}
               onChange={e => setMeetingTitle(e.target.value)}
               placeholder="e.g., Project Discussion, Sprint Planning"
               className={cssStyles.meetingInput}
@@ -2640,6 +3657,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                     name="meetingType"
                     value={type}
                     checked={meetingType === type}
+                    disabled={meetingWrite.pending}
                     onChange={() => setMeetingType(type)}
                     style={{
                       accentColor: isSacred
@@ -2671,6 +3689,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 type="text"
                 aria-required="true"
                 value={meetingLocation}
+                disabled={meetingWrite.pending}
                 onChange={e => setMeetingLocation(e.target.value)}
                 placeholder="e.g., Conference Room A"
                 className={cssStyles.meetingInput}
@@ -2692,6 +3711,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 type="text"
                 aria-required="true"
                 value={meetingAttendeeName}
+                disabled={meetingWrite.pending}
                 onChange={e => setMeetingAttendeeName(e.target.value)}
                 placeholder="Full name"
                 className={cssStyles.meetingInput}
@@ -2710,6 +3730,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 autoComplete="email"
                 aria-required="true"
                 value={meetingAttendeeEmail}
+                disabled={meetingWrite.pending}
                 onChange={e => setMeetingAttendeeEmail(e.target.value)}
                 placeholder="email@example.com"
                 className={cssStyles.meetingInput}
@@ -2725,13 +3746,17 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
               label="Date *"
               value={meetingDate}
               onChange={date => setMeetingDate(date)}
-              styles={{ theme: 'sacred', marginBottom: '0' }}
+              styles={{
+                theme: 'sacred',
+                marginBottom: '0',
+                disabled: meetingWrite.pending,
+              }}
             />
             <TimeField
               label="Start Time *"
               value={meetingTime}
               onChange={time => setMeetingTime(time)}
-              styles={{ theme: 'sacred' }}
+              styles={{ theme: 'sacred', disabled: meetingWrite.pending }}
             />
             <Dropdown
               label="Duration"
@@ -2745,7 +3770,11 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 { value: '90', _id: '90' },
                 { value: '120', _id: '120' },
               ]}
-              styles={{ theme: 'sacred', marginBottom: '0' }}
+              styles={{
+                theme: 'sacred',
+                marginBottom: '0',
+                disabled: meetingWrite.pending,
+              }}
             />
           </div>
 
@@ -2757,6 +3786,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
             <textarea
               id="meeting-notes"
               value={meetingNotes}
+              disabled={meetingWrite.pending}
               onChange={e => setMeetingNotes(e.target.value)}
               placeholder="Any additional information..."
               rows={3}
@@ -2770,32 +3800,32 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
               data-action="cancel"
               onClick={() => {
                 resetMeetingForm()
-                setSchedulingView('list')
+                goToSchedulingView('list')
               }}
-              disabled={isSubmittingMeeting}
+              disabled={meetingWrite.pending}
               className={cx(
                 cssStyles.button,
-                isSubmittingMeeting && cssStyles.buttonDisabled
+                meetingWrite.pending && cssStyles.buttonDisabled
               )}
             >
               Cancel
             </button>
             {/* HIDDEN, not disabled, when the capability is unavailable: a
                 greyed-out "Schedule Meeting" still advertises a capability this
-                deployment does not have. Only `isSubmittingMeeting` — a
+                deployment does not have. Only `meetingWrite.pending` — a
                 transient in-flight state — disables it. */}
             {canScheduleMeeting && (
               <button
                 data-action="create"
                 onClick={handleScheduleMeeting}
-                disabled={isSubmittingMeeting}
+                disabled={meetingWrite.pending}
                 className={cx(
                   cssStyles.button,
                   cssStyles.primaryButton,
-                  isSubmittingMeeting && cssStyles.buttonDisabled
+                  meetingWrite.pending && cssStyles.buttonDisabled
                 )}
               >
-                {isSubmittingMeeting ? 'Scheduling...' : 'Schedule Meeting'}
+                {meetingWrite.pending ? 'Scheduling...' : 'Schedule Meeting'}
               </button>
             )}
           </div>
@@ -2827,13 +3857,19 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
               data-action="back"
               onClick={() => {
                 setSelectedMeeting(null)
-                setSchedulingView('list')
+                goToSchedulingView('list')
               }}
               className={cx(cssStyles.button, cssStyles.tinyButtonPad)}
             >
               Back to List
             </button>
           </div>
+
+          {meetingWrite.error && (
+            <div className={cssStyles.errorBanner} role="alert">
+              {meetingWrite.error}
+            </div>
+          )}
 
           {/* Status Badge */}
           <div className={cssStyles.statusBadgeWrap}>
@@ -2912,6 +3948,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
             {isPending && canConfirmMeeting && (
               <button
                 data-action="confirm"
+                disabled={meetingWrite.pending}
                 onClick={() => handleConfirmMeetingAction(selectedMeeting._id)}
                 className={cx(cssStyles.button, cssStyles.confirmButton)}
               >
@@ -2923,7 +3960,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 data-action="reschedule"
                 onClick={() => {
                   initializeRescheduleForm(selectedMeeting)
-                  setSchedulingView('reschedule')
+                  goToSchedulingView('reschedule')
                 }}
                 className={cx(cssStyles.button, cssStyles.amberButton)}
               >
@@ -2933,6 +3970,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
             {isActive && isUpcoming && canCancelMeeting && (
               <button
                 data-action="cancel-meeting"
+                disabled={meetingWrite.pending}
                 onClick={() => handleCancelMeetingAction(selectedMeeting._id)}
                 className={cx(cssStyles.button, cssStyles.dangerButton)}
               >
@@ -2963,8 +4001,8 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 setRescheduleDate(null)
                 setRescheduleTime(null)
                 setRescheduleDuration('30')
-                setMeetingError(null)
-                setSchedulingView('details')
+                meetingWrite.setError(null)
+                goToSchedulingView('details')
               }}
               className={cx(cssStyles.button, cssStyles.tinyButtonPad)}
             >
@@ -2972,9 +4010,9 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
             </button>
           </div>
 
-          {meetingError && (
+          {meetingWrite.error && (
             <div className={cssStyles.errorBanner} role="alert">
-              {meetingError}
+              {meetingWrite.error}
             </div>
           )}
 
@@ -3014,13 +4052,17 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 label="New Date *"
                 value={rescheduleDate}
                 onChange={date => setRescheduleDate(date)}
-                styles={{ theme: 'sacred', marginBottom: '0' }}
+                styles={{
+                theme: 'sacred',
+                marginBottom: '0',
+                disabled: meetingWrite.pending,
+              }}
               />
               <TimeField
                 label="New Time *"
                 value={rescheduleTime}
                 onChange={time => setRescheduleTime(time)}
-                styles={{ theme: 'sacred' }}
+                styles={{ theme: 'sacred', disabled: meetingWrite.pending }}
               />
               <Dropdown
                 label="Duration"
@@ -3034,7 +4076,11 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                   { value: '90', _id: '90' },
                   { value: '120', _id: '120' },
                 ]}
-                styles={{ theme: 'sacred', marginBottom: '0' }}
+                styles={{
+                theme: 'sacred',
+                marginBottom: '0',
+                disabled: meetingWrite.pending,
+              }}
               />
             </div>
           </div>
@@ -3089,13 +4135,13 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 setRescheduleDate(null)
                 setRescheduleTime(null)
                 setRescheduleDuration('30')
-                setMeetingError(null)
-                setSchedulingView('details')
+                meetingWrite.setError(null)
+                goToSchedulingView('details')
               }}
-              disabled={isSubmittingMeeting}
+              disabled={meetingWrite.pending}
               className={cx(
                 cssStyles.button,
-                isSubmittingMeeting && cssStyles.buttonDisabled
+                meetingWrite.pending && cssStyles.buttonDisabled
               )}
             >
               Cancel
@@ -3108,16 +4154,20 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 data-action="confirm"
                 onClick={handleRescheduleMeetingAction}
                 disabled={
-                  isSubmittingMeeting || !rescheduleDate || !rescheduleTime
+                  meetingWrite.pending || !rescheduleDate || !rescheduleTime
                 }
                 className={cx(
                   cssStyles.button,
                   cssStyles.amberButton,
-                  (isSubmittingMeeting || !rescheduleDate || !rescheduleTime) &&
+                  (meetingWrite.pending ||
+                    !rescheduleDate ||
+                    !rescheduleTime) &&
                     cssStyles.buttonDisabled
                 )}
               >
-                {isSubmittingMeeting ? 'Rescheduling...' : 'Confirm Reschedule'}
+                {meetingWrite.pending
+                  ? 'Rescheduling...'
+                  : 'Confirm Reschedule'}
               </button>
             )}
           </div>
@@ -3140,6 +4190,12 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
         >
           <span>Meetings ({taskMeetings.length})</span>
         </div>
+
+        {meetingWrite.error && (
+          <div className={cssStyles.errorBanner} role="alert">
+            {meetingWrite.error}
+          </div>
+        )}
 
         {/* Booking Requests section — shown at top for employee variant when there are pending meetings */}
         {variant === 'employee' && bookingRequests.length > 0 && (
@@ -3171,6 +4227,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                     {canConfirmMeeting && (
                       <button
                         data-action="confirm"
+                        disabled={meetingWrite.pending}
                         onClick={() => handleConfirmMeetingAction(meeting._id)}
                         className={cx(
                           cssStyles.button,
@@ -3187,7 +4244,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                         data-action="reschedule"
                         onClick={() => {
                           setSelectedMeeting(meeting)
-                          setSchedulingView('reschedule')
+                          goToSchedulingView('reschedule')
                         }}
                         className={cx(
                           cssStyles.button,
@@ -3202,6 +4259,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                     {canCancelMeeting && (
                       <button
                         data-action="cancel-meeting"
+                        disabled={meetingWrite.pending}
                         onClick={() => handleCancelMeetingAction(meeting._id)}
                         className={cx(
                           cssStyles.button,
@@ -3229,7 +4287,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 data-action="add"
                 onClick={() => {
                   setMeetingTitle(`Meeting: ${taskTitle}`)
-                  setSchedulingView('form')
+                  goToSchedulingView('form')
                 }}
                 className={cx(
                   cssStyles.button,
@@ -3246,7 +4304,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
               const statusColors = getMeetingStatusColor(meeting.status)
               const openMeeting = () => {
                 setSelectedMeeting(meeting)
-                setSchedulingView('details')
+                goToSchedulingView('details')
               }
               return (
                 <div
@@ -3302,82 +4360,81 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     })
   }, [knowledgebaseArticleOptions, kbSearchTerm])
 
-  // Get linked articles (articles that are linked to this task)
+  // Get linked articles (articles that are linked to this task): the stored
+  // list, so a link this form just wrote shows before the host refreshes.
+  const linkedArticleIds = articlesField.stored
   const linkedArticles = useMemo(() => {
     return knowledgebaseArticleOptions.filter(a =>
-      knowledgebaseArticles.includes(a.articleTitle)
+      linkedArticleIds.includes(a._id)
     )
-  }, [knowledgebaseArticleOptions, knowledgebaseArticles])
+  }, [knowledgebaseArticleOptions, linkedArticleIds])
+
+  // The KB link's refusal belongs to the article it was about: leaving or
+  // switching the article ends it.
+  const viewArticle = (next: RawArticle | null) => {
+    kbWrite.setError(null)
+    setSelectedArticleForView(next)
+  }
 
   const renderKnowledgeBaseTab = () => {
     // If viewing a specific article
     if (selectedArticleForView) {
-      const isLinkedToCase = knowledgebaseArticles.includes(
-        selectedArticleForView.articleTitle
+      // Linked-ness is the STORED article list (including a link this form
+      // just wrote that the host has not refreshed yet), never a draft.
+      const isLinkedToCase = articlesField.stored.includes(
+        selectedArticleForView._id
       )
 
-      const handleToggleLinkCase = () => {
+      const handleToggleLinkCase = async () => {
         if (!canEditCompanyFields) return
-        if (isLinkedToCase) {
-          // Unlink - remove from editedArticleIds
-          const newArticleIds = editedArticleIds.filter(
-            id => id !== selectedArticleForView._id
-          )
-          setEditedArticleIds(newArticleIds)
-          // Log case update for article removed
-          logCaseUpdate(
-            'knowledgebase_removed',
-            `Removed knowledge base article: ${selectedArticleForView.articleTitle}`,
-            'knowledgebaseArticles',
-            selectedArticleForView.articleTitle,
-            undefined
-          )
-          // Also save immediately
-          if (onEdit) {
-            onEdit({
-              title: taskTitle,
-              description: description,
-              statusId: editedStatusId,
-              substatusId: editedSubStatusId,
-              schedulingQueueId: editedQueueId,
-              regionId: editedRegionId,
-              teamMember: editedTeamMember,
-              nextActionDate: editedNextActionDate,
-              topicIds: editedTopicIds,
-              articleIds: newArticleIds,
-            })
-          }
-        } else {
-          // Link - add to editedArticleIds
-          const newArticleIds = [
-            ...editedArticleIds,
-            selectedArticleForView._id,
-          ]
-          setEditedArticleIds(newArticleIds)
-          // Log case update for article attached
-          logCaseUpdate(
-            'knowledgebase_attached',
-            `Attached knowledge base article: ${selectedArticleForView.articleTitle}`,
-            'knowledgebaseArticles',
-            undefined,
-            selectedArticleForView.articleTitle
-          )
-          // Also save immediately
-          if (onEdit) {
-            onEdit({
-              title: taskTitle,
-              description: description,
-              statusId: editedStatusId,
-              substatusId: editedSubStatusId,
-              schedulingQueueId: editedQueueId,
-              regionId: editedRegionId,
-              teamMember: editedTeamMember,
-              nextActionDate: editedNextActionDate,
-              topicIds: editedTopicIds,
-              articleIds: newArticleIds,
-            })
-          }
+        const articleId = selectedArticleForView._id
+        const toggle = (ids: readonly string[]) =>
+          isLinkedToCase
+            ? ids.filter(id => id !== articleId)
+            : ids.includes(articleId)
+              ? [...ids]
+              : [...ids, articleId]
+        const newArticleIds = toggle(articlesField.stored)
+        const since = articlesField.writeStart
+        // The article list this link writes is built from the stored list. If
+        // a title in it names several articles, the list is a guess: writing
+        // it would add links the user never touched, so it is refused.
+        if (articlesAmbiguous) {
+          kbWrite.setError(AMBIGUOUS_ARTICLE_LINKS)
+          return
         }
+        // A title that names no article (deleted or renamed) is not in the
+        // list, so the link drops it, as the sidebar Save does: history
+        // records the removal (code review round 18 of goobs-frontend#87: the
+        // link refused every change instead).
+        const droppedTitles = droppedLabels(
+          true,
+          articlesField.ownWrite,
+          storedArticleIds,
+          knowledgebaseArticles,
+          knowledgebaseArticleOptions.map(a => a.articleTitle)
+        )
+        // A link writes the article list and nothing else: no other field
+        // (stored or an unsaved edit-mode draft) rides along, so props the
+        // host has not refreshed are never written back over a change made
+        // elsewhere. A host keeps every key the payload leaves out.
+        await kbWrite.run(
+          () => onEdit({ articleIds: newArticleIds }),
+          context => {
+            // An article selection the user has open in the editor keeps
+            // their choice and gains the same link (or loses the same
+            // unlinked article), so their next Save neither drops it nor
+            // undoes this link.
+            articlesField.commit(newArticleIds, { since, rebaseDraft: toggle })
+            for (const title of droppedTitles)
+              logArticleLink(context.report, false, title)
+            logArticleLink(
+              context.report,
+              !isLinkedToCase,
+              selectedArticleForView.articleTitle
+            )
+          }
+        )
       }
 
       return (
@@ -3386,16 +4443,22 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
             <button
               type="button"
               data-action="back"
-              onClick={() => setSelectedArticleForView(null)}
+              onClick={() => viewArticle(null)}
               className={cssStyles.kbBackButton}
             >
               <span aria-hidden="true">←</span> Back to Articles
             </button>
+            {kbWrite.error && (
+              <div role="alert" className={cssStyles.errorBanner}>
+                {kbWrite.error}
+              </div>
+            )}
             {canEditCompanyFields && (
               <button
                 type="button"
                 data-action="toggle"
                 onClick={handleToggleLinkCase}
+                disabled={kbWrite.pending}
                 className={cssStyles.kbLinkButton}
                 data-linked={isLinkedToCase ? 'true' : undefined}
               >
@@ -3509,10 +4572,8 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                   role="button"
                   tabIndex={0}
                   aria-label={`View article: ${article.articleTitle} (linked)`}
-                  onClick={() => setSelectedArticleForView(article)}
-                  onKeyDown={activateOnKey(() =>
-                    setSelectedArticleForView(article)
-                  )}
+                  onClick={() => viewArticle(article)}
+                  onKeyDown={activateOnKey(() => viewArticle(article))}
                   className={cssStyles.kbLinkedArticleCard}
                 >
                   <div className={cssStyles.kbCardHeader}>
@@ -3572,9 +4633,10 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
               </p>
             ) : (
               filteredKbArticles.map(article => {
-                const isLinked = knowledgebaseArticles.includes(
-                  article.articleTitle
-                )
+                // By id, like the Linked section and the Link button: a
+                // title can name two articles, and this form's own link
+                // shows before the host's labels refresh.
+                const isLinked = linkedArticleIds.includes(article._id)
                 return (
                   <div
                     key={article._id}
@@ -3583,10 +4645,8 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                     aria-label={`View article: ${article.articleTitle}${
                       isLinked ? ' (linked)' : ''
                     }`}
-                    onClick={() => setSelectedArticleForView(article)}
-                    onKeyDown={activateOnKey(() =>
-                      setSelectedArticleForView(article)
-                    )}
+                    onClick={() => viewArticle(article)}
+                    onKeyDown={activateOnKey(() => viewArticle(article))}
                     className={cssStyles.kbArticleCard}
                     data-linked={isLinked ? 'true' : undefined}
                   >
@@ -3653,13 +4713,32 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
               >
                 Resolution Information
               </div>
+              {resolutionWrite.error && (
+                <div role="alert" className={cssStyles.errorBanner}>
+                  {resolutionWrite.error}
+                </div>
+              )}
               {!isEditingResolution && canEditCompanyFields && (
                 <button
                   data-action="edit"
-                  onClick={() => setIsEditingResolution(true)}
-                  className={cssStyles.notesEditButton}
+                  onClick={() => {
+                    // A pending write settles first, as for the sidebar's
+                    // Edit: landing later, it closed this editor (code
+                    // review round 29 of goobs-frontend#87).
+                    if (resolutionWrite.isPending()) return
+                    // The editor opens on the saved resolution, with no
+                    // message left from the last save (like every editor).
+                    resolutionWrite.setError(null)
+                    resolutionField.reset()
+                    setIsEditingResolution(true)
+                  }}
+                  disabled={resolutionWrite.pending}
+                  className={cx(
+                    cssStyles.notesEditButton,
+                    resolutionWrite.pending && cssStyles.buttonDisabled
+                  )}
                 >
-                  {resolutionWriteup ? 'Edit Resolution' : '+ Add Resolution'}
+                  {hasSavedResolution ? 'Edit Resolution' : '+ Add Resolution'}
                 </button>
               )}
             </div>
@@ -3670,22 +4749,13 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 <div className={cssStyles.kbSection}>
                   <Dropdown
                     label="Reason for Case Being Opened"
-                    value={resolutionReason}
-                    onChange={value => setResolutionReason(value)}
-                    options={[
-                      { value: 'Technical Issue', _id: 'technical' },
-                      { value: 'Billing Question', _id: 'billing' },
-                      { value: 'Feature Request', _id: 'feature' },
-                      { value: 'Account Access', _id: 'access' },
-                      { value: 'Training/How-To', _id: 'training' },
-                      { value: 'Bug Report', _id: 'bug' },
-                      { value: 'Configuration Change', _id: 'config' },
-                      { value: 'Integration Issue', _id: 'integration' },
-                      { value: 'Performance Problem', _id: 'performance' },
-                      { value: 'Security Concern', _id: 'security' },
-                      { value: 'Other', _id: 'other' },
-                    ]}
-                    styles={{ theme: 'sacred' }}
+                    value={resolutionDraft.reason}
+                    onChange={value => setResolutionDraft({ reason: value })}
+                    options={RESOLUTION_REASONS}
+                    styles={{
+                      theme: 'sacred',
+                      disabled: resolutionWrite.pending,
+                    }}
                   />
                 </div>
 
@@ -3693,21 +4763,15 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 <div className={cssStyles.kbSection}>
                   <Dropdown
                     label="Anything We Can Do to Prevent This?"
-                    value={resolutionPrevention}
-                    onChange={value => setResolutionPrevention(value)}
-                    options={[
-                      { value: 'Better Documentation', _id: 'docs' },
-                      { value: 'Improved Training', _id: 'training' },
-                      { value: 'Product Enhancement', _id: 'product' },
-                      { value: 'Process Improvement', _id: 'process' },
-                      { value: 'Communication Update', _id: 'communication' },
-                      { value: 'Automation Opportunity', _id: 'automation' },
-                      { value: 'UI/UX Improvement', _id: 'uiux' },
-                      { value: 'Not Preventable', _id: 'not-preventable' },
-                      { value: 'Already Addressed', _id: 'addressed' },
-                      { value: 'Under Investigation', _id: 'investigating' },
-                    ]}
-                    styles={{ theme: 'sacred' }}
+                    value={resolutionDraft.prevention}
+                    onChange={value =>
+                      setResolutionDraft({ prevention: value })
+                    }
+                    options={RESOLUTION_PREVENTIONS}
+                    styles={{
+                      theme: 'sacred',
+                      disabled: resolutionWrite.pending,
+                    }}
                   />
                 </div>
 
@@ -3715,17 +4779,13 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 <div className={cssStyles.kbSection}>
                   <Dropdown
                     label="Is This a Recurring Issue With This Customer?"
-                    value={resolutionRecurring}
-                    onChange={value => setResolutionRecurring(value)}
-                    options={[
-                      { value: 'No - First Time', _id: 'first-time' },
-                      { value: 'Yes - Second Occurrence', _id: 'second' },
-                      { value: 'Yes - Recurring (3+ times)', _id: 'recurring' },
-                      { value: 'Yes - Chronic Issue', _id: 'chronic' },
-                      { value: 'Related to Previous Case', _id: 'related' },
-                      { value: 'Unknown', _id: 'unknown' },
-                    ]}
-                    styles={{ theme: 'sacred' }}
+                    value={resolutionDraft.recurring}
+                    onChange={value => setResolutionDraft({ recurring: value })}
+                    options={RESOLUTION_RECURRING}
+                    styles={{
+                      theme: 'sacred',
+                      disabled: resolutionWrite.pending,
+                    }}
                   />
                 </div>
 
@@ -3739,8 +4799,11 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                   </label>
                   <textarea
                     id="resolution-writeup"
-                    value={resolutionWriteup}
-                    onChange={e => setResolutionWriteup(e.target.value)}
+                    value={resolutionDraft.writeup}
+                    onChange={e =>
+                      setResolutionDraft({ writeup: e.target.value })
+                    }
+                    readOnly={resolutionWrite.pending}
                     placeholder="Describe how this case was resolved, what steps were taken, and any follow-up actions needed..."
                     className={cssStyles.resolutionTextarea}
                   />
@@ -3750,33 +4813,61 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 <div className={cssStyles.formActionsRight}>
                   <button
                     data-action="cancel"
-                    onClick={() => setIsEditingResolution(false)}
+                    onClick={() => {
+                      resolutionWrite.setError(null)
+                      resolutionField.reset()
+                      setIsEditingResolution(false)
+                    }}
+                    disabled={resolutionWrite.pending}
                     className={cssStyles.smallCancelButton}
                   >
                     Cancel
                   </button>
                   <button
                     data-action="save"
-                    onClick={() => {
+                    disabled={resolutionWrite.pending}
+                    onClick={async () => {
                       if (!canEditCompanyFields) return
-                      // Save resolution data - this would call onEdit with resolution fields
-                      onEdit({
-                        resolutionReason,
-                        resolutionPrevention,
-                        resolutionRecurring,
-                        resolutionWriteup,
-                      })
-
-                      // Log case update for resolution
-                      logCaseUpdate(
-                        'resolution_update',
-                        `Updated resolution: ${resolutionReason || 'No reason specified'}`,
-                        'resolution',
-                        undefined,
-                        `Reason: ${resolutionReason}, Prevention: ${resolutionPrevention}, Recurring: ${resolutionRecurring}`
+                      // Nothing changed: no write and no history entry, the
+                      // editor closes (code review round 17 of
+                      // goobs-frontend#87).
+                      if (!resolutionField.dirty) {
+                        resolutionWrite.setError(null)
+                        resolutionField.reset()
+                        setIsEditingResolution(false)
+                        return
+                      }
+                      // Exactly what this Save sends becomes the saved
+                      // resolution (the editor is read-only meanwhile).
+                      const sent = resolutionField.value
+                      const since = resolutionField.writeStart
+                      await resolutionWrite.run(
+                        () =>
+                          onEdit({
+                            resolutionReason: sent.reason,
+                            resolutionPrevention: sent.prevention,
+                            resolutionRecurring: sent.recurring,
+                            resolutionWriteup: sent.writeup,
+                          }),
+                        context => {
+                          resolutionField.commit(sent, { since })
+                          // The write succeeded: close the editor first, so
+                          // a history failure cannot invite a duplicate save.
+                          if (context.current) setIsEditingResolution(false)
+                          const reason = resolutionName(
+                            RESOLUTION_REASONS,
+                            sent.reason
+                          )
+                          logCaseUpdate(
+                            context.report,
+                            'resolution_update',
+                            `Updated resolution: ${reason || 'No reason specified'}`,
+                            'resolution',
+                            undefined,
+                            `Reason: ${reason}, Prevention: ${resolutionName(RESOLUTION_PREVENTIONS, sent.prevention)}, Recurring: ${resolutionName(RESOLUTION_RECURRING, sent.recurring)}`
+                          )
+                        }
                       )
-
-                      setIsEditingResolution(false)
                     }}
                     className={cssStyles.resolutionSaveButton}
                   >
@@ -3784,43 +4875,52 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                   </button>
                 </div>
               </>
-            ) : resolutionWriteup || resolutionReason ? (
+            ) : hasSavedResolution ? (
               /* Display saved resolution */
               <>
-                {resolutionReason && (
+                {savedResolution.reason && (
                   <div className={cssStyles.resolutionFieldBlock}>
                     <div className={cssStyles.resolutionFieldLabel}>
                       Reason for Case
                     </div>
                     <div className={cssStyles.resolutionFieldValue}>
-                      {resolutionReason}
+                      {resolutionName(
+                        RESOLUTION_REASONS,
+                        savedResolution.reason
+                      )}
                     </div>
                   </div>
                 )}
 
-                {resolutionPrevention && (
+                {savedResolution.prevention && (
                   <div className={cssStyles.resolutionFieldBlock}>
                     <div className={cssStyles.resolutionFieldLabel}>
                       Prevention
                     </div>
                     <div className={cssStyles.resolutionFieldValue}>
-                      {resolutionPrevention}
+                      {resolutionName(
+                        RESOLUTION_PREVENTIONS,
+                        savedResolution.prevention
+                      )}
                     </div>
                   </div>
                 )}
 
-                {resolutionRecurring && (
+                {savedResolution.recurring && (
                   <div className={cssStyles.resolutionFieldBlock}>
                     <div className={cssStyles.resolutionFieldLabel}>
                       Recurring Issue
                     </div>
                     <div className={cssStyles.resolutionFieldValue}>
-                      {resolutionRecurring}
+                      {resolutionName(
+                        RESOLUTION_RECURRING,
+                        savedResolution.recurring
+                      )}
                     </div>
                   </div>
                 )}
 
-                {resolutionWriteup && (
+                {savedResolution.writeup && (
                   <div className={cssStyles.resolutionFieldBlock}>
                     <div
                       className={cx(
@@ -3831,7 +4931,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                       Resolution Details
                     </div>
                     <div className={cssStyles.resolutionDetailsBox}>
-                      {resolutionWriteup}
+                      {savedResolution.writeup}
                     </div>
                   </div>
                 )}
@@ -3868,6 +4968,15 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
       {renderSidebar()}
 
       <div className={cssStyles.mainContent}>
+        {/* The sidebar Save reports here: always mounted, so its refusal is
+            announced and visible even while the sidebar is collapsed. The KB
+            link and the resolution report inside their own views, so a
+            message never shows over another tab without its context. */}
+        {editWrite.error && (
+          <div role="alert" className={cssStyles.errorBanner}>
+            {editWrite.error}
+          </div>
+        )}
         {/* Tabs — real WAI-ARIA tablist: native <button role="tab">s with
             aria-selected, roving tabindex, and arrow/Home/End keyboard nav.
             (They were onClick <div>s: unfocusable, unoperable by keyboard —
@@ -3888,8 +4997,8 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                     ? 'Scheduling'
                     : tabKey === 'knowledgeBase'
                       ? `Knowledgebase${
-                          knowledgebaseArticles.length > 0
-                            ? ` (${knowledgebaseArticles.length})`
+                          shownArticles.length > 0
+                            ? ` (${shownArticles.length})`
                             : ''
                         }`
                       : tabKey === 'resolution'

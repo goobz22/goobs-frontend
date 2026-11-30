@@ -54,15 +54,17 @@ const barrelSource = readFileSync(`${ROOT}/src/index.ts`, 'utf8')
 const exportNames = new Set<string>()
 const defaultAliasDir = new Map<string, string>()
 for (const match of barrelSource.matchAll(/export\s*\{([^}]+)\}\s*from\s*['"]([^'"]+)['"]/g)) {
-  const fromPath = match[2]
-  for (let name of match[1].split(',')) {
+  // Both groups are required by the pattern, so a match always carries them.
+  const [, nameList, fromPath] = match
+  if (nameList === undefined || fromPath === undefined) continue
+  for (let name of nameList.split(',')) {
     name = name.trim()
     if (!name || name.startsWith('type ')) continue
     const isDefaultAlias = /^default as\s+/.test(name)
     name = name.replace(/^default as\s+/, '')
     // `X as Y` re-export: the public name is Y
     const aliased = name.match(/^\w+\s+as\s+(\w+)$/)
-    const publicName = aliased ? aliased[1] : name
+    const publicName = aliased?.[1] ?? name
     exportNames.add(publicName)
     if (isDefaultAlias) {
       const moduleDir = path
@@ -152,10 +154,11 @@ for (const story of storyFiles) {
   const titleMatch = fileText
     .get(story)!
     .match(/title:\s*['"`]([^'"`]*\/[^'"`]+)['"`]/)
-  if (!titleMatch) continue
-  const owners = titleOwners.get(titleMatch[1]) || []
+  const title = titleMatch?.[1]
+  if (title === undefined) continue
+  const owners = titleOwners.get(title) || []
   owners.push(story.replace(`${ROOT}/`, ''))
-  titleOwners.set(titleMatch[1], owners)
+  titleOwners.set(title, owners)
 }
 const duplicateTitles = [...titleOwners.entries()].filter(([, owners]) => owners.length > 1)
 

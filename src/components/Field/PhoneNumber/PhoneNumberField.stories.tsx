@@ -126,7 +126,7 @@ export const CustomColors: Story = {
   render: () => (
     <PhoneNumberFieldWithState
       label="Custom Styled Phone"
-      placeholder="(555) 123-4567"
+      placeholder="555-123-4567"
       styles={{
         theme: 'light',
         backgroundColor: 'rgba(240, 248, 255, 0.95)',
@@ -146,7 +146,7 @@ export const NeonStyle: Story = {
   render: () => (
     <PhoneNumberFieldWithState
       label="Neon Phone Input"
-      placeholder="(555) 123-4567"
+      placeholder="555-123-4567"
       styles={{
         theme: 'dark',
         backgroundColor: 'rgba(0, 0, 0, 0.9)',
@@ -174,7 +174,7 @@ export const CustomLayout: Story = {
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
       <PhoneNumberFieldWithState
         label="Large Padding"
-        placeholder="(555) 123-4567"
+        placeholder="555-123-4567"
         styles={{
           theme: 'light',
           padding: '24px',
@@ -218,7 +218,7 @@ export const CustomTypography: Story = {
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
       <PhoneNumberFieldWithState
         label="Large Text"
-        placeholder="(555) 123-4567"
+        placeholder="555-123-4567"
         styles={{
           theme: 'light',
           fontSize: '20px',
@@ -239,7 +239,7 @@ export const CustomTypography: Story = {
       />
       <PhoneNumberFieldWithState
         label="Small & Light"
-        placeholder="(555) 123-4567"
+        placeholder="555-123-4567"
         styles={{
           theme: 'light',
           fontSize: '14px',
@@ -323,7 +323,7 @@ export const RequiredFields: Story = {
       >
         <PhoneNumberFieldWithState
           label="Required Phone"
-          placeholder="(555) 123-4567"
+          placeholder="555-123-4567"
           required
           styles={{ theme: 'light' }}
         />
@@ -383,7 +383,7 @@ export const ComprehensiveShowcase: Story = {
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
           <PhoneNumberFieldWithState
             label="Basic Phone"
-            placeholder="(555) 123-4567"
+            placeholder="555-123-4567"
             styles={{ theme: 'light' }}
           />
           <PhoneNumberFieldWithState
@@ -410,7 +410,7 @@ export const ComprehensiveShowcase: Story = {
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
           <PhoneNumberFieldWithState
             label="Basic Dark"
-            placeholder="(555) 123-4567"
+            placeholder="555-123-4567"
             styles={{ theme: 'dark' }}
           />
           <PhoneNumberFieldWithState
@@ -424,7 +424,7 @@ export const ComprehensiveShowcase: Story = {
           />
           <PhoneNumberFieldWithState
             label="Large Size"
-            placeholder="(555) 123-4567"
+            placeholder="555-123-4567"
             styles={{
               theme: 'dark',
               fontSize: '18px',
@@ -483,7 +483,7 @@ export const ComprehensiveShowcase: Story = {
           >
             <PhoneNumberFieldWithState
               label="Neon Style"
-              placeholder="(555) 123-4567"
+              placeholder="555-123-4567"
               styles={{
                 theme: 'dark',
                 backgroundColor: 'rgba(0, 0, 0, 0.95)',
@@ -498,7 +498,7 @@ export const ComprehensiveShowcase: Story = {
           </div>
           <PhoneNumberFieldWithState
             label="Soft Rounded"
-            placeholder="(555) 123-4567"
+            placeholder="555-123-4567"
             styles={{
               theme: 'light',
               backgroundColor: 'rgba(249, 250, 251, 1)',
@@ -510,7 +510,7 @@ export const ComprehensiveShowcase: Story = {
           />
           <PhoneNumberFieldWithState
             label="Minimal"
-            placeholder="(555) 123-4567"
+            placeholder="555-123-4567"
             styles={{
               theme: 'light',
               backgroundColor: 'rgba(255, 255, 255, 1)',
@@ -585,11 +585,12 @@ const PhoneValidationDemo = () => {
   const [error, setError] = useState('')
 
   const validatePhone = (value: string) => {
-    const phoneRegex = /^\(\d{3}\) \d{3}-\d{4}$/
+    // The field emits '+1 NNN-NNN-NNNN' (onChange carries the prefix).
+    const phoneRegex = /^\+1 \d{3}-\d{3}-\d{4}$/
     if (value.trim() === '') {
       setError('Phone number is required')
     } else if (!phoneRegex.test(value)) {
-      setError('Please enter a valid phone number format: (555) 123-4567')
+      setError('Please enter all 10 digits, e.g. 555-123-4567')
     } else {
       setError('')
     }
@@ -614,7 +615,7 @@ const PhoneValidationDemo = () => {
       <h3 style={{ margin: '0 0 1rem 0' }}>Phone Number Validation</h3>
       <PhoneNumberField
         label="Phone Number"
-        placeholder="(555) 123-4567"
+        placeholder="555-123-4567"
         value={phone}
         onChange={value => {
           setPhone(value)
@@ -662,7 +663,7 @@ export const InteractionTest: Story = {
   render: () => (
     <PhoneNumberFieldWithState
       label="Test Phone Input"
-      placeholder="(555) 123-4567"
+      placeholder="555-123-4567"
       styles={{ theme: 'light' }}
     />
   ),
@@ -671,7 +672,7 @@ export const InteractionTest: Story = {
   globals: { backgrounds: { value: 'light' } },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
-    const input = canvas.getByPlaceholderText('(555) 123-4567')
+    const input = canvas.getByPlaceholderText('555-123-4567')
     const label = canvas.getByText('Test Phone Input')
 
     // Initial state
@@ -682,8 +683,9 @@ export const InteractionTest: Story = {
     await userEvent.click(input)
     await userEvent.type(input, '5551234567', { delay: 50 })
 
-    // Check that phone formatting is applied
-    await expect(input).toHaveValue('(555) 123-4567')
+    // Check that phone formatting is applied (NNN-NNN-NNNN; the +1 prefix is
+    // shown beside the input, and carried in the emitted value)
+    await expect(input).toHaveValue('555-123-4567')
   },
 }
 

@@ -44,6 +44,7 @@ import type { FieldStyleOverrides, FieldTheme } from './types'
 import { emitDiag } from '../../../utils/diag'
 import { useOptionalFormContext } from '../../Form/context'
 import { deriveRequiredFromSchema } from '../../Form/schema'
+import { fieldIdentity } from './identity'
 
 export interface FieldShellSlot {
   /**
@@ -136,8 +137,8 @@ export interface FieldShellProps {
    * `name` is set, the shell auto-derives its `error` (from the engine) and
    * `required` (from the schema) for this field — unless the consumer passes
    * an explicit `error`/`required`, which always win. Also emitted as
-   * `data-field-name` when `dataFieldName` is not set. Outside a `<Form>` this
-   * prop is inert and the shell behaves byte-for-byte as before.
+   * `data-field-name` when `dataFieldName` is not set (see `./identity`).
+   * Outside a `<Form>` the shell derives nothing from it.
    */
   name?: string | undefined
 
@@ -423,7 +424,7 @@ const FieldShell: React.FC<FieldShellProps> = ({
       data-theme={theme}
       data-state={resolvedState}
       data-field={dataField}
-      data-field-name={dataFieldName ?? name}
+      {...fieldIdentity(name, dataFieldName)}
       data-filled={filled}
       aria-disabled={disabled || undefined}
       aria-invalid={hasError || undefined}

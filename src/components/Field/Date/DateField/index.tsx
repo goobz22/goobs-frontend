@@ -4,6 +4,7 @@ import React, { useRef, useEffect } from 'react'
 import cssStyles from './DateField.module.css'
 import FieldShell, { type FieldStyleOverrides } from '../../Shell'
 import { useFieldBinding } from '../../Shell/useFieldBinding'
+import { fieldIdentity } from '../../Shell/identity'
 
 export interface DateFieldProps {
   label?: string
@@ -150,7 +151,7 @@ const DateField: React.FC<DateFieldProps> = ({
         <input
           ref={inputRef}
           id={inputId}
-          data-field-name={dataFieldName ?? name}
+          {...fieldIdentity(name, dataFieldName)}
           type="date"
           className={cssStyles.input}
           value={formatDateForInput(value || null)}

@@ -223,7 +223,7 @@
 
 /* --------------------------------------------------------------------------
    CONTENT — scrollable inner container. Replaces the runtime-injected
-   \3c style id="drawer-scrollbar-styles"> block; theme-scoped scrollbar colors
+   "drawer-scrollbar-styles" style element; theme-scoped scrollbar colors
    come straight from the old scrollbarColors map.
    -------------------------------------------------------------------------- */
 .content {

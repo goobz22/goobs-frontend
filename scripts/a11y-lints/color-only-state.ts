@@ -229,7 +229,12 @@ function offsetToLine(newlineOffsets: number[], offset: number): number {
   let hi = newlineOffsets.length
   while (lo < hi) {
     const mid = (lo + hi) >> 1
-    if (newlineOffsets[mid] < offset) lo = mid + 1
+    const at = newlineOffsets[mid]
+    if (at === undefined)
+      throw new Error(
+        `offsetToLine: index ${mid} is outside the newline index (length ${newlineOffsets.length})`
+      )
+    if (at < offset) lo = mid + 1
     else hi = mid
   }
   return lo + 1
@@ -253,6 +258,8 @@ const lint: A11yLint = {
       let m: RegExpExecArray | null
       while ((m = NATIVE_TAG_RE.exec(text))) {
         const tagName = m[1]
+        if (tagName === undefined)
+          throw new Error('NATIVE_TAG_RE matched without its tag-name group')
         const tag = readOpeningTag(text, m.index)
         if (!tag) continue
         const { body } = tag

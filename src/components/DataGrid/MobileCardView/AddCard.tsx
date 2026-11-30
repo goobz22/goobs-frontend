@@ -12,6 +12,7 @@ import ComplexTextEditor from '../../ComplexTextEditor'
 import Button from '../../Button'
 import type { ColumnDef, CompositeFieldConfig } from '../types'
 import { resolveOptionId } from '../../Field/Dropdown/optionId'
+import { columnCellIdentity } from '../../Field/Shell/identity'
 
 // Unified field definition for rendering
 interface RenderableField {
@@ -470,7 +471,7 @@ function AddCard({
             // Per-field wrapper carries the field key so tests can
             // target a specific input as
             // `[data-creation-card] [data-field-name="email"] input`.
-            data-field-name={fieldDef.field}
+            {...columnCellIdentity(fieldDef.field)}
             role="group"
             aria-labelledby={labelId}
           >

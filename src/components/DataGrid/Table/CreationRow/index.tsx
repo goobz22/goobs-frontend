@@ -26,6 +26,7 @@ import SupernetField from '../../../Field/IPAM/Supernet'
 import MACAddressField from '../../../Field/IPAM/MACAddress'
 import USDField from '../../../Field/USD'
 import CompositeFieldEditModal from '../../CompositeFieldEditModal'
+import { columnCellIdentity } from '../../../Field/Shell/identity'
 
 interface CreationRowProps {
   columns: ColumnDef[]
@@ -808,7 +809,7 @@ const CreationRow: React.FC<CreationRowProps> = ({
               // cell carries `data-field-name` so tests can target a
               // specific creation input as
               // `[data-creation-row] [data-field-name="email"] input`.
-              data-field-name={column.field}
+              {...columnCellIdentity(column.field)}
               role="gridcell"
               style={{
                 verticalAlign: isComposite ? 'top' : 'middle',

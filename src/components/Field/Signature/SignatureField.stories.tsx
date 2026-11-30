@@ -137,25 +137,46 @@ const SIGNED_PNG =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYGAAAAAEAAH2FzhVAAAAAElFTkSuQmCC'
 
 /**
+ * A SignatureField that owns its value, starting at `initialValue`; every
+ * other prop passes through. `readout` adds a line below the pad saying
+ * whether a signature is present.
+ */
+function StatefulSignature({
+  initialValue = '',
+  readout = false,
+  ...field
+}: Omit<React.ComponentProps<typeof SignatureField>, 'value' | 'onChange'> & {
+  initialValue?: string
+  readout?: boolean
+}) {
+  const [value, setValue] = useState(initialValue)
+  const pad = <SignatureField {...field} value={value} onChange={setValue} />
+  if (!readout) return pad
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+      {pad}
+      <div style={{ fontSize: '0.75rem', color: '#333' }}>
+        {value ? 'signature present' : 'no signature'}
+      </div>
+    </div>
+  )
+}
+
+/**
  * Empty + required. The canvas exposes an accessible name of
  * "Signature, required, no signature, draw to sign" and is reachable by Tab
  * (focus ring visible). The Clear button is disabled until a stroke exists.
  */
 export const RequiredEmpty: Story = {
   name: 'Required (empty — keyboard-focusable, stateful name)',
-  render: () => {
-    const [value, setValue] = useState('')
-    return (
-      <SignatureField
-        label="Signature"
-        required
-        value={value}
-        onChange={setValue}
-        helperText="Draw above with a mouse, pen, or finger."
-        styles={{ theme: 'light' }}
-      />
-    )
-  },
+  render: () => (
+    <StatefulSignature
+      label="Signature"
+      required
+      helperText="Draw above with a mouse, pen, or finger."
+      styles={{ theme: 'light' }}
+    />
+  ),
   globals: { backgrounds: { value: 'light' } },
   // Locks the stateful accessible name (WCAG 1.1.1 / 4.1.2): the pointer-only
   // canvas exposes required-ness AND empty-ness through its name (aria-required
@@ -182,23 +203,15 @@ export const RequiredEmpty: Story = {
  */
 export const Prefilled: Story = {
   name: 'Prefilled / signed (edit mode)',
-  render: () => {
-    const [value, setValue] = useState<string>(SIGNED_PNG)
-    return (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-        <SignatureField
-          label="Signature"
-          value={value}
-          onChange={setValue}
-          helperText="An existing signature is loaded; clear to re-sign."
-          styles={{ theme: 'light' }}
-        />
-        <div style={{ fontSize: '0.75rem', color: '#333' }}>
-          {value ? 'signature present' : 'no signature'}
-        </div>
-      </div>
-    )
-  },
+  render: () => (
+    <StatefulSignature
+      initialValue={SIGNED_PNG}
+      readout
+      label="Signature"
+      helperText="An existing signature is loaded; clear to re-sign."
+      styles={{ theme: 'light' }}
+    />
+  ),
   globals: { backgrounds: { value: 'light' } },
   // Edit-mode signed state must surface through the accessible name so an AT
   // user perceives a signature already exists (WCAG 1.1.1 / 4.1.2).
@@ -221,19 +234,14 @@ export const Prefilled: Story = {
  */
 export const WithError: Story = {
   name: 'Error (aria-invalid + associated alert text)',
-  render: () => {
-    const [value, setValue] = useState('')
-    return (
-      <SignatureField
-        label="Signature"
-        required
-        value={value}
-        onChange={setValue}
-        error="Signature is required"
-        styles={{ theme: 'light' }}
-      />
-    )
-  },
+  render: () => (
+    <StatefulSignature
+      label="Signature"
+      required
+      error="Signature is required"
+      styles={{ theme: 'light' }}
+    />
+  ),
   globals: { backgrounds: { value: 'light' } },
 }
 
@@ -275,18 +283,13 @@ export const Disabled: Story = {
  */
 export const CaptureAnnouncement: Story = {
   name: 'Announce: signature captured (interaction)',
-  render: () => {
-    const [value, setValue] = useState('')
-    return (
-      <SignatureField
-        label="Signature"
-        value={value}
-        onChange={setValue}
-        helperText="Drawing a stroke announces “Signature captured.”"
-        styles={{ theme: 'light' }}
-      />
-    )
-  },
+  render: () => (
+    <StatefulSignature
+      label="Signature"
+      helperText="Drawing a stroke announces “Signature captured.”"
+      styles={{ theme: 'light' }}
+    />
+  ),
   globals: { backgrounds: { value: 'light' } },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
@@ -314,18 +317,14 @@ export const CaptureAnnouncement: Story = {
  */
 export const ClearAnnouncement: Story = {
   name: 'Announce: signature cleared (interaction)',
-  render: () => {
-    const [value, setValue] = useState<string>(SIGNED_PNG)
-    return (
-      <SignatureField
-        label="Signature"
-        value={value}
-        onChange={setValue}
-        helperText="Clearing announces “Signature cleared.”"
-        styles={{ theme: 'light' }}
-      />
-    )
-  },
+  render: () => (
+    <StatefulSignature
+      initialValue={SIGNED_PNG}
+      label="Signature"
+      helperText="Clearing announces “Signature cleared.”"
+      styles={{ theme: 'light' }}
+    />
+  ),
   globals: { backgrounds: { value: 'light' } },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)

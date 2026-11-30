@@ -18,8 +18,12 @@
  *   - severity hex #ef4444 / #f59e0b / #22c55e    -> var(--goobs-danger) /
  *     var(--goobs-warn) / var(--goobs-success) (+ their -bg / -border tokens).
  *
- * src/styles/global.css is EXEMPT below because it is the single source of
- * truth that defines every one of these literals.
+ * The token-literal rule (the override below) covers every stylesheet,
+ * src/styles/global.css included: that file defines each literal as a
+ * --goobs-* custom property, which the rule does not guard, so the token
+ * definitions pass and a raw literal in a guarded property there still reds.
+ * No file is exempt from any rule: no override turns a rule off
+ * (scripts/lint-no-suppressions.ts reds on a file-scoped null or false).
  */
 
 const disallowedValuePatterns = [
@@ -57,36 +61,18 @@ const config = {
     'node_modules/**',
     'dist/**',
     'storybook-static/**',
-    // EXEMPT: global.css is the single source of truth that DEFINES every one
-    // of the forbidden literals (the --goobs-* token declarations). Linting it
-    // against the disallowed-list would flag its own definitions.
-    'src/styles/global.css',
-    // ---------------------------------------------------------------------
-    // In-flight component directories — under active concurrent edit by
-    // another agent/human at the time this config landed. They still contain
-    // raw literals pending their own tokenization pass; linting them here
-    // would either falsely fail the build or force edits to dirty files we
-    // are not allowed to touch. Deferred pending concurrent work; remove each
-    // entry once that directory's tokenization is committed.
-    // ---------------------------------------------------------------------
-    'src/components/Card/**',
-    'src/components/Field/USD/**',
-    'src/components/Field/Text/**',
-    'src/components/Button/SaveButton/**',
-    'src/components/EmptyState/**',
-    'src/components/Panel/**',
-    'src/components/SacredGlyphFrame/**',
-    'src/components/DetailField/**',
-    'src/components/FieldGrid/**',
-    'src/components/FileDropzone/**',
-    'src/components/ListItemCard/**',
-    // ProgressBar.module.css is git-dirty (under active concurrent edit) and
-    // its sacred gradient steps through #f59e0b as a gold-shade stop; deferred
-    // pending concurrent work — cannot edit a dirty file. Remove once committed.
-    'src/components/ProgressBar/ProgressBar.module.css',
+    // Build output only. Every authored stylesheet is linted: no file or
+    // directory is exempt (the old "in-flight" directory list was removed
+    // once its tokenization landed; global.css gets every rule too).
   ],
   overrides: [
     {
+      // Every stylesheet, global.css included. global.css DEFINES each literal
+      // as a --goobs-* custom property, and a custom property is not one of
+      // the guarded properties, so the definitions pass while a raw literal in
+      // a real `color:` / `box-shadow:` there still reds. (A negated glob
+      // cannot carve a file out here: stylelint ORs the `files` list, so
+      // '!x' matches every OTHER file and x still matches 'src/**/*.css'.)
       files: ['src/**/*.css'],
       rules: {
         'declaration-property-value-disallowed-list': [
@@ -154,6 +140,10 @@ const config = {
     // `composes:` values are case-sensitive CLASS NAMES — the lower-case
     // autofix corrupts them into dangling references that break the build.
     'value-keyword-case': ['lower', { ignoreProperties: ['composes'] }],
+
+    // `(max-width: 768px)` parses in every browser; the range form
+    // `(width <= 768px)` is dropped whole by Safari < 16.4 (iOS 15, 16.0-16.3).
+    'media-feature-range-notation': 'prefix',
   },
 };
 

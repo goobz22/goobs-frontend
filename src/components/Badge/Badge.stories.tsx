@@ -1151,6 +1151,39 @@ export const MutedByDefault: Story = {
   },
 }
 
+/** The bell and its count for LiveCountUpdate; each click adds one. */
+function LiveCountUpdateRender() {
+  const [count, setCount] = React.useState(1)
+  return (
+    <Badge
+      content={String(count)}
+      ariaLabel={`${count} unread notifications`}
+      ariaLive="polite"
+      styles={{ backgroundColor: '#d32f2f', color: 'white' }}
+    >
+      <button
+        type="button"
+        onClick={() => setCount(current => current + 1)}
+        style={{
+          width: '48px',
+          height: '48px',
+          backgroundColor: '#1976d2',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          borderRadius: '50%',
+          color: 'white',
+          fontSize: '14px',
+          border: 'none',
+          cursor: 'pointer',
+        }}
+      >
+        Bell
+      </button>
+    </Badge>
+  )
+}
+
 /**
  * A notification count that updates after render. Announcements are OPT-IN, so
  * this badge explicitly sets `ariaLive="polite"`: as a `role="status"` /
@@ -1160,37 +1193,7 @@ export const MutedByDefault: Story = {
  */
 export const LiveCountUpdate: Story = {
   name: 'Accessibility/Live Count Update',
-  render: () => {
-    const [count, setCount] = React.useState(1)
-    return (
-      <Badge
-        content={String(count)}
-        ariaLabel={`${count} unread notifications`}
-        ariaLive="polite"
-        styles={{ backgroundColor: '#d32f2f', color: 'white' }}
-      >
-        <button
-          type="button"
-          onClick={() => setCount(current => current + 1)}
-          style={{
-            width: '48px',
-            height: '48px',
-            backgroundColor: '#1976d2',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            borderRadius: '50%',
-            color: 'white',
-            fontSize: '14px',
-            border: 'none',
-            cursor: 'pointer',
-          }}
-        >
-          Bell
-        </button>
-      </Badge>
-    )
-  },
+  render: () => <LiveCountUpdateRender />,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
     const badge = canvas.getByRole('status')

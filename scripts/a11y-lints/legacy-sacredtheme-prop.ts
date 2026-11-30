@@ -39,16 +39,20 @@ const REQUIRED_MEMBER = /\bsacredtheme\s*:\s*boolean\b(?!\s*=)/
  * declaration; stops at the first code/blank line so a far-away tag can't leak.
  */
 function isDeprecated(lines: string[], i: number): boolean {
-  if (/@deprecated/.test(lines[i])) return true
-  for (let j = i - 1; j >= 0; j--) {
-    const t = lines[j].trim()
+  const declaration = lines[i]
+  if (declaration === undefined)
+    throw new Error(`isDeprecated: line index ${i} is outside the file (${lines.length} lines)`)
+  if (/@deprecated/.test(declaration)) return true
+  // The lines above the declaration, nearest first.
+  for (const above of lines.slice(0, i).reverse()) {
+    const t = above.trim()
     const isComment =
       t.startsWith('*') ||
       t.startsWith('//') ||
       t.startsWith('/*') ||
       t.endsWith('*/')
     if (!isComment) break
-    if (/@deprecated/.test(lines[j])) return true
+    if (/@deprecated/.test(above)) return true
   }
   return false
 }

@@ -21,6 +21,7 @@ const meta: Meta<typeof SaveButton> = {
     label: { control: 'text' },
     pendingLabel: { control: 'text' },
     completedLabel: { control: 'text' },
+    unknownLabel: { control: 'text' },
     failedLabel: { control: 'text' },
     outcome: { control: 'select', options: [undefined, 'success', 'error'] },
     subject: { control: 'text' },
@@ -72,14 +73,21 @@ export const Pending: Story = {
  * heard "Saving…" but never that the save concluded. The toggle drives a real
  * `pending` transition in both directions so both announcements are asserted.
  */
-const BusyLifecycleDemo: React.FC = () => {
+const BusyLifecycleDemo: React.FC<{ outcome?: 'success' | 'error' }> = ({
+  outcome,
+}) => {
   const [pending, setPending] = useState(false)
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
       <button type="button" onClick={() => setPending(p => !p)}>
         toggle pending
       </button>
-      <SaveButton valid pending={pending} subject="contract" />
+      <SaveButton
+        valid
+        pending={pending}
+        {...(outcome === undefined ? {} : { outcome })}
+        subject="contract"
+      />
     </div>
   )
 }
@@ -93,7 +101,7 @@ const BusyLifecycleDemo: React.FC = () => {
  */
 export const CompletionAnnounced: Story = {
   name: 'Busy lifecycle announced (start + completion)',
-  render: () => <BusyLifecycleDemo />,
+  render: () => <BusyLifecycleDemo outcome="success" />,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
     const status = canvas.getByRole('status')
@@ -186,9 +194,26 @@ export const FailureAnnouncesNoCompletion: Story = {
     await expect(status).toBeEmptyDOMElement()
 
     // The caller's alert is what a screen reader hears instead.
-    await expect(canvas.getByRole('alert')).toHaveTextContent(
-      /Could not save/
-    )
+    await expect(canvas.getByRole('alert')).toHaveTextContent(/Could not save/)
+  },
+}
+
+/**
+ * Finishing an attempt with no reported outcome must not claim that data saved.
+ * Both busy edges remain audible; explicit success alone announces completion.
+ */
+export const UnknownOutcomeFinishesNeutrally: Story = {
+  name: 'Unknown outcome finishes without claiming success',
+  render: () => <BusyLifecycleDemo />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const status = canvas.getByRole('status')
+    const toggle = canvas.getByRole('button', { name: 'toggle pending' })
+    await userEvent.click(toggle)
+    await expect(status).toHaveTextContent('Saving…')
+    await userEvent.click(toggle)
+    await expect(status).toHaveTextContent('Save attempt finished')
+    await expect(status).not.toHaveTextContent('Save complete')
   },
 }
 
@@ -218,7 +243,7 @@ export const FailureWithCustomLabel: Story = {
 
 /**
  * The success edge is unchanged: `outcome="success"` announces `completedLabel`
- * exactly as an outcome-less caller does, so adding the prop breaks nobody.
+ * while a caller that reports no outcome receives only a neutral end cue.
  */
 export const SuccessStillAnnouncesCompletion: Story = {
   name: 'Successful save still announces completion',

@@ -5,6 +5,7 @@ import type { FormFieldStyles } from '../Field/Shell/types'
 import { useFieldBinding } from '../Field/Shell/useFieldBinding'
 import { useOptionalFormContext } from '../Form/context'
 import cssStyles from './Select.module.css'
+import { fieldIdentity } from '../Field/Shell/identity'
 
 /** Styling contract for the `styles` prop — FormFieldStyles plus Select-specific keys. */
 export interface SelectStyles extends FormFieldStyles {
@@ -176,7 +177,7 @@ const Select: React.FC<SelectProps> = ({
       className={rootClassName}
       data-theme={theme}
       data-component="Select"
-      data-field-name={dataFieldName ?? name}
+      {...fieldIdentity(name, dataFieldName)}
       data-filled={hasValue ? 'true' : undefined}
       data-error={hasError ? 'true' : undefined}
       data-helper-error={hasHelperError ? 'true' : undefined}

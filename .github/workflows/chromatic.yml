@@ -1,6 +1,6 @@
 # CI for the story+JSDoc program (docs/audits/story-jsdoc-standard-proposal.md §4.5).
 # Regression gates include unit tests, browser checks and Storybook plays:
-#   typecheck (root + stories) → lint:all (oxlint, stylelint, story rules,
+#   typecheck (root, stories, scripts) → lint:all (oxlint, stylelint, story rules,
 #   coverage, contract guards and unit tests) → library build → browser tests →
 #   storybook build → Chromatic visual regression.
 #
@@ -50,7 +50,7 @@ jobs:
       - name: Install browser for runtime regressions
         run: bunx playwright install --with-deps chromium
 
-      - name: Component browser regressions and severity Storybook interactions
+      - name: Component browser regressions and every story play function
         run: bun run test:browser
 
       - name: Build Storybook

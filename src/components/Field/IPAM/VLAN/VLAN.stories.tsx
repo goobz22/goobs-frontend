@@ -374,7 +374,8 @@ export const KeyboardSteppers: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
-    const input = canvas.getByRole('textbox', { name: 'VLAN ID' })
+    // A stepped numeric input: role="spinbutton" with its value and bounds.
+    const input = canvas.getByRole('spinbutton', { name: 'VLAN ID' })
     const increase = canvas.getByRole('button', { name: 'Increase VLAN ID' })
     const decrease = canvas.getByRole('button', { name: 'Decrease VLAN ID' })
 

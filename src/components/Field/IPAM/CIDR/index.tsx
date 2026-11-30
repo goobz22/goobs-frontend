@@ -6,6 +6,7 @@ import FieldShell, { type FieldStyleOverrides } from '../../Shell'
 import { useFieldBinding } from '../../Shell/useFieldBinding'
 import ArrowDropUpIcon from '../../../Icons/ArrowDropUp'
 import ArrowDropDownIcon from '../../../Icons/ArrowDropDown'
+import { fieldIdentity } from '../../Shell/identity'
 
 export interface CIDRFieldProps {
   initialValue?: string
@@ -297,7 +298,7 @@ const CIDRField: React.FC<CIDRFieldProps> = ({
             <input
               ref={inputRef}
               id={inputId}
-              data-field-name={dataFieldName ?? name}
+              {...fieldIdentity(name, dataFieldName)}
               autoComplete={autoComplete}
               value={`/${currentValue}`}
               disabled={disabled}

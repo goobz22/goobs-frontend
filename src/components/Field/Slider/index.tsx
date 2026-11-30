@@ -4,6 +4,7 @@ import React, { useCallback, useRef, useEffect } from 'react'
 import cssStyles from './Slider.module.css'
 import FieldShell, { type FieldStyleOverrides } from '../Shell'
 import { useFieldBinding } from '../Shell/useFieldBinding'
+import { innerControlIdentity } from '../Shell/identity'
 
 export interface SliderProps {
   /**
@@ -151,7 +152,7 @@ const Slider: React.FC<SliderProps> = ({
           type="range"
           id={inputId}
           name={name}
-          data-field-name={dataFieldName}
+          {...innerControlIdentity(dataFieldName)}
           min={min}
           max={max}
           step={step}

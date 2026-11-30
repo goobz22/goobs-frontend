@@ -236,6 +236,14 @@ All components are built with mobile-first responsive design principles, ensurin
 - **Keyboard Navigation** - Complete keyboard support for all interactive components
 - **Performance Optimized** - Lazy loading, code splitting, and optimized bundle sizes
 
+### Browser support
+
+The stylesheet (`goobs-frontend/styles`) supports Chrome and Edge 111+,
+Firefox 121+, and Safari 16.2+ (iOS 16.2+): the browsers with `color-mix()`
+and `:has()`, the newest CSS it relies on. Breakpoints use the `min-width`/`max-width` form,
+which every browser parses (the range form `width <= …` is dropped whole by
+Safari before 16.4). The build's `cssTarget` (vite.config.ts) is this floor.
+
 ### 🚀 Modern React Patterns
 
 - **Hooks-Based** - Built with modern React hooks and functional components

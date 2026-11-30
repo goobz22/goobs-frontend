@@ -1,5 +1,5 @@
 /** W-977: real ticket controls, real promises, both viewer roles. */
-import { strict as assert } from 'node:assert'
+import assert from 'node:assert/strict'
 import { browserFixture, fixtureImport } from './browser-fixture'
 
 const fixture = await browserFixture(`
@@ -106,6 +106,9 @@ cases.push([
   async () => {
     await page.goto(fixture.url)
     await page.getByRole('button', { name: 'Edit', exact: true }).click()
+    // A real change: a Save with nothing changed writes nothing at all.
+    await page.getByRole('combobox', { name: /^Region/ }).click()
+    await page.getByRole('option', { name: 'Europe', exact: true }).click()
     await page.getByRole('button', { name: 'Save', exact: true }).click()
     const edit = JSON.parse(
       (await page
@@ -113,6 +116,7 @@ cases.push([
         .getAttribute('data-general-edit'))!
     )
     assert.ok(edit, 'general edit callback was called')
+    assert.equal(edit.regionId, 'r2')
     assert.equal(Object.hasOwn(edit, 'severityId'), false)
   },
 ])

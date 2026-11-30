@@ -13,6 +13,7 @@ import {
   type FieldStyleOverrides,
 } from '../../Shell'
 import { menuGeometry, type MenuGeometry } from '../menuGeometry'
+import { fieldIdentity } from '../../Shell/identity'
 
 export type NavigationItem = {
   id: string
@@ -353,7 +354,7 @@ const SearchableHistory: React.FC<SearchableHistoryProps> = ({
       ref={containerRef}
       data-component="SearchableHistory"
       data-field={dataField}
-      data-field-name={dataFieldName ?? name}
+      {...fieldIdentity(name, dataFieldName)}
       data-state={isOpen ? 'open' : undefined}
       {...(isError && { 'data-error': 'true' })}
     >

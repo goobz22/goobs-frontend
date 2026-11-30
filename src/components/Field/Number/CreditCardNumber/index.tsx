@@ -3,6 +3,7 @@ import React, { useCallback, useState, useRef, useEffect } from 'react'
 import cssStyles from './CreditCardNumber.module.css'
 import FieldShell, { type FieldStyleOverrides } from '../../Shell'
 import { useFieldBinding } from '../../Shell/useFieldBinding'
+import { innerControlIdentity } from '../../Shell/identity'
 
 /** Card brands detectable from the number's prefix pattern. */
 export type CardType =
@@ -359,7 +360,7 @@ const CreditCardNumber: React.FC<CreditCardNumberProps> = ({
             placeholder={placeholder}
             maxLength={23}
             autoComplete="cc-number"
-            data-field-name={dataFieldName}
+            {...innerControlIdentity(dataFieldName)}
             className={cssStyles.input}
             {...inputAriaProps}
           />

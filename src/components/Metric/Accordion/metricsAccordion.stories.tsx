@@ -22,7 +22,7 @@
  * expanded on first paint (used by the expanded-state stories here).
  */
 import React from 'react'
-import type { Meta, StoryObj } from '@storybook/react'
+import type { Meta, StoryObj } from '@storybook/nextjs'
 import { expect } from 'storybook/test'
 import MetricsAccordion, { type MetricsGroup } from './index'
 import type { MetricCardData } from '../types'
@@ -131,7 +131,6 @@ const meta: Meta<typeof MetricsAccordion> = {
   parameters: {
     layout: 'centered',
   },
-  tags: ['autodocs'],
   decorators: [
     Story => (
       <div style={{ width: '680px', padding: '1rem' }}>

@@ -87,6 +87,70 @@ function focusFirstInvalidField(formElement: HTMLElement): void {
   }
 }
 
+/** A form control that takes part in the browser's constraint validation. */
+type ConstrainedControl = HTMLElement & {
+  willValidate: boolean
+  validationMessage: string
+  validity: ValidityState
+  labels?: NodeListOf<HTMLLabelElement> | null
+  reportValidity: () => boolean
+}
+
+/**
+ * A label's text as it is read out: without the parts hidden from assistive
+ * technology (FieldShell's required mark: "Email*" was announced, code review
+ * round 28 of goobs-frontend#87) and without the controls it wraps (a
+ * select's option texts), with its spacing normalized.
+ */
+function spokenLabel(label: HTMLLabelElement | undefined): string {
+  if (!label) return ''
+  const copy = label.cloneNode(true) as HTMLElement
+  for (const hidden of Array.from(
+    copy.querySelectorAll('[aria-hidden="true"], input, select, textarea, button')
+  ))
+    hidden.remove()
+  return (copy.textContent ?? '').replace(/\s+/g, ' ').trim()
+}
+
+/**
+ * What the status region says for a control whose own constraint failed: its
+ * label (else its aria-label, else its name) and the browser's message.
+ */
+function nativeConstraintMessage(control: ConstrainedControl): string {
+  const label =
+    spokenLabel(control.labels?.[0]) ||
+    control.getAttribute('aria-label') ||
+    control.getAttribute('name') ||
+    ''
+  const detail = [label, control.validationMessage].filter(Boolean).join(': ')
+  return detail
+    ? `1 field needs attention. ${detail}`
+    : '1 field needs attention.'
+}
+const isConstrainedControl = (
+  element: Element
+): element is ConstrainedControl =>
+  'willValidate' in element &&
+  'validity' in element &&
+  'reportValidity' in element
+
+/**
+ * The first control in `form` whose own constraints (`required`,
+ * `type="email"`, `pattern`, `min`/`max`, `maxLength`, …) fail, or null.
+ * The form is `noValidate` (the engine's errors come first), so this is how
+ * every native constraint still holds once the schema passes.
+ */
+function firstInvalidControl(form: HTMLFormElement): ConstrainedControl | null {
+  for (const element of Array.from(form.elements)) {
+    if (!isConstrainedControl(element)) continue
+    // Read from `validity`: checkValidity() fires `invalid`, and the report
+    // below fires it again, so an onInvalid handler ran twice per blocked
+    // submit (code review round 25 of goobs-frontend#87).
+    if (element.willValidate && !element.validity.valid) return element
+  }
+  return null
+}
+
 export interface FormProps<
   TValues extends Record<string, unknown> = Record<string, unknown>,
 > {
@@ -165,13 +229,38 @@ function FormInner<TValues extends Record<string, unknown>>({
   const [submitStatus, setSubmitStatus] = useState('')
 
   const handleFormSubmit = useCallback(
-    (event: FormEvent): void => {
+    (event: FormEvent<HTMLFormElement>): void => {
       // Capture the <form> element now — React nulls `event.currentTarget` after
       // the handler returns, and the focus move below runs on a later frame.
-      const formElement = event.currentTarget as HTMLElement
+      const formElement = event.currentTarget
       const parsed = schema.safeParse(engine.values) as unknown as SafeParseLike
       if (parsed.success) {
         setSubmitStatus('')
+        // The schema passes; every native constraint must hold too, a bound
+        // field's included (a schema that accepts any string does not make
+        // `abc` an email). noValidate below turned the browser's own check
+        // off, so it runs here, with the browser's own message, and blocks.
+        // A submit button marked formNoValidate (a "Save draft") skips it,
+        // as it would in any HTML form.
+        const native = event.nativeEvent
+        const submitter = 'submitter' in native ? native.submitter : null
+        const skipsNativeCheck =
+          submitter instanceof HTMLElement &&
+          submitter.hasAttribute('formnovalidate')
+        const invalid = skipsNativeCheck
+          ? null
+          : firstInvalidControl(formElement)
+        if (invalid) {
+          event.preventDefault()
+          // The browser's report needs a focusable control: one in a hidden
+          // tab or a collapsed section showed nothing, and the submit did
+          // nothing (code review round 24 of goobs-frontend#87). The status
+          // region says it too, re-announced on every blocked submit.
+          flushSync(() => setSubmitStatus(''))
+          setSubmitStatus(nativeConstraintMessage(invalid))
+          invalid.reportValidity()
+          return
+        }
       } else {
         const invalidPaths = new Set(
           (parsed.error?.issues ?? []).map(issue =>
@@ -213,8 +302,18 @@ function FormInner<TValues extends Record<string, unknown>>({
   // plain, non-landmark `<form>`. Named forms (the common case) are unchanged.
   const accessibleName = subject ?? id
 
+  // noValidate: the engine validates (zod) first. Bound fields keep the
+  // native `required` attribute for its semantics, but without this a real
+  // browser runs its own constraint validation on submit, blocks the submit
+  // event with its own bubble, and the engine's per-field errors and the
+  // status announcement below never appear for an empty required field. The
+  // browser's check still runs, after the schema passes (handleFormSubmit,
+  // firstInvalidControl), over every control: no constraint is dropped, and
+  // which controls the engine "owns" is never decided (three review rounds
+  // of goobs-frontend#87 found a way that decision was wrong).
   return (
     <form
+      noValidate
       data-component="Form"
       {...(id !== undefined && { 'data-form': id })}
       {...(subject !== undefined && { 'data-subject': subject })}

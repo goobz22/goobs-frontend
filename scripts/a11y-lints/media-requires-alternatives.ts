@@ -154,7 +154,12 @@ function offsetToLine(newlineOffsets: number[], offset: number): number {
   let hi = newlineOffsets.length
   while (lo < hi) {
     const mid = (lo + hi) >> 1
-    if (newlineOffsets[mid] < offset) lo = mid + 1
+    const newlineAt = newlineOffsets[mid]
+    if (newlineAt === undefined)
+      throw new Error(
+        `offsetToLine: index ${mid} outside ${newlineOffsets.length} newline offsets`
+      )
+    if (newlineAt < offset) lo = mid + 1
     else hi = mid
   }
   return lo + 1
@@ -175,7 +180,7 @@ function readOpeningTag(
   let str: string | null = null
   let lastNonSpace = ''
   for (let i = tagStart; i < text.length; i++) {
-    const c = text[i]
+    const c = text.charAt(i)
     if (str) {
       if (c === '\\') {
         i++

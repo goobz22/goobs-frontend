@@ -78,7 +78,7 @@ function exposesPublicRef(masked: string): boolean {
 /** `src/components/<dir>/index.tsx` → `<dir>`, else null. */
 function componentDirOf(path: string): string | null {
   const m = path.match(/^src\/components\/(.+)\/index\.tsx$/)
-  return m ? m[1] : null
+  return m?.[1] ?? null
 }
 
 /** Component dirs re-exported from the package barrel (`src/index.ts`). */
@@ -88,7 +88,10 @@ function barrelExportedDirs(files: LintFile[]): Set<string> {
   if (!barrel) return dirs
   const re = /from\s*['"]\.\/components\/([^'"]+)['"]/g
   let m: RegExpExecArray | null
-  while ((m = re.exec(barrel.text)) !== null) dirs.add(m[1])
+  while ((m = re.exec(barrel.text)) !== null) {
+    const dir = m[1]
+    if (dir !== undefined) dirs.add(dir)
+  }
   return dirs
 }
 

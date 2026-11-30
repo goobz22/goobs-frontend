@@ -161,20 +161,26 @@ export function contrastOnSurface(fg: RGBA, surface: RGBA): number {
  *  so the caller SKIPS rather than false-flags. */
 export function parseColor(value: string): RGBA | null {
   const v = value.trim()
-  let m = /^#([0-9a-f]{6})$/i.exec(v)
-  if (m) {
-    const n = parseInt(m[1], 16)
+  // Every capture group below is a mandatory, non-empty run (hex digits or
+  // `\d+` / `[\d.]+`), so "the match and its groups are truthy" is exactly
+  // "the pattern matched".
+  const hex6 = /^#([0-9a-f]{6})$/i.exec(v)?.[1]
+  if (hex6) {
+    const n = parseInt(hex6, 16)
     return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255, a: 1 }
   }
-  m = /^#([0-9a-f]{3})$/i.exec(v)
-  if (m) {
-    const [r, g, b] = m[1].split('').map((h) => parseInt(h + h, 16))
-    return { r, g, b, a: 1 }
+  const hex3 = /^#([0-9a-f]{3})$/i.exec(v)?.[1]
+  if (hex3) {
+    const channel = (i: number) => parseInt(hex3.charAt(i).repeat(2), 16)
+    return { r: channel(0), g: channel(1), b: channel(2), a: 1 }
   }
-  m = /^rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)$/i.exec(v)
-  if (m) return { r: +m[1], g: +m[2], b: +m[3], a: 1 }
-  m = /^rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([\d.]+)\s*\)$/i.exec(v)
-  if (m) return { r: +m[1], g: +m[2], b: +m[3], a: parseFloat(m[4]) }
+  const rgb = /^rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)$/i.exec(v)
+  if (rgb?.[1] && rgb[2] && rgb[3])
+    return { r: +rgb[1], g: +rgb[2], b: +rgb[3], a: 1 }
+  const rgba =
+    /^rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([\d.]+)\s*\)$/i.exec(v)
+  if (rgba?.[1] && rgba[2] && rgba[3] && rgba[4])
+    return { r: +rgba[1], g: +rgba[2], b: +rgba[3], a: parseFloat(rgba[4]) }
   return null
 }
 
@@ -203,12 +209,14 @@ function collectDefs(files: DriftFile[]): Map<string, Def> {
     DEF_RE.lastIndex = 0
     let m: RegExpExecArray | null
     while ((m = DEF_RE.exec(text))) {
-      const name = m[1]
+      // Both groups are mandatory in DEF_RE, so a match always carries them.
+      const [, name, value] = m
+      if (name === undefined || value === undefined) continue
       // First definition wins (global.css defines each once; a same-named local
       // token in a component file would not shadow the design token here).
       if (defs.has(name)) continue
       const line = text.slice(0, m.index).split('\n').length
-      defs.set(name, { value: m[2].replace(/\s+/g, ' ').trim(), file: path, line })
+      defs.set(name, { value: value.replace(/\s+/g, ' ').trim(), file: path, line })
     }
   }
   return defs

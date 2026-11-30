@@ -231,7 +231,7 @@
    Tablet Responsive (769px - 1024px)
    -------------------------------------------------------------------------- */
 
-@media (width >= 769px) and (width <= 1024px) {
+@media (min-width: 769px) and (max-width: 1024px) {
   .container {
     margin-bottom: 14px;
   }
@@ -263,7 +263,7 @@
    Mobile Responsive (max-width: 768px)
    -------------------------------------------------------------------------- */
 
-@media (width <= 768px) {
+@media (max-width: 768px) {
   .container {
     margin-bottom: var(--goobs-space-sm);
   }

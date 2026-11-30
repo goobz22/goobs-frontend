@@ -176,9 +176,12 @@ function enumerateTags(
     if (c === '<') {
       const nameMatch = NAME.exec(text.slice(i))
       if (nameMatch) {
+        const name = nameMatch[1]
+        if (name === undefined)
+          throw new Error('enumerateTags: NAME matched without its tag-name group')
         const opened = readOpeningTag(text, i)
         if (opened) {
-          tags.push({ name: nameMatch[1], start: i, body: opened.body })
+          tags.push({ name, start: i, body: opened.body })
           i = opened.end // skip the opening tag's attributes; resume after `>`
           continue
         }

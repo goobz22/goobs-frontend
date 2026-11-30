@@ -1,11 +1,12 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { join, resolve, sep } from 'node:path'
+import { describe, expect, test } from 'bun:test'
+import { writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import {
   EAGER_GZIP_MAX,
   findEagerPayloads,
   readEagerChunks,
 } from '../lint-bundle-budget'
+import { scratchDir } from '../scratch'
 
 describe('initial bundle payloads', () => {
   test('rejects the HTML parser even when the raw entry fits its ceiling', () => {
@@ -40,19 +41,12 @@ describe('initial bundle payloads', () => {
 })
 
 describe('initial transfer closure', () => {
+  // Each case writes into its own folder, removed when the case ends.
   const base = resolve(import.meta.dir, '../../.runner/bundle-budget-fixtures')
-  let root: string
-  beforeEach(() => {
-    mkdirSync(base, { recursive: true })
-    root = mkdtempSync(join(base, 'case-'))
-  })
-  afterEach(() => {
-    if (!resolve(root).startsWith(base + sep))
-      throw new Error('Fixture cleanup escapes its own directory')
-    rmSync(root, { recursive: true, force: true })
-  })
 
   test('charges a large static sibling even when the entry itself is tiny', () => {
+    using fixture = scratchDir('case-', base)
+    const root = fixture.path
     let seed = 123456789
     const alphabet =
       'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-'
@@ -86,6 +80,8 @@ describe('initial transfer closure', () => {
   })
 
   test('follows re-exports and visits a cycle once', () => {
+    using fixture = scratchDir('case-', base)
+    const root = fixture.path
     writeFileSync(join(root, 'entry.js'), 'export * from "./shared.js";')
     writeFileSync(
       join(root, 'shared.js'),
@@ -101,6 +97,8 @@ describe('initial transfer closure', () => {
   })
 
   test('fails closed on a missing static sibling', () => {
+    using fixture = scratchDir('case-', base)
+    const root = fixture.path
     writeFileSync(join(root, 'entry.js'), 'import "./missing.js";')
     expect(() => readEagerChunks(root, 'entry.js')).toThrow()
   })

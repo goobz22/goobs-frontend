@@ -1,7 +1,7 @@
 /**
  * @fileoverview Storybook stories for the ConfirmationCodeInput component.
  */
-import { useState } from 'react'
+import { useState, type ComponentProps } from 'react'
 import type { Meta, StoryObj } from '@storybook/nextjs'
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test'
 import { z } from 'zod'
@@ -570,9 +570,13 @@ export const FormBoundValidationError: Story = {
     const firstCell = canvas.getByRole('textbox', { name: /digit 1 of 6/i })
     const lastCell = canvas.getByRole('textbox', { name: /digit 6 of 6/i })
 
-    // Pre-submit: no engine error yet, so no invalid state is exposed.
+    // Pre-submit: no engine error yet, so no invalid state and no error
+    // message. (The Form's own status region is an empty role="alert", mounted
+    // ahead of time so a later message is announced: no alert carries text.)
     await expect(firstCell).not.toHaveAttribute('aria-invalid', 'true')
-    await expect(canvas.queryByRole('alert')).toBeNull()
+    await expect(
+      canvas.queryAllByRole('alert').filter(node => node.textContent?.trim())
+    ).toHaveLength(0)
 
     // Submit the empty form → the engine validates and reports the error.
     await userEvent.click(canvas.getByRole('button', { name: /verify code/i }))
@@ -582,7 +586,14 @@ export const FormBoundValidationError: Story = {
     await expect(lastCell).toHaveAttribute('aria-invalid', 'true')
 
     // A visible, linked error message identifies WHAT is wrong (WCAG 3.3.1)…
-    const alert = await canvas.findByRole('alert')
+    // (the field's alert, beside the Form's status region)
+    const alert = await waitFor(() => {
+      const found = canvas
+        .getAllByRole('alert')
+        .find(node => node.textContent?.includes('Enter all 6 digits'))
+      if (!found) throw new Error('the field error alert is not shown yet')
+      return found
+    })
     await expect(alert).toHaveTextContent(
       'Enter all 6 digits of the confirmation code.'
     )
@@ -591,6 +602,47 @@ export const FormBoundValidationError: Story = {
     await expect(firstCell).toHaveAttribute('aria-describedby', alert.id)
     await expect(lastCell).toHaveAttribute('aria-describedby', alert.id)
   },
+}
+
+/**
+ * Stateful wrapper so Verify drives a real input→success transition
+ * (Storybook args are static, so the flip must live in component state).
+ */
+function SuccessTransitionRender(
+  args: ComponentProps<typeof ConfirmationCodeInput>
+) {
+  const [verified, setVerified] = useState(false)
+  return (
+    <div
+      style={{
+        backgroundColor: '#f8fafc',
+        minHeight: '100vh',
+        padding: '2rem',
+        margin: 0,
+        boxSizing: 'border-box',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+    >
+      <div style={{ maxWidth: '400px', width: '100%' }}>
+        <div
+          style={{ marginBottom: '1rem', fontSize: '14px', color: '#475569' }}
+        >
+          <strong>Success Transition:</strong> Clicking Verify flips the view
+          from the code inputs to the success confirmation — the live region
+          announces &quot;Verification Successful&quot; and focus moves to the
+          remaining control rather than dropping to the page body.
+        </div>
+        <ConfirmationCodeInput
+          {...args}
+          value="123456"
+          showSuccessState={verified}
+          onVerify={() => setVerified(true)}
+        />
+      </div>
+    </div>
+  )
 }
 
 /**
@@ -614,42 +666,7 @@ export const FormBoundValidationError: Story = {
  * focus-order fix — a future edit that reverts either fails this story first.
  */
 export const SuccessTransition: Story = {
-  render: args => {
-    // Stateful wrapper so Verify drives a real input→success transition
-    // (Storybook args are static, so the flip must live in component state).
-    const [verified, setVerified] = useState(false)
-    return (
-      <div
-        style={{
-          backgroundColor: '#f8fafc',
-          minHeight: '100vh',
-          padding: '2rem',
-          margin: 0,
-          boxSizing: 'border-box',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        <div style={{ maxWidth: '400px', width: '100%' }}>
-          <div
-            style={{ marginBottom: '1rem', fontSize: '14px', color: '#475569' }}
-          >
-            <strong>Success Transition:</strong> Clicking Verify flips the view
-            from the code inputs to the success confirmation — the live region
-            announces &quot;Verification Successful&quot; and focus moves to the
-            remaining control rather than dropping to the page body.
-          </div>
-          <ConfirmationCodeInput
-            {...args}
-            value="123456"
-            showSuccessState={verified}
-            onVerify={() => setVerified(true)}
-          />
-        </div>
-      </div>
-    )
-  },
+  render: args => <SuccessTransitionRender {...args} />,
   args: {
     ...commonArgs,
     isValid: true,

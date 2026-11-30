@@ -9,7 +9,11 @@ import FieldShell, {
   useTypeahead,
 } from '../../Shell'
 import { useFieldBinding } from '../../Shell/useFieldBinding'
-import { resolveOptionId } from '../optionId'
+import {
+  heldOptionId,
+  resolveOptionId,
+  resolveOptionValue,
+} from '../optionId'
 
 export interface DropdownOption {
   value: string | number
@@ -36,7 +40,9 @@ export interface DropdownProps {
    * `option.value` — as a string. This collapses the previous
    * synthetic `ChangeEvent<HTMLSelectElement>` into the value-only
    * shape used by every other Field. Consumers that previously
-   * destructured `e.target.value` simply use `value` directly.
+   * destructured `e.target.value` simply use `value` directly. Like a native
+   * `<select>`, a pick of the option already selected is not a change: it
+   * closes the menu and `onChange` is not called.
    */
   onChange?: (value: string) => void
   onBlur?: React.FocusEventHandler<HTMLButtonElement>
@@ -166,9 +172,26 @@ const Dropdown: React.FC<DropdownProps> = ({
     // emit the option's own `value`, as a string — the one home that
     // FilterSection's searchable branch resolves through too.
     const selected = resolveOptionId(option)
+    // A pick of the option already held is not a change (a native <select>
+    // fires no change event then): it closes the menu and reports nothing. A
+    // consumer that derives state from a change (a new parent clearing its
+    // child) would otherwise act on a change nobody made (code review round
+    // 17 of goobs-frontend#87).
+    // The held option is the `value` prop, as in a controlled native
+    // <select>: a pick of the option shown is no change even while a parent
+    // that applies changes asynchronously has an earlier pick pending (such a
+    // parent holds its pick optimistically, as ShowTask's useEditableField
+    // does). From here a refused pick and a pending one look the same, and
+    // treating the held option as changed while one was pending re-fired
+    // onChange for an unchanged value after a refusal (code review rounds 25
+    // and 26 of goobs-frontend#87).
+    const unchanged = selected === heldOptionId(options, value)
     if (!isControlled) setInternalValue(option.value)
     setIsOpen(false)
-    onChange?.(selected)
+    // The form stores the option's value with its type (a number stays a
+    // number, round 20 of goobs-frontend#87: it stored '2' for 2); the
+    // consumer's onChange still receives its string, `selected`.
+    if (!unchanged) onChange?.(resolveOptionValue(option))
     buttonRef.current?.focus()
   }
 

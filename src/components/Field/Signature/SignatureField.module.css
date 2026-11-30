@@ -79,6 +79,14 @@
   margin-top: 8px;
 }
 
+/* The stored signature could not be shown: the shell's own helper styling. */
+.notice {
+  margin: 4px 0 0;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  color: var(--field-helper-default);
+}
+
 .clearButton {
   background: transparent;
   border: 1px solid var(--field-border-default, rgba(212, 175, 55, 0.5));

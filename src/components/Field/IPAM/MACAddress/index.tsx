@@ -3,6 +3,7 @@ import React, { useState, useCallback, useRef, useEffect } from 'react'
 import cssStyles from './MACAddress.module.css'
 import FieldShell, { type FieldStyleOverrides } from '../../Shell'
 import { useFieldBinding } from '../../Shell/useFieldBinding'
+import { fieldIdentity } from '../../Shell/identity'
 
 export interface MACAddressFieldProps {
   initialValue?: string
@@ -265,7 +266,7 @@ const MACAddressField: React.FC<MACAddressFieldProps> = ({
         <input
           ref={inputRef}
           id={inputId}
-          data-field-name={dataFieldName ?? name}
+          {...fieldIdentity(name, dataFieldName)}
           autoComplete={autoComplete}
           value={value}
           disabled={disabled}

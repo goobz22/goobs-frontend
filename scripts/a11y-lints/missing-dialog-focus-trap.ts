@@ -165,7 +165,8 @@ function offsetToLine(newlineOffsets: number[], offset: number): number {
   let hi = newlineOffsets.length
   while (lo < hi) {
     const mid = (lo + hi) >> 1
-    if (newlineOffsets[mid] < offset) lo = mid + 1
+    const nl = newlineOffsets[mid]
+    if (nl !== undefined && nl < offset) lo = mid + 1
     else hi = mid
   }
   return lo + 1

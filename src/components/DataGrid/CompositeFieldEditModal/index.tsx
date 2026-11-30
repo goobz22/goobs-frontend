@@ -14,6 +14,7 @@ import SearchableSimple, {
   type DropdownOption,
 } from '../../Field/Dropdown/SearchableSimple'
 import MultiSelectChip from '../../Field/Dropdown/MultiSelect'
+import { resolveOptionId } from '../../Field/Dropdown/optionId'
 import InternalIncrementNumberField from '../../Field/Number/InternalIncrement'
 import PhoneNumberField from '../../Field/PhoneNumber'
 import CVV from '../../Field/Number/CVV'
@@ -29,6 +30,7 @@ import VLANField from '../../Field/IPAM/VLAN'
 import CIDRField from '../../Field/IPAM/CIDR'
 import SupernetField from '../../Field/IPAM/Supernet'
 import MACAddressField from '../../Field/IPAM/MACAddress'
+import { columnCellIdentity } from '../../Field/Shell/identity'
 
 interface CompositeFieldEditModalProps {
   open: boolean
@@ -201,7 +203,7 @@ const CompositeFieldEditModal: React.FC<CompositeFieldEditModalProps> = ({
           //   `[data-composite-modal] [data-field-name="address1"] input`
           // Same selector shape as the desktop CreationRow cells, so a
           // single helper can drive both forms.
-          data-field-name={fieldConfig.field}
+          {...columnCellIdentity(fieldConfig.field)}
           data-field-required={fieldConfig.required ? 'true' : undefined}
           style={{ marginBottom: '20px' }}
         >
@@ -431,7 +433,7 @@ const CompositeFieldEditModal: React.FC<CompositeFieldEditModalProps> = ({
               }}
               options={multiOptions.map(opt => ({
                 value: String(opt.value),
-                _id: opt._id || String(opt.value),
+                _id: resolveOptionId(opt),
               }))}
               ariaLabel={fieldConfig.label || fieldConfig.field}
               styles={{

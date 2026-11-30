@@ -3,6 +3,7 @@ import React, { useCallback, useState, useEffect, useRef } from 'react'
 import cssStyles from './RoutingNumber.module.css'
 import FieldShell, { type FieldStyleOverrides } from '../../Shell'
 import { useFieldBinding } from '../../Shell/useFieldBinding'
+import { innerControlIdentity } from '../../Shell/identity'
 
 export interface RoutingNumberProps {
   /** Fires on every edit with the digits-only routing-number string. */
@@ -248,7 +249,7 @@ const RoutingNumber: React.FC<RoutingNumberProps> = ({
             disabled={disabled}
             placeholder={finalPlaceholder}
             maxLength={9}
-            data-field-name={dataFieldName}
+            {...innerControlIdentity(dataFieldName)}
             className={cssStyles.input}
             {...inputAriaProps}
           />

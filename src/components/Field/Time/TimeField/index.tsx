@@ -4,6 +4,7 @@ import React, { useRef, useEffect } from 'react'
 import cssStyles from './TimeField.module.css'
 import FieldShell, { type FieldStyleOverrides } from '../../Shell'
 import { useFieldBinding } from '../../Shell/useFieldBinding'
+import { fieldIdentity } from '../../Shell/identity'
 
 export interface TimeFieldProps {
   onChange?: (time: Date | null) => void
@@ -127,7 +128,7 @@ const TimeField: React.FC<TimeFieldProps> = ({
         <input
           ref={inputRef}
           id={inputId}
-          data-field-name={dataFieldName ?? name}
+          {...fieldIdentity(name, dataFieldName)}
           type="time"
           value={formatTimeForInput(value || null)}
           onChange={handleChange}

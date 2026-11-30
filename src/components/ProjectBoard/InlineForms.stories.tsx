@@ -507,6 +507,50 @@ export const AddTaskSubmitFlow: Story = {
 }
 
 /**
+ * The topics picked on a new task are the topics it is created with. The
+ * Topics picker reports topic ids, and the form looked each one up as a topic
+ * NAME, found none, and created every task with no topics (found in code
+ * review round 30 of goobs-frontend#87; the base branch did the same).
+ */
+export const AddTaskSavesPickedTopics: Story = {
+  args: {
+    rawProducts: [],
+    rawServices: [],
+  },
+  globals: { backgrounds: { value: 'light' } },
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement)
+    await userEvent.type(
+      canvas.getByPlaceholderText('Enter task title'),
+      'Refund request'
+    )
+    await userEvent.type(
+      canvas.getByPlaceholderText('Enter text...'),
+      'Charged twice this month.'
+    )
+    await userEvent.click(canvas.getByRole('combobox', { name: /severity/i }))
+    await userEvent.click(
+      await canvas.findByRole('option', { name: 'Critical' })
+    )
+    await userEvent.click(canvas.getByRole('combobox', { name: /^status/i }))
+    await userEvent.click(await canvas.findByRole('option', { name: 'Open' }))
+    await userEvent.click(canvas.getByRole('combobox', { name: /topics/i }))
+    await userEvent.click(
+      await within(document.body).findByRole('option', { name: /Billing/ })
+    )
+    await userEvent.keyboard('{Escape}')
+    await userEvent.click(canvas.getByRole('button', { name: 'Create Task' }))
+    await expect(args.onAdd).toHaveBeenCalledTimes(1)
+    await expect(args.onAdd).toHaveBeenCalledWith(
+      expect.objectContaining({
+        topicIds: ['t2'],
+        topicLabels: ['Billing'],
+      })
+    )
+  },
+}
+
+/**
  * Pins the required-field guard: submitting the untouched form shows the
  * "Please fill in all required fields" banner naming every missing field
  * (Title, Description, Severity, Status, Product/Service) and onAdd is
@@ -786,7 +830,9 @@ export const AddTaskSanitizesArticleFields: Story = {
       })
     )
     // The dSIH'd field value is sanitized: formatting kept, script vectors gone.
-    const bold = canvas.getByText('KBKEEPBOLD')
+    // (The value renders through the lazily loaded RichHtmlPreview, so wait
+    // for it past the "Loading preview…" fallback.)
+    const bold = await canvas.findByText('KBKEEPBOLD')
     await expect(bold.tagName).toBe('B')
     const field = bold.parentElement as HTMLElement
     await expect(field.querySelector('script')).toBeNull()

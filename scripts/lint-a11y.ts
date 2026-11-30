@@ -111,9 +111,10 @@ function selftest(lint: A11yLint): string[] {
     const hits = lint.check([
       { path: `__selftest__/${lint.name}/good-${i}.tsx`, text: snippet },
     ])
+    // Any hit fails the good fixture; the first one's message is only context.
     if (hits.length > 0)
       failures.push(
-        `good[${i}] produced ${hits.length} violation(s) (must be 0): ${hits[0].message}`
+        `good[${i}] produced ${hits.length} violation(s) (must be 0): ${hits[0]?.message}`
       )
   })
   return failures

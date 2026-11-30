@@ -17,7 +17,7 @@
 
   display: block;
   width: 100%;
-  font-family: 'Cinzel', serif;
+  font-family: Cinzel, serif;
 }
 
 .dropzone[data-theme='light'] {
@@ -28,7 +28,7 @@
   --drop-text: #1f2937;
   --drop-hint: var(--goobs-light-text-muted);
   --drop-remove: #d32f2f;
-  font-family: 'Inter', system-ui, sans-serif;
+  font-family: Inter, system-ui, sans-serif;
 }
 
 .dropzone[data-theme='dark'] {
@@ -39,7 +39,7 @@
   --drop-text: #cbd5e1;
   --drop-hint: var(--goobs-dark-text-muted);
   --drop-remove: #f87171;
-  font-family: 'Inter', system-ui, sans-serif;
+  font-family: Inter, system-ui, sans-serif;
 }
 
 .row {
@@ -146,7 +146,7 @@
 .dropTargetHint {
   font-size: 0.7rem;
   color: var(--drop-hint);
-  font-family: 'Inter', system-ui, sans-serif;
+  font-family: Inter, system-ui, sans-serif;
 }
 
 /* --------------------------------------------------------------------------
@@ -193,7 +193,7 @@
   padding: 0;
   margin: -1px;
   overflow: hidden;
-  clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
   white-space: nowrap;
   border: 0;
 }

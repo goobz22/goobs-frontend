@@ -77,8 +77,9 @@ function blankComments(text: string): string {
  * a running (even infinite) animation through it. */
 function runsAnimation(line: string): boolean {
   const m = /(^|[^-\w])animation(-name)?\s*:\s*([^;{]*)/i.exec(line)
-  if (!m) return false
-  const value = m[3].toLowerCase().replace(/none|inherit|initial|unset/g, '').trim()
+  const rawValue = m?.[3]
+  if (rawValue === undefined) return false
+  const value = rawValue.toLowerCase().replace(/none|inherit|initial|unset/g, '').trim()
   return value.length > 0
 }
 
@@ -86,8 +87,9 @@ function runsAnimation(line: string): boolean {
  * (value mentions `all`, `transform`, or a `var(...)` that resolves to one). */
 function transformCapableTransition(line: string): boolean {
   const m = /(^|[^-\w])transition(-property)?\s*:\s*([^;{]*)/i.exec(line)
-  if (!m) return false
-  const value = m[3].toLowerCase()
+  const rawValue = m?.[3]
+  if (rawValue === undefined) return false
+  const value = rawValue.toLowerCase()
   return /\ball\b/.test(value) || /transform/.test(value) || /var\(/.test(value)
 }
 
@@ -95,8 +97,9 @@ function transformCapableTransition(line: string): boolean {
  * definitions, `none`, and static ±50% centring translates. */
 function movesTransform(line: string): boolean {
   const m = /(^|[^-\w])transform\s*:\s*([^;{]*)/i.exec(line)
-  if (!m) return false
-  let value = m[2].toLowerCase()
+  const rawValue = m?.[2]
+  if (rawValue === undefined) return false
+  let value = rawValue.toLowerCase()
   // Drop static centring translates (layout, not motion).
   value = value.replace(
     /translate[xyz3d]*\(\s*-?50%\s*(?:,\s*-?50%\s*)?\)/g,
@@ -120,8 +123,7 @@ function scanCss(path: string, rawText: string): Violation | null {
   let transitionLine = -1
   let movementLine = -1
 
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]
+  for (const [i, line] of lines.entries()) {
     const insideKeyframes = keyframeDepth !== -1
 
     // Keyframe BODIES are definitions, not applied motion — skip signal

@@ -4,6 +4,7 @@ import React, { useState, useRef, useCallback, useEffect } from 'react'
 import cssStyles from './TextField.module.css'
 import FieldShell, { type FieldStyleOverrides } from '../Shell'
 import { useFieldBinding } from '../Shell/useFieldBinding'
+import { fieldIdentity } from '../Shell/identity'
 
 export interface TextFieldProps {
   /** Controlled input value; the rendered text always mirrors this prop. */
@@ -339,7 +340,7 @@ const TextField: React.FC<TextFieldProps> = ({
               inputMode={inputMode}
               aria-label={ariaLabel}
               aria-labelledby={ariaLabelledby}
-              data-field-name={dataFieldName ?? name}
+              {...fieldIdentity(name, dataFieldName)}
               style={
                 Object.keys(inputStyleOverrides).length > 0
                   ? inputStyleOverrides
@@ -366,7 +367,7 @@ const TextField: React.FC<TextFieldProps> = ({
               inputMode={inputMode}
               aria-label={ariaLabel}
               aria-labelledby={ariaLabelledby}
-              data-field-name={dataFieldName ?? name}
+              {...fieldIdentity(name, dataFieldName)}
               style={
                 Object.keys(inputStyleOverrides).length > 0
                   ? inputStyleOverrides

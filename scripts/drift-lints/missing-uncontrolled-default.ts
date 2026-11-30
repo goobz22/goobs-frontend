@@ -238,7 +238,11 @@ function measure(files: DriftFile[]): DriftInstance[] {
       const members = new Set<string>()
       MEMBER.lastIndex = 0
       let mm: RegExpExecArray | null
-      while ((mm = MEMBER.exec(top))) members.add(mm[1])
+      while ((mm = MEMBER.exec(top))) {
+        const member = mm[1]
+        if (member === undefined) throw new Error('MEMBER matched without its member-name group')
+        members.add(member)
+      }
 
       // Qualifying shape: a controlled input = value/checked + the canonical
       // `onChange` change signal. No onChange ⇒ a display-only `value` label.

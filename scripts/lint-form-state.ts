@@ -1,7 +1,7 @@
 /** Scope: the Form engine getter and its two collection bindings. */
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { strict as assert } from 'node:assert'
+import assert from 'node:assert/strict'
 import ts from 'typescript'
 
 export function findBorrowedState(source: string) {

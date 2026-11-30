@@ -72,14 +72,15 @@
  * -----------
  * - Default export captures the rendered table as image using html2canvas
  * - Custom export can be provided via onExportPdf prop
- * - exportContainerRef stores reference for the capture
+ * - Each grid hands its OWN container to the capture, so several grids on
+ *   one page never export each other
  *
  * =============================================================================
  */
 
 'use client'
 
-import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react'
+import React, { useState, useMemo, useRef, useCallback } from 'react'
 import DataGridToolbar from './Toolbar/index'
 import Table from './Table'
 import CustomFooter from './Footer'
@@ -98,17 +99,11 @@ import { useInitializeGrid } from './utils/useInitializeGrid'
 import { selectAllRows, selectRow } from './utils/useSelectRows'
 import { useAutoRowHeight } from './utils/useAutoRowHeight'
 import { areRowsEqual } from './utils/rowComparison'
-import type { DatagridProps, RowData, ColumnDef } from './types'
+import type { DatagridProps, RowData } from './types'
 import { ColumnVisibilityProvider } from './context/ColumnVisibilityContext'
 import cssStyles from './DataGrid.module.css'
 import { resolveOptionId } from '../Field/Dropdown/optionId'
-
-/**
- * Module-level ref to the DataGrid container element.
- * Used by defaultExportToPdf to capture the rendered table.
- * Set by DataGridContent via useEffect when component mounts.
- */
-let exportContainerRef: HTMLDivElement | null = null
+import { refusalMessage } from '../../utils/refusalMessage'
 
 /**
  * DEFAULT PDF EXPORT HANDLER
@@ -116,27 +111,20 @@ let exportContainerRef: HTMLDivElement | null = null
  * Creates a PDF from the rendered DataGrid using html2canvas and jsPDF.
  *
  * HOW IT WORKS:
- * 1. Gets the container element via exportContainerRef
+ * 1. Receives the container element of the grid whose export was clicked
  * 2. Temporarily expands all scrollable elements to show full content
  * 3. Captures the element as a canvas using html2canvas
  * 4. Creates a PDF with dimensions matching the captured content
  * 5. Restores original styles and triggers download
  *
- * NOTE: The columns and rows parameters are included in the signature for
- * API consistency with custom export handlers, but this default implementation
- * captures the rendered DOM directly to preserve exact visual styling.
+ * Unlike a custom `onExportPdf` handler, this default captures the rendered
+ * DOM directly (not the columns/rows data) to preserve exact visual styling.
  *
- * @param columns - Column definitions (unused in default - for API consistency)
- * @param rows - Row data (unused in default - for API consistency)
+ * @param container - The clicked grid's own container element
  */
-const defaultExportToPdf = async (
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  columns: ColumnDef[],
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  rows: RowData[]
+const exportGridToPdf = async (
+  container: HTMLDivElement | null
 ): Promise<void> => {
-  // Get the container element
-  const container = exportContainerRef
   if (!container) {
     console.error('DataGrid container not found for PDF export')
     return
@@ -288,16 +276,11 @@ function DataGridContent({
   /** Current theme - defaults to 'sacred' to prevent flash of unstyled content */
   const theme = styles?.theme || 'sacred'
 
-  /**
-   * Sync the module-level exportContainerRef when component mounts.
-   * This allows defaultExportToPdf to access the container element.
-   */
-  useEffect(() => {
-    exportContainerRef = containerRef.current
-    return () => {
-      exportContainerRef = null
-    }
-  }, [])
+  /** Default PDF export: captures THIS grid's container, read at click time. */
+  const exportThisGridToPdf = useCallback(
+    () => exportGridToPdf(containerRef.current),
+    []
+  )
 
   // ═══════════════════════════════════════════════════════════════════════════
   // COLUMN STATE MANAGEMENT
@@ -1245,7 +1228,9 @@ function DataGridContent({
         data-grid-status="error"
       >
         <div className={cssStyles.error} role="alert">
-          <div className={cssStyles.errorMessage}>Error: {error.message}</div>
+          <div className={cssStyles.errorMessage}>
+            Error: {refusalMessage(error, 'The data could not be loaded.')}
+          </div>
         </div>
       </div>
     )
@@ -1495,7 +1480,7 @@ function DataGridContent({
           onPageSizeChange={handlePageSizeChange}
           columns={visibleColumns}
           rows={filteredRows}
-          onExportPdf={onExportPdf || defaultExportToPdf}
+          onExportPdf={onExportPdf || exportThisGridToPdf}
           {...(styles !== undefined ? { styles } : {})}
         />
       </div>

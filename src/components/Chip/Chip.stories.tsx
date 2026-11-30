@@ -20,7 +20,12 @@ const meta: Meta<typeof Chip> = {
       description:
         'Comprehensive styling options including theme, custom colors, and layout properties.',
     },
-    onDelete: { action: 'deleted' },
+    // No `action` here: an action argType gives EVERY story an onDelete
+    // handler, which makes every chip deletable (a clickable chip then renders
+    // as a group, not a button). Each deletable story passes its own fn().
+    onDelete: {
+      description: 'Shows a delete control when set.',
+    },
   },
   parameters: {
     layout: 'centered',

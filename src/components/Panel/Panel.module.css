@@ -38,7 +38,7 @@
   min-height: 0;
   background-color: var(--panel-bg);
   color: var(--panel-text);
-  font-family: 'Cinzel', serif;
+  font-family: Cinzel, serif;
   box-sizing: border-box;
   overflow: hidden;
 }
@@ -58,7 +58,7 @@
 
   border: 1px solid var(--panel-border);
   border-radius: clamp(6px, 1.5vw, 8px);
-  font-family: 'Inter', system-ui, sans-serif;
+  font-family: Inter, system-ui, sans-serif;
 }
 
 /* --------------------------------------------------------------------------
@@ -111,11 +111,11 @@
 .headerSubtitle {
   font-size: clamp(0.75rem, 1.5vw, 0.85rem);
   color: var(--panel-subtitle);
-  font-family: 'Cinzel', serif;
+  font-family: Cinzel, serif;
 }
 
 .standard .headerSubtitle {
-  font-family: 'Inter', system-ui, sans-serif;
+  font-family: Inter, system-ui, sans-serif;
 }
 
 .headerActions {

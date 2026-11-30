@@ -251,7 +251,10 @@ const lint: DriftLint = {
         if (decl.includes(':')) {
           const m = SIZE_DECL.exec(decl)
           if (m) {
-            const value = parseFloat(m[2])
+            const [, prop, px] = m
+            if (prop === undefined || px === undefined)
+              throw new Error('SIZE_DECL matched without its property/value groups')
+            const value = parseFloat(px)
             const subject = stack[stack.length - 1] ?? ''
             if (value < 24 && selectorTargetsInteractive(subject)) {
               const declOffset = bufStart + (buf.length - buf.trimStart().length)
@@ -262,7 +265,7 @@ const lint: DriftLint = {
               out.push({
                 file: path,
                 line,
-                token: `${cls} ${m[1]}:${m[2]}px`,
+                token: `${cls} ${prop}:${px}px`,
               })
             }
           }

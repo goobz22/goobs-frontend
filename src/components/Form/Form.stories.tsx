@@ -13,7 +13,7 @@
  */
 import React, { useState } from 'react'
 import type { Meta, StoryObj } from '@storybook/nextjs'
-import { within, expect, userEvent, waitFor } from 'storybook/test'
+import { within, expect, fn, userEvent, waitFor } from 'storybook/test'
 import { z } from 'zod'
 import Form from './index'
 import Button from '../Button'
@@ -22,6 +22,7 @@ import { useFormField } from './useFormField'
 import { useFieldArray } from './useFieldArray'
 import { useFieldValues } from './useFieldValues'
 import TextField from '../Field/Text'
+import DateRangeField from '../Field/Date/DateRange'
 
 // --------------------------------------------------------------------------
 // MOCK DATA
@@ -582,4 +583,427 @@ export const PartialFields: Story = {
     </Form>
   ),
   globals: { backgrounds: { value: 'light' } },
+}
+
+const CcSchema = z.object({ name: z.string().min(1) })
+const onCcSubmit = fn()
+
+/**
+ * Resolves once the Form's native check has reported `control` invalid (its
+ * `invalid` event): the positive signal that a submit was blocked. The block
+ * is decided synchronously, before the engine runs, so asserting "not
+ * submitted" after it never races a late submit (code review round 18 of
+ * goobs-frontend#87: the stories waited a fixed 50 ms instead).
+ */
+const reportedInvalid = async (
+  control: HTMLElement,
+  act: () => Promise<void>
+) => {
+  const reported = fn()
+  control.addEventListener('invalid', reported)
+  try {
+    await act()
+    await waitFor(() => expect(reported).toHaveBeenCalled())
+  } finally {
+    control.removeEventListener('invalid', reported)
+  }
+}
+
+/**
+ * The engine validates the schema's fields; a native control the schema does
+ * not own keeps the browser's constraint validation. `<form noValidate>` hands
+ * bound fields to the engine (code review round 10), so the Form checks the
+ * other controls itself before the engine runs (code review round 12 of
+ * goobs-frontend#87): an unbound `<input type="email" required>` still blocks
+ * the submit, with the browser's own message, until it holds an email.
+ */
+export const UnboundNativeConstraint: Story = {
+  name: 'Validation/Unbound native constraint',
+  render: () => (
+    <Form
+      schema={CcSchema}
+      initialValues={{ name: '' }}
+      subject="message"
+      onSubmit={onCcSubmit}
+    >
+      <Form.AutoFields theme="light" />
+      <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+        CC email
+        <input type="email" required name="cc" />
+      </label>
+      <Button
+        type="submit"
+        action="submit"
+        text="Send"
+        styles={{ theme: 'light' }}
+      />
+    </Form>
+  ),
+  globals: { backgrounds: { value: 'light' } },
+  play: async ({ canvasElement }) => {
+    onCcSubmit.mockClear()
+    const canvas = within(canvasElement)
+    const send = canvas.getByRole('button', { name: /send/i })
+    const cc = canvas.getByRole('textbox', { name: /cc email/i })
+    await userEvent.type(canvas.getByRole('textbox', { name: /^name/i }), 'Ada')
+
+    // The schema is satisfied, but the unbound required email is empty: the
+    // browser's check reports it (focusing it) and nothing is submitted.
+    await reportedInvalid(cc, () => userEvent.click(send))
+    await expect(onCcSubmit).not.toHaveBeenCalled()
+    await expect(cc).toHaveFocus()
+
+    // Not an email: still blocked.
+    await userEvent.type(cc, 'not-an-email')
+    await reportedInvalid(cc, () => userEvent.click(send))
+    await expect(onCcSubmit).not.toHaveBeenCalled()
+
+    // A valid email: the engine runs and submits the schema's values.
+    await userEvent.clear(cc)
+    await userEvent.type(cc, 'ada@example.com')
+    await userEvent.click(send)
+    await waitFor(() =>
+      expect(onCcSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'Ada' })
+      )
+    )
+    await expect(onCcSubmit).toHaveBeenCalledTimes(1)
+  },
+}
+
+const onRenamedSubmit = fn()
+
+/**
+ * A bound date range with its selector renamed: its two date inputs are
+ * required and carry no `name`, so only their goobs field says they are the
+ * engine's.
+ */
+const RenamedPeriodField: React.FC = () => {
+  const { value, onChange } = useFormField('period')
+  const range =
+    value && typeof value === 'object'
+      ? (value as { start: Date | null; end: Date | null })
+      : { start: null, end: null }
+  return (
+    <DateRangeField
+      name="period"
+      dataFieldName="contact-period"
+      startLabel="From"
+      endLabel="To"
+      value={range}
+      onChange={next => onChange(next)}
+      styles={{ theme: 'light', required: true }}
+    />
+  )
+}
+
+/** The bound email field, with its test selector renamed. */
+const RenamedEmailField: React.FC = () => {
+  const { name, value, onChange, onBlur, error } = useFormField('email')
+  return (
+    <TextField
+      name={name}
+      dataFieldName="contact-email"
+      label="Email"
+      required
+      value={typeof value === 'string' ? value : ''}
+      onChange={next => onChange(next)}
+      onBlur={onBlur}
+      error={error}
+      styles={{ theme: 'light' }}
+    />
+  )
+}
+
+/**
+ * A bound field keeps engine validation when its test selector is renamed
+ * (`dataFieldName`): which controls the engine owns is decided by the field's
+ * binding (its `name`), never by the selector's spelling (code review round
+ * 13 of goobs-frontend#87: a renamed required field got the browser's bubble
+ * instead of its engine error and the status announcement). The date range's
+ * two inputs carry no `name` and inherit their field's binding.
+ */
+export const RenamedFieldSelector: Story = {
+  name: 'Validation/Renamed field selector keeps engine validation',
+  render: () => (
+    <Form
+      schema={z.object({
+        email: z.string().min(1),
+        period: z.object({ start: z.date().nullable(), end: z.date().nullable() }),
+      })}
+      initialValues={{ email: '', period: { start: null, end: null } }}
+      subject="contact"
+      onSubmit={onRenamedSubmit}
+    >
+      <RenamedEmailField />
+      <RenamedPeriodField />
+      <Button
+        type="submit"
+        action="submit"
+        text="Send"
+        styles={{ theme: 'light' }}
+      />
+    </Form>
+  ),
+  globals: { backgrounds: { value: 'light' } },
+  play: async ({ canvasElement }) => {
+    onRenamedSubmit.mockClear()
+    const canvas = within(canvasElement)
+    const statusRegion = canvasElement.querySelector<HTMLElement>(
+      '[data-form-status]'
+    )
+    if (!statusRegion) throw new Error('form-level status region is missing')
+    await userEvent.click(canvas.getByRole('button', { name: /send/i }))
+    // The engine validated: the status announces it and the field is invalid.
+    await waitFor(() =>
+      expect(statusRegion).toHaveTextContent(/1 field needs attention/i)
+    )
+    await expect(
+      canvas.getByRole('textbox', { name: /email/i })
+    ).toHaveAttribute('aria-invalid', 'true')
+    await expect(onRenamedSubmit).not.toHaveBeenCalled()
+  },
+}
+
+const onNicknameSubmit = fn()
+
+/**
+ * A goobs field bound by `name` to a field the schema does not have, holding
+ * its own value: the engine never validates `nickname`.
+ */
+const NicknameField: React.FC = () => {
+  const [nickname, setNickname] = useState('')
+  return (
+    <TextField
+      name="nickname"
+      label="Nickname"
+      required
+      value={nickname}
+      onChange={next => setNickname(next)}
+      styles={{ theme: 'light' }}
+    />
+  )
+}
+
+/**
+ * A goobs field whose binding is not a schema field keeps the browser's
+ * constraint check: the engine never validates it, so an empty required
+ * nickname blocks the submit with the browser's own message, as it did
+ * before the Form turned the browser's check off (`noValidate`). Code review
+ * round 14 of goobs-frontend#87: round 13 took every goobs field as the
+ * engine's, so this field submitted empty. Which controls the engine owns is
+ * decided by a field's binding (its `name`) being a schema field.
+ */
+export const UnboundGoobsField: Story = {
+  name: 'Validation/Goobs field outside the schema keeps the browser check',
+  render: () => (
+    <Form
+      schema={CcSchema}
+      initialValues={{ name: '' }}
+      subject="profile"
+      onSubmit={onNicknameSubmit}
+    >
+      <Form.AutoFields theme="light" />
+      <NicknameField />
+      <Button
+        type="submit"
+        action="submit"
+        text="Save"
+        styles={{ theme: 'light' }}
+      />
+    </Form>
+  ),
+  globals: { backgrounds: { value: 'light' } },
+  play: async ({ canvasElement }) => {
+    onNicknameSubmit.mockClear()
+    const canvas = within(canvasElement)
+    const save = canvas.getByRole('button', { name: /save/i })
+    const nickname = canvas.getByRole('textbox', { name: /nickname/i })
+    await userEvent.type(canvas.getByRole('textbox', { name: /^name/i }), 'Ada')
+
+    // The schema is satisfied, but the required nickname is empty: the
+    // browser's check reports it (focusing it) and nothing is submitted.
+    await reportedInvalid(nickname, () => userEvent.click(save))
+    await expect(onNicknameSubmit).not.toHaveBeenCalled()
+    await expect(nickname).toHaveFocus()
+
+    // Filled: the engine runs and submits the schema's values.
+    await userEvent.type(nickname, 'Ace')
+    await userEvent.click(save)
+    await waitFor(() =>
+      expect(onNicknameSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'Ada' })
+      )
+    )
+    await expect(onNicknameSubmit).toHaveBeenCalledTimes(1)
+  },
+}
+
+const onBoundEmailSubmit = fn()
+
+/** A bound email field whose schema accepts any string. */
+const BoundEmailField: React.FC = () => {
+  const { name, value, onChange, onBlur, error } = useFormField('email')
+  return (
+    <TextField
+      name={name}
+      type="email"
+      label="Email"
+      value={typeof value === 'string' ? value : ''}
+      onChange={next => onChange(next)}
+      onBlur={onBlur}
+      error={error}
+      styles={{ theme: 'light' }}
+    />
+  )
+}
+
+/**
+ * The engine validates the schema first; once it passes, every native
+ * constraint must hold too, bound fields included (code review round 15 of
+ * goobs-frontend#87: with `noValidate`, a bound `type="email"` field whose
+ * schema is a plain `z.string()` submitted `abc`, which the browser blocked
+ * before the form took over validation).
+ */
+export const BoundNativeConstraint: Story = {
+  name: 'Validation/Bound field keeps its native constraints',
+  render: () => (
+    <Form
+      schema={z.object({ email: z.string() })}
+      initialValues={{ email: '' }}
+      subject="contact"
+      onSubmit={onBoundEmailSubmit}
+    >
+      <BoundEmailField />
+      <Button
+        type="submit"
+        action="submit"
+        text="Send"
+        styles={{ theme: 'light' }}
+      />
+    </Form>
+  ),
+  globals: { backgrounds: { value: 'light' } },
+  play: async ({ canvasElement }) => {
+    onBoundEmailSubmit.mockClear()
+    const canvas = within(canvasElement)
+    const send = canvas.getByRole('button', { name: /send/i })
+    const email = canvas.getByRole('textbox', { name: /email/i })
+    await userEvent.type(email, 'abc')
+    // The schema accepts any string; the browser's email check still blocks.
+    await reportedInvalid(email, () => userEvent.click(send))
+    await expect(onBoundEmailSubmit).not.toHaveBeenCalled()
+    await expect(email).toHaveFocus()
+    await userEvent.clear(email)
+    await userEvent.type(email, 'ada@example.com')
+    await userEvent.click(send)
+    await waitFor(() =>
+      expect(onBoundEmailSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({ email: 'ada@example.com' })
+      )
+    )
+    // The blocked attempt never submitted, late or not.
+    await expect(onBoundEmailSubmit).toHaveBeenCalledTimes(1)
+  },
+}
+
+const onDraftSubmit = fn()
+
+/**
+ * A submit button marked `formNoValidate` (a "Save draft") skips the native
+ * constraint check, as it does in any HTML form; the engine still validates
+ * the schema (code review round 16 of goobs-frontend#87: the Form's own
+ * check, which replaces the browser's under `noValidate`, ignored it).
+ */
+export const DraftSkipsNativeConstraints: Story = {
+  name: 'Validation/formNoValidate skips native constraints',
+  render: () => (
+    <Form
+      schema={z.object({ name: z.string() })}
+      initialValues={{ name: '' }}
+      subject="draft"
+      onSubmit={onDraftSubmit}
+    >
+      <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+        Reply-to email
+        <input type="email" required name="replyTo" />
+      </label>
+      <button type="submit" formNoValidate>
+        Save draft
+      </button>
+      <button type="submit">Send</button>
+    </Form>
+  ),
+  globals: { backgrounds: { value: 'light' } },
+  play: async ({ canvasElement }) => {
+    onDraftSubmit.mockClear()
+    const canvas = within(canvasElement)
+    const replyTo = canvas.getByRole('textbox', { name: /reply-to email/i })
+    // Send: the empty required email blocks the submit.
+    await reportedInvalid(replyTo, () =>
+      userEvent.click(canvas.getByRole('button', { name: 'Send' }))
+    )
+    await expect(onDraftSubmit).not.toHaveBeenCalled()
+    // Save draft: formNoValidate skips the native check; the schema passes.
+    await userEvent.click(canvas.getByRole('button', { name: 'Save draft' }))
+    await waitFor(() => expect(onDraftSubmit).toHaveBeenCalledTimes(1))
+  },
+}
+
+const onHiddenSubmit = fn()
+
+/**
+ * A native constraint on a control that cannot take focus (a hidden tab, a
+ * collapsed section) still says what blocked the submit. The browser's own
+ * report needs focus, so it showed nothing there, and the submit did nothing
+ * (code review round 24 of goobs-frontend#87). The form's status region
+ * announces the field and the browser's message as well.
+ */
+export const HiddenNativeConstraint: Story = {
+  name: 'Validation/Hidden native constraint is announced',
+  render: () => (
+    <Form
+      schema={z.object({ name: z.string() })}
+      initialValues={{ name: '' }}
+      subject="reply"
+      onSubmit={onHiddenSubmit}
+    >
+      <div hidden>
+        <label>
+          Reply-to email
+          <span aria-hidden="true">*</span>
+          <input type="email" required name="replyTo" />
+        </label>
+      </div>
+      <button type="submit">Send</button>
+    </Form>
+  ),
+  globals: { backgrounds: { value: 'light' } },
+  play: async ({ canvasElement }) => {
+    onHiddenSubmit.mockClear()
+    const canvas = within(canvasElement)
+    const statusRegion = canvasElement.querySelector<HTMLElement>(
+      '[data-form-status]'
+    )
+    if (!statusRegion) throw new Error('form-level status region is missing')
+    // One `invalid` event per blocked submit: finding the control fired one
+    // and reporting it another, so an onInvalid handler ran twice (code
+    // review round 25 of goobs-frontend#87).
+    const replyTo = canvasElement.querySelector('input[name="replyTo"]')
+    if (!replyTo) throw new Error('no reply-to input')
+    let invalidEvents = 0
+    replyTo.addEventListener('invalid', () => {
+      invalidEvents += 1
+    })
+    await userEvent.click(canvas.getByRole('button', { name: 'Send' }))
+    await waitFor(() =>
+      expect(statusRegion).toHaveTextContent(/1 field needs attention/i)
+    )
+    await expect(statusRegion).toHaveTextContent(/reply-to email/i)
+    // The label's hidden required mark is not read out (code review round
+    // 28 of goobs-frontend#87: "Reply-to email*: ...").
+    await expect(statusRegion.textContent).not.toContain('*')
+    await expect(onHiddenSubmit).not.toHaveBeenCalled()
+    await expect(invalidEvents).toBe(1)
+  },
 }

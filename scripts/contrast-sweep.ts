@@ -14,8 +14,10 @@
  * Chrome session).
  */
 import { chromium, type Browser, type Page } from 'playwright'
+import type axe from 'axe-core'
+import type { AxeResults } from 'axe-core'
 import { readFileSync, writeFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import http from 'node:http'
 
@@ -26,6 +28,12 @@ import http from 'node:http'
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const STATIC_DIR = join(ROOT, 'storybook-static')
 const AXE_SOURCE = readFileSync(join(ROOT, 'node_modules/axe-core/axe.min.js'), 'utf8')
+// Evaluating AXE_SOURCE in a page installs axe-core's API as `window.axe`.
+declare global {
+  interface Window {
+    axe: typeof axe
+  }
+}
 /** Step log to stderr so progress is visible even when stdout is piped/buffered. */
 const step = (msg: string) => console.error(`[sweep ${new Date().toISOString().slice(11, 19)}] ${msg}`)
 
@@ -79,9 +87,16 @@ const MIME: Record<string, string> = {
 
 function serveStatic(): Promise<{ server: http.Server; port: number }> {
   const server = http.createServer((req, res) => {
-    const urlPath = decodeURIComponent((req.url ?? '/').split('?')[0])
-    const filePath = join(STATIC_DIR, urlPath === '/' ? 'index.html' : urlPath)
+    const [rawPath = '/'] = (req.url ?? '/').split('?')
     try {
+      const urlPath = decodeURIComponent(rawPath)
+      // A request names a file of the static build only: a `..` that
+      // climbs out of it is not found (CodeQL js/path-injection on PR #87).
+      const filePath = resolve(
+        STATIC_DIR,
+        `.${urlPath === '/' ? '/index.html' : urlPath}`
+      )
+      if (!filePath.startsWith(STATIC_DIR + sep)) throw new Error('outside')
       const body = readFileSync(filePath)
       const ext = filePath.slice(filePath.lastIndexOf('.'))
       // The static build is immutable for the lifetime of a sweep — let the
@@ -180,10 +195,9 @@ async function auditStory(page: Page, base: string, story: StoryEntry): Promise<
     const axeResult = (await page.evaluate(async () => {
       // A story's own tooling can hold an axe run open ("Axe is already
       // running") — retry briefly instead of failing the story.
-      const runAxe = async (attempt = 0): Promise<any> => {
+      const runAxe = async (attempt = 0): Promise<AxeResults> => {
         try {
-          // @ts-expect-error axe injected above
-          return await axe.run(document.getElementById('storybook-root') ?? document.body, {
+          return await window.axe.run(document.getElementById('storybook-root') ?? document.body, {
             runOnly: ['color-contrast'],
             resultTypes: ['violations'],
           })
@@ -197,7 +211,7 @@ async function auditStory(page: Page, base: string, story: StoryEntry): Promise<
       }
       const res = await runAxe()
       return res.violations.flatMap(
-        (v: { nodes: Array<{ target: string[]; any: Array<{ data: Record<string, unknown> }>; html: string }> }) =>
+        v =>
           v.nodes.map(n => {
             const data = (n.any[0]?.data ?? {}) as Record<string, unknown>
             return {
@@ -249,9 +263,8 @@ async function main() {
   const worker = async (workerId: number) => {
     let page = await context.newPage()
     for (;;) {
-      const i = cursor++
-      if (i >= stories.length) break
-      const story = stories[i]
+      const story = stories[cursor++]
+      if (!story) break
       // Hard watchdog: nothing inside auditStory may hang the worker (evaluate
       // calls like axe.run have no protocol timeout of their own).
       let r: StoryResult

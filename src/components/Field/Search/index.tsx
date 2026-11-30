@@ -4,6 +4,7 @@ import React, { useRef, useEffect } from 'react'
 import cssStyles from './Search.module.css'
 import FieldShell, { type FieldStyleOverrides } from '../Shell'
 import { useFieldBinding } from '../Shell/useFieldBinding'
+import { innerControlIdentity } from '../Shell/identity'
 
 export interface SearchbarProps {
   label?: string
@@ -217,7 +218,7 @@ const Searchbar: React.FC<SearchbarProps> = ({
           <input
             ref={inputRef}
             id={inputId}
-            data-field-name={dataFieldName}
+            {...innerControlIdentity(dataFieldName)}
             // Native search semantics: type="search" exposes role="searchbox"
             // for correct AT announcement (WCAG 1.3.1 / 4.1.2) — the
             // semantically correct element for a search field.

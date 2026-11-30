@@ -191,7 +191,11 @@ const lint: DriftLint = {
         let hi = lineStarts.length - 1
         while (lo < hi) {
           const mid = (lo + hi + 1) >> 1
-          if (lineStarts[mid] <= off) lo = mid
+          const start = lineStarts[mid]
+          // lo < mid <= hi <= lineStarts.length - 1, so mid is always in range.
+          if (start === undefined)
+            throw new Error(`lineOf: index ${mid} outside lineStarts`)
+          if (start <= off) lo = mid
           else hi = mid - 1
         }
         return lo + 1
@@ -202,7 +206,9 @@ const lint: DriftLint = {
       HEADER.lastIndex = 0
       let hm: RegExpExecArray | null
       while ((hm = HEADER.exec(masked))) {
+        // Group 1 (interface|type) is required by HEADER, so it is always set.
         const kind = hm[1]
+        if (kind === undefined) continue
         const body = findBody(masked, kind, hm.index + hm[0].length)
         if (!body) continue
         // Brace/paren/bracket depth just after the body-opening `{`.

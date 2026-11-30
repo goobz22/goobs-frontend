@@ -730,14 +730,12 @@ export const InlineAddTask: React.FC<InlineAddTaskProps> = ({
                   <MultiSelectChip
                     label="Topics"
                     options={topicSelectOptions}
-                    defaultSelected={selectedTopicIds}
-                    onChange={values => {
-                      // Map topic values back to IDs
-                      const newIds = values
-                        .map(value => topics.find(t => t.topic === value)?._id)
-                        .filter((id): id is string => id !== undefined)
-                      setSelectedTopicIds(newIds)
-                    }}
+                    // The picker reports each option's id (its _id), which
+                    // is the topic id. Each was looked up as a topic name,
+                    // matched none, and every task was created with no
+                    // topics (code review round 30 of goobs-frontend#87).
+                    value={selectedTopicIds}
+                    onChange={values => setSelectedTopicIds(values)}
                     styles={{ theme: styles?.theme || 'light' }}
                   />
                 </div>

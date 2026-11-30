@@ -1,0 +1,20 @@
+{
+  // Scripts type gate: the guard scripts and their unit tests in scripts/.
+  // The root tsconfig includes only src/ and the stories config adds only
+  // .storybook/, so the measuring apparatus itself (every lint:* guard, the
+  // browser and story runners, scripts/__tests__) was never typechecked: 112
+  // type errors across 43 files when this gate was added (code review round 12
+  // of goobs-frontend#87). Bun runs these files, so Bun's types join Vite's.
+  // Run via `bun run typecheck` (tsc -p tsconfig.scripts.json).
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "declaration": false,
+    "declarationMap": false,
+    "sourceMap": false,
+    "incremental": false,
+    "types": ["vite/client", "bun"]
+  },
+  "include": ["scripts/**/*.ts", "scripts/**/*.tsx"],
+  "exclude": ["node_modules", "dist"]
+}

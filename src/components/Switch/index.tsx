@@ -3,6 +3,7 @@
 import React, { type CSSProperties } from 'react'
 import cssStyles from './Switch.module.css'
 import { useFieldBinding } from '../Field/Shell/useFieldBinding'
+import { fieldIdentity } from '../Field/Shell/identity'
 
 // --------------------------------------------------------------------------
 // STYLES INTERFACE
@@ -167,7 +168,7 @@ const Switch: React.FC<SwitchProps> = ({
       className={cssStyles.container}
       data-component="Switch"
       data-theme={theme}
-      data-field-name={fieldName}
+      {...fieldIdentity(fieldName)}
       data-filled={!!effectiveChecked}
       {...(disabled && { 'data-disabled': 'true' })}
       {...(effectiveChecked && { 'data-checked': 'true' })}
@@ -195,9 +196,7 @@ const Switch: React.FC<SwitchProps> = ({
           className={cssStyles.input}
           disabled={disabled}
           onChange={handleChange}
-          data-field-name={
-            (props as React.InputHTMLAttributes<HTMLInputElement>).name
-          }
+          {...fieldIdentity(fieldName)}
           {...props}
           checked={effectiveChecked}
           aria-checked={effectiveChecked}

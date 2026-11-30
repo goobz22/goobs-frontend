@@ -1,4 +1,5 @@
 import type { MeetingCapabilityPermissions } from '../utils/meetingCapability'
+import type { InlineShowTaskEdit } from '../forms/ShowTask/inline'
 
 export type {
   MeetingCapability,
@@ -177,6 +178,14 @@ export type Task = {
   regionId: string
   /** Region text (e.g. "North America"). */
   region: string
+  /** The saved resolution's reason (what Save Resolution sends to onEdit). */
+  resolutionReason?: string | undefined
+  /** The saved resolution's prevention answer. */
+  resolutionPrevention?: string | undefined
+  /** The saved resolution's recurring-issue answer. */
+  resolutionRecurring?: string | undefined
+  /** The saved resolution write-up. */
+  resolutionWriteup?: string | undefined
   /** High-level status text (e.g. "Open"). */
   status: string
   /** Sub-status text (e.g. "In Progress"). */
@@ -193,6 +202,11 @@ export type Task = {
   kbArticles: string[]
   /** A string representing the assigned team member (e.g. "Matthew Goluba"). */
   teamMember: string
+  /**
+   * The assigned team member's id. Two members can share a name: without
+   * it the editor takes the first member with that name.
+   */
+  teamMemberId?: string | undefined
   /** If you store the next action date/time as a string (e.g. "09/15/2023 - 8:30AM CST"). */
   nextActionDate: string
   /** Whether this task is for a product or service. */
@@ -343,7 +357,14 @@ interface ProjectBoardBaseProps {
   rawServices: RawService[]
   rawRegions: RawRegion[]
   rawSeverityLevels: RawSeverityLevel[]
-  onEdit: (args: { _id: string }) => void
+  /**
+   * Writes a change to the task the detail view shows: `{ _id, ...payload }`,
+   * where the payload is the detail view's PARTIAL update
+   * (`InlineShowTaskEdit`: every key optional but `_id`). Keep the stored
+   * value of every key a payload leaves out. Without write access the board
+   * refuses instead of calling it.
+   */
+  onEdit: (args: { _id: string } & InlineShowTaskEdit) => Promise<void> | void
   /**
    * OPTIONAL since 2026-09-03, matching `InlineShowTask.onDelete?`. A withheld
    * handler renders NO Delete control — never a disabled or no-op one — the same

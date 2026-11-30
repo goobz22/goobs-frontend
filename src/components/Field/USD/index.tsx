@@ -8,6 +8,7 @@ import { useOptionalFormContext } from '../../Form/context'
 import ArrowDropUpIcon from '../../Icons/ArrowDropUp'
 import ArrowDropDownIcon from '../../Icons/ArrowDropDown'
 import { formatCurrency } from './formatCurrency'
+import { innerControlIdentity } from '../Shell/identity'
 
 export interface USDFieldProps extends Omit<
   React.InputHTMLAttributes<HTMLInputElement>,
@@ -382,7 +383,7 @@ const USDField: React.FC<USDFieldProps> = ({
               inputMode="decimal"
               id={inputId}
               name={name}
-              data-field-name={dataFieldName}
+              {...innerControlIdentity(dataFieldName)}
               value={internalValue}
               onChange={handleChange}
               onFocus={onFocus}

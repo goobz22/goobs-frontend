@@ -4,7 +4,7 @@
  */
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { strict as assert } from 'node:assert'
+import assert from 'node:assert/strict'
 import ts from 'typescript'
 
 export function discardedReplyWrites(source: string) {

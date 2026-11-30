@@ -1,24 +1,15 @@
 /** Real React + DOM regressions. Set GOOBS_CDP_URL to reuse an isolated browser. */
-import { strict as assert } from 'node:assert'
-import { mkdtemp, writeFile, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { resolve, join } from 'node:path'
-import { chromium } from 'playwright'
+import assert from 'node:assert/strict'
+import { browserFixture, fixtureImport } from './browser-fixture'
 
-const root = resolve(import.meta.dir, '..')
-const scratch = await mkdtemp(join(tmpdir(), 'goobs-form-regressions-'))
-const modulePath = (path: string) =>
-  JSON.stringify(resolve(root, path).replaceAll('\\', '/'))
-const entry = join(scratch, 'entry.tsx')
-await writeFile(
-  entry,
+const fixture = await browserFixture(
   [
-    `import React from ${modulePath('node_modules/react/index.js')}`,
-    `import {createRoot} from ${modulePath('node_modules/react-dom/client.js')}`,
-    `import {AuditHarness} from ${modulePath('src/components/Form/FormRegression.stories.tsx')}`,
-    `import ComplexEditor from ${modulePath('src/components/ComplexTextEditor/index.tsx')}`,
-    `import articleStyles from ${modulePath('src/components/ProjectBoard/forms/AddTask/AddTask.module.css')}`,
-    `const RichPreview=React.lazy(()=>import(${modulePath('src/components/ComplexTextEditor/RichHtmlPreview.tsx')}))`,
+    `import React from ${fixtureImport('node_modules/react/index.js')}`,
+    `import {createRoot} from ${fixtureImport('node_modules/react-dom/client.js')}`,
+    `import {AuditHarness} from ${fixtureImport('src/components/Form/FormRegression.stories.tsx')}`,
+    `import ComplexEditor from ${fixtureImport('src/components/ComplexTextEditor/index.tsx')}`,
+    `import articleStyles from ${fixtureImport('src/components/ProjectBoard/forms/AddTask/AddTask.module.css')}`,
+    `const RichPreview=React.lazy(()=>import(${fixtureImport('src/components/ComplexTextEditor/RichHtmlPreview.tsx')}))`,
     `createRoot(document.getElementById('root')).render(React.createElement(React.Fragment, null, React.createElement(AuditHarness),
     React.createElement('section', {id:'editor-audit'}, React.createElement(ComplexEditor, {editorType:'complex',initialMode:'simple',initialValue:'A & B < C',label:'Mode round trip'})),
     React.createElement('section', {id:'sanitizer-audit'}, React.createElement(ComplexEditor, {editorType:'rich',label:'HTML audit',initialValue:'<p style="text-align:center"><b>Safe</b> <a href="java&#x73;cript:window.__auditXss=true">encoded link</a></p>'})),
@@ -26,35 +17,8 @@ await writeFile(
     React.createElement('section', {id:'preview-audit',style:{width:240}}, React.createElement(React.Suspense,{fallback:'Loading preview'},React.createElement(RichPreview,{className:articleStyles.articleFieldTextPreWrap,value:'<p><b>Preview safe</b> <a href="java&#x73;cript:window.__previewXss=true">preview link</a></p><img width="3000" height="20" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="><pre>'+ 'x'.repeat(8192)+'</pre>'})))))`,
   ].join('\n')
 )
-const build = await Bun.build({
-  entrypoints: [entry],
-  outdir: scratch,
-  target: 'browser',
-  naming: 'entry.[ext]',
-  define: { 'process.env.NODE_ENV': '"development"' },
-})
-if (!build.success)
-  throw new AggregateError(build.logs, 'regression fixture build failed')
-const server = Bun.serve({
-  hostname: '127.0.0.1',
-  port: 0,
-  fetch(request) {
-    const path = new URL(request.url).pathname
-    if (path === '/entry.js' || path === '/entry.css')
-      return new Response(Bun.file(join(scratch, path.slice(1))))
-    return new Response(
-      '<!doctype html><html><head><link rel="stylesheet" href="/entry.css"></head><body><div id="root"></div><script type="module" src="/entry.js"></script></body></html>',
-      { headers: { 'Content-Type': 'text/html' } }
-    )
-  },
-})
-const browser = process.env.GOOBS_CDP_URL
-  ? await chromium.connectOverCDP(process.env.GOOBS_CDP_URL)
-  : await chromium.launch({ headless: true })
-const context = await browser.newContext()
-const page = await context.newPage()
-const pageErrors: string[] = []
-page.on('pageerror', error => pageErrors.push(error.message))
+const { page } = fixture
+const pageErrors = fixture.errors
 let failures = 0
 const cases: [string, () => Promise<void>][] = [
   [
@@ -236,7 +200,7 @@ const cases: [string, () => Promise<void>][] = [
 ]
 try {
   for (const [name, run] of cases) {
-    await page.goto(`http://127.0.0.1:${server.port}`)
+    await page.goto(fixture.url)
     await page.getByRole('button', { name: 'Submit parsed values' }).waitFor()
     try {
       await run()
@@ -251,17 +215,7 @@ try {
     console.error('Browser errors:', pageErrors)
   }
 } finally {
-  await context.close()
-  await browser.close()
-  server.stop(true)
-  // Only this invocation's mkdtemp output is removed, after the browser closes.
-  assert.equal(
-    resolve(scratch).startsWith(
-      resolve(tmpdir()) + (process.platform === 'win32' ? '\\' : '/')
-    ),
-    true
-  )
-  await rm(scratch, { recursive: true })
+  await fixture.close()
 }
 console.log(
   `${cases.length - failures}/${cases.length} form browser regressions passed`

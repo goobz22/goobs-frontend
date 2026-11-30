@@ -101,9 +101,6 @@ function blankComments(text: string): string {
   return out.join('')
 }
 
-/** `<obj>?.theme ||/?? '<lit>'` — the resolution core. Group 1 = object name
- *  (styles / propStyles / resolvedStyles / dataGridStyles / …), group 2 = the
- *  default literal. */
 /** `theme = '<lit>'` as a DESTRUCTURING-PARAM default (the shape the
  *  push-review proved invisible to CORE: PricingTable:89, DetailField:95/182,
  *  Tab:462 resolve their default via `({ theme = 'light' }) =>` with no
@@ -113,6 +110,9 @@ function blankComments(text: string): string {
 const DESTRUCTURE_DEFAULT =
   /[{,(]\s*theme\s*=\s*['"](light|sacred|dark)['"]/g
 
+/** `<obj>?.theme ||/?? '<lit>'` — the resolution core. Group 1 = object name
+ *  (styles / propStyles / resolvedStyles / dataGridStyles / …), group 2 = the
+ *  default literal. */
 const CORE =
   /([A-Za-z_$][\w$]*)\s*\??\.\s*theme\s*(?:\|\||\?\?)\s*['"](light|sacred|dark)['"]/g
 

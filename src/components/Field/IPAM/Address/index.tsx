@@ -4,6 +4,7 @@ import cssStyles from './Address.module.css'
 import FieldShell, { type FieldStyleOverrides } from '../../Shell'
 import { useFieldBinding } from '../../Shell/useFieldBinding'
 import Typography from '../../../../components/Typography'
+import { fieldIdentity } from '../../Shell/identity'
 
 export interface IPAddressFieldProps {
   /** Seed for the internal value (default ''). The field is not value-controlled; edits flow out via `onChange`. */
@@ -308,20 +309,6 @@ const IPAddressField: React.FC<IPAddressFieldProps> = ({
   const [isValidRange, setIsValidRange] = useState<boolean>(true)
   const lastInputTypeWasDelete = useRef(false)
   const inputRef = useRef<HTMLInputElement>(null)
-
-  const valueRef = useRef(value)
-  const subnetAddressRef = useRef(subnetAddress)
-  const subnetCIDRRef = useRef(subnetCIDR)
-  const startIPValueRef = useRef(startIPValue)
-  const endIPValueRef = useRef(endIPValue)
-
-  useEffect(() => {
-    valueRef.current = value
-    subnetAddressRef.current = subnetAddress
-    subnetCIDRRef.current = subnetCIDR
-    startIPValueRef.current = startIPValue
-    endIPValueRef.current = endIPValue
-  }, [value, subnetAddress, subnetCIDR, startIPValue, endIPValue])
 
   useEffect(() => {
     if (
@@ -645,7 +632,7 @@ const IPAddressField: React.FC<IPAddressFieldProps> = ({
               {({ inputId, inputAriaProps }) => (
                 <input
                   id={inputId}
-                  data-field-name={dataFieldName ?? name}
+                  {...fieldIdentity(name, dataFieldName)}
                   type="text"
                   value={startIPValue || ''}
                   disabled={disabled}
@@ -724,7 +711,7 @@ const IPAddressField: React.FC<IPAddressFieldProps> = ({
         <input
           ref={inputRef}
           id={inputId}
-          data-field-name={dataFieldName ?? name}
+          {...fieldIdentity(name, dataFieldName)}
           type="text"
           value={value}
           disabled={disabled}

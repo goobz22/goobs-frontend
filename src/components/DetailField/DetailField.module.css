@@ -33,7 +33,7 @@
    -------------------------------------------------------------------------- */
 .label {
   margin: 0;
-  font-family: 'Cinzel', serif;
+  font-family: Cinzel, serif;
   font-size: clamp(0.65em, 1.5vw, 0.7em);
   font-weight: 700;
   color: var(--goobs-amber-a60);
@@ -47,14 +47,14 @@
    -------------------------------------------------------------------------- */
 .value {
   margin: 0;
-  font-family: 'Cinzel', serif;
+  font-family: Cinzel, serif;
   font-size: clamp(0.875rem, 2vw, 1rem);
   color: #ffffff;
   overflow-wrap: anywhere;
 }
 
 .mono {
-  font-family: 'Roboto Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+  font-family: 'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
   letter-spacing: 0;
   text-transform: none;
 }

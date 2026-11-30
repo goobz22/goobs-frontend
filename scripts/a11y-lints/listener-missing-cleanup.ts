@@ -111,7 +111,7 @@ function blankComments(text: string): string {
  * expression is counted) while raw template text is skipped.
  */
 function matchDelim(text: string, openIdx: number): number {
-  const pairs: Record<string, string> = { '(': ')', '{': '}', '[': ']' }
+  const pairs: Record<'(' | '{' | '[', string> = { '(': ')', '{': '}', '[': ']' }
   type Frame = { type: 'delim'; close: string } | { type: 'tmpl'; inExpr: boolean }
   const stack: Frame[] = []
   let strMode: string | null = null // "'" or '"' while inside a normal string
@@ -179,7 +179,8 @@ function offsetToLine(newlineOffsets: number[], offset: number): number {
   let hi = newlineOffsets.length
   while (lo < hi) {
     const mid = (lo + hi) >> 1
-    if (newlineOffsets[mid] < offset) lo = mid + 1
+    const nl = newlineOffsets[mid]
+    if (nl !== undefined && nl < offset) lo = mid + 1
     else hi = mid
   }
   return lo + 1
@@ -225,10 +226,10 @@ function firstArg(text: string, open: number): string {
   const close = matchDelim(text, open)
   if (close === -1) return ''
   const inner = text.slice(open + 1, close)
-  // Find the first top-level comma.
+  // Find the first top-level comma. A string or template literal is skipped
+  // whole (strMode), so a comma inside one never splits the argument.
   let depth = 0
   let strMode: string | null = null
-  let tmplDepth = 0
   for (let i = 0; i < inner.length; i++) {
     const c = inner[i]
     if (strMode) {
@@ -245,7 +246,7 @@ function firstArg(text: string, open: number): string {
     }
     if (c === '(' || c === '{' || c === '[') depth++
     else if (c === ')' || c === '}' || c === ']') depth--
-    else if (c === ',' && depth === 0 && tmplDepth === 0) return inner.slice(0, i).trim()
+    else if (c === ',' && depth === 0) return inner.slice(0, i).trim()
   }
   return inner.trim()
 }
@@ -263,9 +264,9 @@ function callArgs(text: string, open: number): string {
  */
 function staticEventName(arg: string): string | null {
   const quoted = /^\s*(['"])((?:[^'"\\]|\\.)*)\1\s*$/.exec(arg)
-  if (quoted) return quoted[2]
+  if (quoted) return quoted[2] ?? null
   const tmpl = /^\s*`([^`$\\]*)`\s*$/.exec(arg) // backtick with no ${…} and no escapes
-  if (tmpl) return tmpl[1]
+  if (tmpl) return tmpl[1] ?? null
   return null
 }
 

@@ -1,49 +1,16 @@
 /** Actual React/browser draft controls. Transport is controlled; no app server or database. */
-import { strict as assert } from 'node:assert'
-import { mkdtemp, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
-import { chromium } from 'playwright'
+import assert from 'node:assert/strict'
+import { browserFixture, fixtureImport } from './browser-fixture'
 
-const root = resolve(import.meta.dir, '..')
-const scratch = await mkdtemp(join(tmpdir(), 'goobs-reply-drafts-'))
-const modulePath = (path: string) =>
-  JSON.stringify(resolve(root, path).replaceAll('\\', '/'))
-const entry = join(scratch, 'entry.tsx')
-await writeFile(
-  entry,
+const fixture = await browserFixture(
   [
-    `import React from ${modulePath('node_modules/react/index.js')}`,
-    `import {createRoot} from ${modulePath('node_modules/react-dom/client.js')}`,
-    `import {ReplyDraftHarness} from ${modulePath('src/components/ProjectBoard/ReplyDraftRegression.stories.tsx')}`,
+    `import React from ${fixtureImport('node_modules/react/index.js')}`,
+    `import {createRoot} from ${fixtureImport('node_modules/react-dom/client.js')}`,
+    `import {ReplyDraftHarness} from ${fixtureImport('src/components/ProjectBoard/ReplyDraftRegression.stories.tsx')}`,
     `createRoot(document.getElementById('root')).render(React.createElement(ReplyDraftHarness,{board:location.search.includes('board')}))`,
   ].join('\n')
 )
-const build = await Bun.build({
-  entrypoints: [entry],
-  outdir: scratch,
-  target: 'browser',
-  naming: 'entry.[ext]',
-  define: { 'process.env.NODE_ENV': '"development"' },
-})
-if (!build.success)
-  throw new AggregateError(build.logs, 'Reply regression build failed')
-const server = Bun.serve({
-  hostname: '127.0.0.1',
-  port: 0,
-  fetch(request) {
-    const path = new URL(request.url).pathname
-    if (path === '/entry.js' || path === '/entry.css')
-      return new Response(Bun.file(join(scratch, path.slice(1))))
-    return new Response(
-      '<!doctype html><html><head><link rel="stylesheet" href="/entry.css"></head><body><div id="root"></div><script type="module" src="/entry.js"></script></body></html>',
-      { headers: { 'Content-Type': 'text/html' } }
-    )
-  },
-})
-const browser = await chromium.launch({ headless: true })
-const context = await browser.newContext()
-const page = await context.newPage()
+const { page } = fixture
 page.setDefaultTimeout(5000)
 const calls = async () =>
   JSON.parse(await page.getByTestId('write-calls').innerText())
@@ -253,7 +220,7 @@ try {
   for (const surface of ['detail', 'board'])
     for (const [name, run] of cases) {
       try {
-        await page.goto(server.url.href + '?' + surface)
+        await page.goto(fixture.url + '/?' + surface)
         if (surface === 'board') {
           await page
             .getByRole('checkbox', {
@@ -276,11 +243,7 @@ try {
       }
     }
 } finally {
-  await context.close()
-  await browser.close()
-  server.stop(true)
+  await fixture.close()
 }
-console.log(
-  JSON.stringify({ pass, fail, cases: outcomes.length, scratch, outcomes })
-)
+console.log(JSON.stringify({ pass, fail, cases: outcomes.length, outcomes }))
 process.exitCode = fail ? 1 : 0

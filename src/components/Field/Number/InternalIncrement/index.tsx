@@ -1,11 +1,13 @@
 'use client'
 
-import React, { useState, useCallback, useRef, useEffect } from 'react'
+import React, { useState, useCallback, useRef, useEffect, useMemo } from 'react'
 import cssStyles from './InternalIncrement.module.css'
 import FieldShell, { type FieldStyleOverrides } from '../../Shell'
 import { useFieldBinding } from '../../Shell/useFieldBinding'
 import ArrowDropUpIcon from '../../../Icons/ArrowDropUp'
 import ArrowDropDownIcon from '../../../Icons/ArrowDropDown'
+import { innerControlIdentity } from '../../Shell/identity'
+import { useLatestRef } from '../../../../utils/useLatestRef'
 
 export interface InternalIncrementNumberFieldProps {
   /** Seed for the uncontrolled display (default '0'). Ignored once `value` is set. */
@@ -155,28 +157,47 @@ const InternalIncrementNumberField: React.FC<
     if (timerRef.current) clearInterval(timerRef.current)
   }, [])
 
-  const handleIncrement = useCallback(() => {
-    if (disabled) return
-    setInternalValue(prev => {
-      const num = parseInt(prev)
-      const newValue =
-        max !== undefined
-          ? Math.min(max, (isNaN(num) ? 0 : num) + 1)
-          : (isNaN(num) ? 0 : num) + 1
-      onChange?.(newValue)
-      return newValue.toString()
-    })
-  }, [onChange, max, disabled])
+  // A step reports its change once, from the handler. It reported from inside
+  // a setState updater, which React may run more than once (StrictMode does),
+  // so a parent got each step twice (code review round 30 of
+  // goobs-frontend#87). A step starts from the shown value, read late (a
+  // press-and-hold tick runs a handler from an older render), or from a step
+  // taken since that has not rendered yet: two steps in one batch count two.
+  // The shown value is an object per value, so a later change of the value
+  // (typed, or set by the host) is never taken for the step's own render.
+  const shownValue = useMemo(() => ({ text: internalValue }), [internalValue])
+  const latestShown = useLatestRef(shownValue)
+  const unrenderedStep = useRef<{
+    over: { text: string }
+    text: string
+  } | null>(null)
+  const step = useCallback(
+    (next: (from: number) => number) => {
+      if (disabled) return
+      const shown = latestShown.current
+      const pending = unrenderedStep.current
+      const num = parseInt(
+        pending?.over === shown ? pending.text : shown.text,
+        10
+      )
+      const value = next(isNaN(num) ? 0 : num)
+      unrenderedStep.current = { over: shown, text: String(value) }
+      setInternalValue(String(value))
+      onChange?.(value)
+    },
+    [disabled, latestShown, onChange]
+  )
 
-  const handleDecrement = useCallback(() => {
-    if (disabled) return
-    setInternalValue(prev => {
-      const num = parseInt(prev)
-      const newValue = Math.max(min, (isNaN(num) ? 0 : num) - 1)
-      onChange?.(newValue)
-      return newValue.toString()
-    })
-  }, [onChange, min, disabled])
+  const handleIncrement = useCallback(
+    () =>
+      step(from => (max !== undefined ? Math.min(max, from + 1) : from + 1)),
+    [step, max]
+  )
+
+  const handleDecrement = useCallback(
+    () => step(from => Math.max(min, from - 1)),
+    [step, min]
+  )
 
   const handleMouseDown = (handler: () => void) => {
     if (disabled) return
@@ -289,7 +310,7 @@ const InternalIncrementNumberField: React.FC<
             }}
             disabled={disabled}
             placeholder={placeholder}
-            data-field-name={dataFieldName}
+            {...innerControlIdentity(dataFieldName)}
             className={cssStyles.input}
             {...inputAriaProps}
           />

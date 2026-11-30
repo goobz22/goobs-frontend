@@ -5,6 +5,7 @@ import FieldShell, { type FieldStyleOverrides } from '../Shell'
 import { useFieldBinding } from '../Shell/useFieldBinding'
 import ArrowDropUpIcon from '../../Icons/ArrowDropUp'
 import ArrowDropDownIcon from '../../Icons/ArrowDropDown'
+import { innerControlIdentity } from '../Shell/identity'
 
 export interface PercentageFieldProps {
   /** Seed for the uncontrolled display (default '0'). Ignored once `value` is set. */
@@ -485,7 +486,7 @@ const PercentageField: React.FC<PercentageFieldProps> = ({
             }
             id={inputId}
             name={name}
-            data-field-name={dataFieldName}
+            {...innerControlIdentity(dataFieldName)}
             value={displayValue}
             onChange={handleChange}
             onKeyDown={handleKeyDown}

@@ -239,7 +239,7 @@
 /* --------------------------------------------------------------------------
    Mobile optimizations (preserved from the original module)
    -------------------------------------------------------------------------- */
-@media (width <= 768px) {
+@media (max-width: 768px) {
   .qrCodeContainer {
     padding: 12px;
     border: none;
