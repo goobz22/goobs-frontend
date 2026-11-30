@@ -890,3 +890,45 @@ export const BoundNativeConstraint: Story = {
     )
   },
 }
+
+const onDraftSubmit = fn()
+
+/**
+ * A submit button marked `formNoValidate` (a "Save draft") skips the native
+ * constraint check, as it does in any HTML form; the engine still validates
+ * the schema (code review round 16 of goobs-frontend#87: the Form's own
+ * check, which replaces the browser's under `noValidate`, ignored it).
+ */
+export const DraftSkipsNativeConstraints: Story = {
+  name: 'Validation/formNoValidate skips native constraints',
+  render: () => (
+    <Form
+      schema={z.object({ name: z.string() })}
+      initialValues={{ name: '' }}
+      subject="draft"
+      onSubmit={onDraftSubmit}
+    >
+      <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+        Reply-to email
+        <input type="email" required name="replyTo" />
+      </label>
+      <button type="submit" formNoValidate>
+        Save draft
+      </button>
+      <button type="submit">Send</button>
+    </Form>
+  ),
+  globals: { backgrounds: { value: 'light' } },
+  play: async ({ canvasElement }) => {
+    onDraftSubmit.mockClear()
+    const canvas = within(canvasElement)
+    const settle = () => new Promise(resolve => setTimeout(resolve, 50))
+    // Send: the empty required email blocks the submit.
+    await userEvent.click(canvas.getByRole('button', { name: 'Send' }))
+    await settle()
+    await expect(onDraftSubmit).not.toHaveBeenCalled()
+    // Save draft: formNoValidate skips the native check; the schema passes.
+    await userEvent.click(canvas.getByRole('button', { name: 'Save draft' }))
+    await waitFor(() => expect(onDraftSubmit).toHaveBeenCalledTimes(1))
+  },
+}

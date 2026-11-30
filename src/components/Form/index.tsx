@@ -203,7 +203,16 @@ function FormInner<TValues extends Record<string, unknown>>({
         // field's included (a schema that accepts any string does not make
         // `abc` an email). noValidate below turned the browser's own check
         // off, so it runs here, with the browser's own message, and blocks.
-        const invalid = firstInvalidControl(formElement)
+        // A submit button marked formNoValidate (a "Save draft") skips it,
+        // as it would in any HTML form.
+        const native = event.nativeEvent
+        const submitter = 'submitter' in native ? native.submitter : null
+        const skipsNativeCheck =
+          submitter instanceof HTMLElement &&
+          submitter.hasAttribute('formnovalidate')
+        const invalid = skipsNativeCheck
+          ? null
+          : firstInvalidControl(formElement)
         if (invalid) {
           event.preventDefault()
           invalid.reportValidity()
