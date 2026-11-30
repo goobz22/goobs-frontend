@@ -9,7 +9,7 @@ import FieldShell, {
   useTypeahead,
 } from '../../Shell'
 import { useFieldBinding } from '../../Shell/useFieldBinding'
-import { resolveOptionId } from '../optionId'
+import { heldOptionId, resolveOptionId } from '../optionId'
 
 export interface DropdownOption {
   value: string | number
@@ -36,7 +36,9 @@ export interface DropdownProps {
    * `option.value` — as a string. This collapses the previous
    * synthetic `ChangeEvent<HTMLSelectElement>` into the value-only
    * shape used by every other Field. Consumers that previously
-   * destructured `e.target.value` simply use `value` directly.
+   * destructured `e.target.value` simply use `value` directly. Like a native
+   * `<select>`, a pick of the option already selected is not a change: it
+   * closes the menu and `onChange` is not called.
    */
   onChange?: (value: string) => void
   onBlur?: React.FocusEventHandler<HTMLButtonElement>
@@ -166,9 +168,15 @@ const Dropdown: React.FC<DropdownProps> = ({
     // emit the option's own `value`, as a string — the one home that
     // FilterSection's searchable branch resolves through too.
     const selected = resolveOptionId(option)
+    // A pick of the option already held is not a change (a native <select>
+    // fires no change event then): it closes the menu and reports nothing. A
+    // consumer that derives state from a change (a new parent clearing its
+    // child) would otherwise act on a change nobody made (code review round
+    // 17 of goobs-frontend#87).
+    const unchanged = selected === heldOptionId(options, value)
     if (!isControlled) setInternalValue(option.value)
     setIsOpen(false)
-    onChange?.(selected)
+    if (!unchanged) onChange?.(selected)
     buttonRef.current?.focus()
   }
 

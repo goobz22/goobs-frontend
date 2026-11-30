@@ -19,3 +19,26 @@ export function resolveOptionId(option: {
     ? String(option._id)
     : String(option.value)
 }
+
+/**
+ * The string the option a dropdown currently holds would emit, or `null` when
+ * it cannot be told: the value names no option, or it is a label that more
+ * than one option carries. An option's `_id` (or, without one, its `value`)
+ * equal to the held value names it first; otherwise a label held by exactly
+ * one option (an uncontrolled dropdown holds the picked option's label).
+ *
+ * A pick that would emit this string is no change (like a native `<select>`,
+ * which fires no change event then): the variants close the menu and report
+ * nothing. Unknown (`null`) always reports, so a pick between same-named
+ * options is never lost (code review round 17 of goobs-frontend#87).
+ */
+export function heldOptionId(
+  options: readonly { value: string | number; _id?: string | null }[],
+  value: string | number | null | undefined
+): string | null {
+  if (value == null) return null
+  const held = String(value)
+  if (options.some(option => resolveOptionId(option) === held)) return held
+  const named = options.filter(option => String(option.value) === held)
+  return named.length === 1 && named[0] ? resolveOptionId(named[0]) : null
+}

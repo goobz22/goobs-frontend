@@ -18,7 +18,10 @@
 import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { resolveOptionId } from '../../src/components/Field/Dropdown/optionId'
+import {
+  heldOptionId,
+  resolveOptionId,
+} from '../../src/components/Field/Dropdown/optionId'
 
 const root = join(import.meta.dir, '..', '..')
 const read = (rel: string) => readFileSync(join(root, rel), 'utf8')
@@ -102,5 +105,37 @@ describe('the wiring — every branch resolves through the home', () => {
   test('a planted _id || value fork still matches the wiring check', () => {
     const planted = 'handleToggle(option._id || option.value)'
     expect(planted).toMatch(/option\._id\s*\|\|\s*option\.value/)
+  })
+})
+
+// Code review round 17 of goobs-frontend#87: a pick of the option a dropdown
+// already holds is no change. The held option is told by the string it emits;
+// a label two options carry cannot tell it, so such a pick always reports.
+describe('heldOptionId — which option a dropdown holds', () => {
+  const statuses = [
+    { value: 'Open', _id: 'open' },
+    { value: 'Closed', _id: 'closed' },
+  ]
+  const twins = [
+    { value: 'Billing', _id: 'topic-1' },
+    { value: 'Billing', _id: 'topic-2' },
+  ]
+  test('an id names its option', () => {
+    expect(heldOptionId(statuses, 'closed')).toBe('closed')
+    expect(heldOptionId(twins, 'topic-2')).toBe('topic-2')
+  })
+  test('a label one option carries names that option (an uncontrolled dropdown holds labels)', () => {
+    expect(heldOptionId(statuses, 'Open')).toBe('open')
+  })
+  test('a label two options carry names neither', () => {
+    expect(heldOptionId(twins, 'Billing')).toBeNull()
+  })
+  test('an option without an _id is named by its value', () => {
+    expect(heldOptionId([{ value: 'Low' }, { value: 'High' }], 'High')).toBe('High')
+  })
+  test('a value no option carries, or none, names nothing', () => {
+    expect(heldOptionId(statuses, 'archived')).toBeNull()
+    expect(heldOptionId(statuses, null)).toBeNull()
+    expect(heldOptionId(statuses, undefined)).toBeNull()
   })
 })

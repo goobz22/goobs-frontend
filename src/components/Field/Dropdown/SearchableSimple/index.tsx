@@ -10,6 +10,7 @@ import FieldShell, {
 } from '../../Shell'
 import { useFieldBinding } from '../../Shell/useFieldBinding'
 import { menuGeometry, type MenuGeometry } from '../menuGeometry'
+import { heldOptionId, resolveOptionId } from '../optionId'
 
 export interface DropdownOption {
   value: string | number
@@ -224,13 +225,19 @@ const SearchableSimple: React.FC<SearchableSimpleProps> = ({
   })
 
   const handleSelect = (option: DropdownOption) => {
+    // A pick of the option already held is not a change, as in the Regular
+    // variant (code review round 17 of goobs-frontend#87): the menu closes
+    // and nothing is reported or written.
+    const unchanged = resolveOptionId(option) === heldOptionId(options, value)
     if (!isControlled) setInternalValue(option.value)
-    // Preserve the original option-shaped onChange contract.
-    onChangeProp?.(option)
-    // Persist the resolved id to the form engine when bound (no-op otherwise).
-    // `option._id ?? option.value` is exactly what the spec's payloadToStore
-    // resolves to.
-    bindingWriteId?.(option._id ?? option.value)
+    if (!unchanged) {
+      // Preserve the original option-shaped onChange contract.
+      onChangeProp?.(option)
+      // Persist the resolved id to the form engine when bound (no-op
+      // otherwise). `option._id ?? option.value` is exactly what the spec's
+      // payloadToStore resolves to.
+      bindingWriteId?.(option._id ?? option.value)
+    }
     closeMenu()
     buttonRef.current?.focus()
   }

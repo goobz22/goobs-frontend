@@ -1,0 +1,147 @@
+/**
+ * A pick of the option already selected is not a change.
+ *
+ * The Dropdown called `onChange` for every pick, the selected option included
+ * (a native `<select>` fires no change event then). A consumer that derives
+ * state from a change paid for it: the task form's Status handler clears the
+ * sub-status on a new parent, so re-picking the current status wrote an empty
+ * sub-status and logged a change nobody made (code review round 17 of
+ * goobs-frontend#87). Re-picking closes the menu and reports nothing.
+ */
+import { afterAll, afterEach, expect, test } from 'bun:test'
+import { GlobalRegistrator } from '@happy-dom/global-registrator'
+GlobalRegistrator.register()
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+const { act } = await import('react')
+const { createRoot } = await import('react-dom/client')
+const { default: Dropdown } = await import(
+  '../../src/components/Field/Dropdown/Regular'
+)
+
+let host: HTMLDivElement | undefined
+let root: ReturnType<typeof createRoot> | undefined
+afterEach(() => {
+  if (root) act(() => root!.unmount())
+  host?.remove()
+  root = undefined
+  host = undefined
+})
+afterAll(async () => GlobalRegistrator.unregister())
+
+const options = [
+  { value: 'Open', _id: 'open' },
+  { value: 'Closed', _id: 'closed' },
+]
+
+async function renderDropdown(element: React.ReactElement) {
+  host = document.createElement('div')
+  document.body.appendChild(host)
+  root = createRoot(host)
+  await act(async () => root!.render(element))
+}
+
+async function pick(label: string) {
+  const trigger = host!.querySelector<HTMLElement>('[role="combobox"]')
+  if (!trigger) throw new Error('no combobox')
+  await act(async () => trigger.click())
+  const option = Array.from(
+    document.querySelectorAll<HTMLElement>('[role="option"]')
+  ).find(node => node.textContent?.trim() === label)
+  if (!option) throw new Error(`no option ${label}`)
+  await act(async () => option.click())
+}
+
+test('a controlled dropdown reports a pick of another option, never of the selected one', async () => {
+  const changes: string[] = []
+  await renderDropdown(
+    <Dropdown
+      label="Status"
+      options={options}
+      value="closed"
+      onChange={value => changes.push(value)}
+    />
+  )
+  await pick('Closed')
+  expect(changes).toEqual([])
+  // The menu closed all the same.
+  expect(document.querySelector('[role="listbox"]')).toBeNull()
+  await pick('Open')
+  expect(changes).toEqual(['open'])
+})
+
+test('an uncontrolled dropdown reports its first pick and not a repeat of it', async () => {
+  const changes: string[] = []
+  await renderDropdown(
+    <Dropdown
+      label="Status"
+      options={options}
+      onChange={value => changes.push(value)}
+    />
+  )
+  await pick('Open')
+  await pick('Open')
+  expect(changes).toEqual(['open'])
+})
+
+async function pickAt(index: number) {
+  const trigger = host!.querySelector<HTMLElement>('[role="combobox"]')
+  if (!trigger) throw new Error('no combobox')
+  await act(async () => trigger.click())
+  const option = document.querySelectorAll<HTMLElement>('[role="option"]')[index]
+  if (!option) throw new Error(`no option #${index}`)
+  await act(async () => option.click())
+}
+
+const twins = [
+  { value: 'Billing', _id: 'topic-1' },
+  { value: 'Billing', _id: 'topic-2' },
+]
+
+test('a pick between same-named options is always reported (the held label names neither)', async () => {
+  const changes: string[] = []
+  await renderDropdown(
+    <Dropdown
+      label="Topic"
+      options={twins}
+      value="Billing"
+      onChange={value => changes.push(value)}
+    />
+  )
+  await pickAt(1)
+  expect(changes).toEqual(['topic-2'])
+})
+
+test('a held id tells same-named options apart', async () => {
+  const changes: string[] = []
+  await renderDropdown(
+    <Dropdown
+      label="Topic"
+      options={twins}
+      value="topic-2"
+      onChange={value => changes.push(value)}
+    />
+  )
+  await pickAt(1)
+  expect(changes).toEqual([])
+  await pickAt(0)
+  expect(changes).toEqual(['topic-1'])
+})
+
+test('the searchable dropdown reports a pick of another option, never of the held one', async () => {
+  const { default: SearchableSimple } = await import(
+    '../../src/components/Field/Dropdown/SearchableSimple'
+  )
+  const changes: (string | undefined)[] = []
+  await renderDropdown(
+    <SearchableSimple
+      label="Status"
+      options={options}
+      value="closed"
+      onChange={option => changes.push(option?._id ?? undefined)}
+    />
+  )
+  await pick('Closed')
+  expect(changes).toEqual([])
+  await pick('Open')
+  expect(changes).toEqual(['open'])
+})
