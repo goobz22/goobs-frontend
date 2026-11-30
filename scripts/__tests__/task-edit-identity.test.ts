@@ -2589,3 +2589,114 @@ test("a late reschedule never leaves another booking's reschedule", async () => 
   await act(async () => finish!())
   expect(host!.textContent).toContain('Reschedule Meeting')
 })
+
+// ---------------------------------------------------------------------------
+// Code review round 30 of goobs-frontend#87.
+// ---------------------------------------------------------------------------
+/** Pick the option with this id from the edit control `label`. */
+async function chooseId(label: string, optionId: string) {
+  await clickElement(editControl(label))
+  await clickElement(
+    document.querySelector(`[role="option"][data-option-id="${optionId}"]`)
+  )
+}
+
+// A label-only host's label resolved to the FIRST row it names: with two
+// members named Sam Lee the editor held emp-1 for a task on emp-2, so picking
+// emp-1 was taken for no change and Save wrote nothing. A label counts only
+// when exactly one row has it (as storedTaskStatusPair and the topics do).
+test('a label that names two members holds neither, so either can be picked', async () => {
+  const calls: Record<string, unknown>[] = []
+  await mount({
+    ...props(value => {
+      calls.push(value as Record<string, unknown>)
+    }),
+    teamMemberOptions: [
+      { _id: 'emp-1', firstName: 'Sam', lastName: 'Lee' },
+      { _id: 'emp-2', firstName: 'Sam', lastName: 'Lee' },
+    ],
+    teamMemberAssigned: 'Sam Lee',
+  })
+  await click('Edit')
+  expect(await heldId('Assigned To')).not.toBe('emp-1')
+  expect(editControl('Assigned To').textContent).toContain('Sam Lee')
+  await chooseId('Assigned To', 'emp-1')
+  await click('Save')
+  expect(calls).toEqual([{ teamMember: 'Sam Lee', teamMemberId: 'emp-1' }])
+})
+
+test('a label that names two queues holds neither, so either can be picked', async () => {
+  const calls: Record<string, unknown>[] = []
+  await mount({
+    ...props(value => {
+      calls.push(value as Record<string, unknown>)
+    }),
+    schedulingQueue: 'Support',
+    schedulingQueueOptions: [
+      { _id: 'q1', queueName: 'Support' },
+      { _id: 'q2', queueName: 'Support' },
+    ],
+  })
+  await click('Edit')
+  expect(await heldId('Queue')).not.toBe('q1')
+  await chooseId('Queue', 'q1')
+  await click('Save')
+  expect(calls).toEqual([{ schedulingQueueId: 'q1' }])
+})
+
+// A label that names NO row (a member since removed) left the editor on the
+// blank option, so "unassign" was the held option and its pick was dropped.
+// The host's value is offered under its label, so clearing it is a change.
+test('a label that names no member is shown, and can be cleared', async () => {
+  const calls: Record<string, unknown>[] = []
+  await mount({
+    ...props(value => {
+      calls.push(value as Record<string, unknown>)
+    }),
+    teamMemberOptions: [alex],
+    teamMemberAssigned: 'Former Owner',
+  })
+  await click('Edit')
+  expect(editControl('Assigned To').textContent).toContain('Former Owner')
+  await chooseId('Assigned To', '')
+  await click('Save')
+  expect(calls).toEqual([{ teamMember: '', teamMemberId: '' }])
+})
+
+// Pre-existing: the External and Internal sections shared one draft, so text
+// typed as an internal note sat in the public composer after switching
+// sections, and a refused internal note landed there too: one Send posted it
+// to the customer. Each section keeps its own draft.
+test('an internal draft never appears in the public composer', async () => {
+  await mount(props(() => {}))
+  await click('Comments')
+  await click('Internal Comments (0)')
+  typeInto('textarea[placeholder^="Add a"]', 'Internal only')
+  await act(async () => {})
+  await click('External Comments (0)')
+  expect(host!.querySelector<HTMLTextAreaElement>('textarea[placeholder^="Add a"]')?.value).toBe('')
+  await click('Internal Comments (0)')
+  expect(host!.querySelector<HTMLTextAreaElement>('textarea[placeholder^="Add a"]')?.value).toBe('Internal only')
+})
+
+test('an internal note refused after a switch to External stays internal', async () => {
+  let refuse: ((error: Error) => void) | undefined
+  await mount({
+    ...props(() => {}),
+    onComment: () =>
+      new Promise<void>((_resolve, reject) => {
+        refuse = reject
+      }),
+  })
+  await click('Comments')
+  await click('Internal Comments (0)')
+  typeInto('textarea[placeholder^="Add a"]', 'Internal only')
+  await act(async () => {})
+  await click('Add Internal Note')
+  await click('External Comments (0)')
+  await act(async () => refuse!(new Error('Note refused')))
+  expect(allAlerts()).toContain('Note refused')
+  expect(host!.querySelector<HTMLTextAreaElement>('textarea[placeholder^="Add a"]')?.value).toBe('')
+  await click('Internal Comments (0)')
+  expect(host!.querySelector<HTMLTextAreaElement>('textarea[placeholder^="Add a"]')?.value).toBe('Internal only')
+})
