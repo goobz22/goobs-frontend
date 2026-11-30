@@ -102,11 +102,16 @@ export function placeCaret(root: HTMLElement, caret: Caret): void {
   selection.addRange(range)
 }
 
-/** Replace `root`'s HTML, keeping a caret that was inside it. */
-export function replaceKeepingCaret(root: HTMLElement, html: string): void {
+/**
+ * Replace `root`'s HTML, keeping a caret that was inside it. Returns whether
+ * there was one: without it, nothing remembered about the old content (a saved
+ * range, the menus' reading of it) describes the new content.
+ */
+export function replaceKeepingCaret(root: HTMLElement, html: string): boolean {
   const caret = readCaret(root)
   root.innerHTML = html
   if (caret) placeCaret(root, caret)
+  return caret !== null
 }
 
 /**

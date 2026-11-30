@@ -70,14 +70,27 @@ function RichTextEditor({
   // it attaches; a value that changes in the same render reaches it through
   // the effect.
   const latestValue = useLatestRef(value)
+  // The last selection inside this surface, for a toolbar command (execCmd).
+  const lastRange = useRef<Range | null>(null)
+  // How often the content was replaced with the caret elsewhere. A saved
+  // range is live, so it moved to the start of the new content while the
+  // toolbar's menus still described the old block, and picking what they
+  // showed was taken for no change (code review round 29 of
+  // goobs-frontend#87). Both are forgotten.
+  const [targetLost, setTargetLost] = useState(0)
+  const rewrite = useCallback((surface: HTMLElement, html: string) => {
+    if (replaceKeepingCaret(surface, html)) return
+    lastRange.current = null
+    setTargetLost(lost => lost + 1)
+  }, [])
   const attachSurface = useCallback(
     (node: HTMLDivElement | null) => {
       editorRef.current = node
       if (!node) return
       const safe = sanitizeHtml(latestValue.current)
-      if (!sameMarkup(node.innerHTML, safe)) replaceKeepingCaret(node, safe)
+      if (!sameMarkup(node.innerHTML, safe)) rewrite(node, safe)
     },
-    [latestValue]
+    [latestValue, rewrite]
   )
   useEffect(() => {
     // The value is HTML by design (contentEditable output), so it must be
@@ -86,9 +99,9 @@ function RichTextEditor({
     // stripped; formatting preserved). Mirrors the sanitized dSIH below.
     const safe = sanitizeHtml(value)
     if (editorRef.current && !sameMarkup(editorRef.current.innerHTML, safe)) {
-      replaceKeepingCaret(editorRef.current, safe)
+      rewrite(editorRef.current, safe)
     }
-  }, [value])
+  }, [value, rewrite])
   const handleInput = () => {
     if (!editorRef.current) return
     const safe = sanitizeHtml(editorRef.current.innerHTML)
@@ -97,17 +110,16 @@ function RichTextEditor({
     // Compared as parsed markup: the sanitizer serializes some of it unlike
     // the browser, and a raw comparison rewrote the editor on every keystroke.
     if (!sameMarkup(editorRef.current.innerHTML, safe))
-      replaceKeepingCaret(editorRef.current, safe)
+      rewrite(editorRef.current, safe)
     onChange(safe)
   }
-  // The last selection inside this surface. A toolbar control takes the
-  // page's selection (a menu's search box), and so may another editor; a
+  // Remember the last selection inside this surface. A toolbar control takes
+  // the page's selection (a menu's search box), and so may another editor; a
   // command focused this one, and the browser put the caret at its start, so
   // the command applied to the first block instead of the one the user left
   // the caret in (code review round 24 of goobs-frontend#87). A command
   // restores it. An editor never selected has no such block: the browser's
   // default (its start) stands.
-  const lastRange = useRef<Range | null>(null)
   useEffect(() => {
     const remember = () => {
       const surface = editorRef.current
@@ -146,7 +158,7 @@ function RichTextEditor({
     const inside = live ? surface.contains(live.commonAncestorContainer) : false
     surface.focus()
     const saved = lastRange.current
-    // A saved range whose nodes a rewrite replaced is not restored.
+    // A range from a surface that is gone (remounted) is not restored.
     if (
       !inside &&
       saved &&
@@ -234,6 +246,7 @@ function RichTextEditor({
         handleAlign={handleAlign}
         handleTextType={handleTextType}
         editorRef={editorRef}
+        targetLost={targetLost}
         handleBulletedList={handleBulletedList}
         handleNumberedList={handleNumberedList}
         markdownMode={false}

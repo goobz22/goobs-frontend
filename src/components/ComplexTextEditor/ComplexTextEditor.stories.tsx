@@ -1558,8 +1558,9 @@ export const BlockMenusPerEditor: Story = {
     window.getSelection()?.removeAllRanges()
     window.getSelection()?.addRange(range)
     await new Promise(resolve => setTimeout(resolve, 50))
-    // The second editor's menu is not about that caret.
-    await expect(detailsType).toHaveTextContent('paragraph')
+    // The second editor's menu is not about that caret: the user has not
+    // been in this editor, so it shows no type (round 29).
+    await expect(`type:${detailsType.textContent}`).not.toMatch(/paragraph|h1|h2|h3/)
     detailsType.click()
     const h1 = await waitFor(() => {
       const found = Array.from(
@@ -1938,5 +1939,112 @@ export const RightToLeftAlignment: Story = {
     left.click()
     await waitFor(() => expect(getComputedStyle(one).textAlign).toBe('left'))
     await expect(getComputedStyle(two).textAlign).toBe('left')
+  },
+}
+
+/** Picks `option` from a menu without pointer events, which would move focus. */
+const pickOption = async (menu: HTMLElement, option: string) => {
+  menu.click()
+  const choice = await waitFor(() => {
+    const found = Array.from(
+      document.querySelectorAll<HTMLElement>('[role="option"]')
+    ).find(node => node.textContent?.trim() === option)
+    if (!found) throw new Error(`no option "${option}"`)
+    return found
+  })
+  choice.click()
+}
+
+/**
+ * The menus claim nothing about an editor the user has not been in. They
+ * started at "paragraph" and "left", so in an editor that opens on a centred
+ * heading both of those picks were taken for no change and dropped (code
+ * review round 29 of goobs-frontend#87).
+ */
+export const UntouchedEditorMenus: Story = {
+  name: 'Rich text: an untouched editor shows no type or alignment',
+  render: () => (
+    <ComplexTextEditorWithState
+      label="Notes"
+      editorType="rich"
+      initialValue='<h1 style="text-align: center;">Head</h1><p>Body</p>'
+      styles={{ theme: 'light' }}
+    />
+  ),
+  globals: { backgrounds: { value: 'light' } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const surface = canvas.getByRole('textbox')
+    window.getSelection()?.removeAllRanges()
+    const type = canvas.getByRole('combobox', { name: /text type/i })
+    const alignment = canvas.getByRole('combobox', { name: /alignment/i })
+    await expect(`type:${type.textContent}`).not.toMatch(/paragraph|h1|h2|h3/)
+    await expect(`align:${alignment.textContent}`).not.toMatch(/left|center|right/)
+    const first = () => surface.firstElementChild as HTMLElement
+    await pickOption(type, 'paragraph')
+    await waitFor(() => expect(first().tagName).toBe('P'))
+    await expect(first().textContent).toBe('Head')
+  },
+}
+
+/** An editor whose host replaces the value on a `replace-value` window event. */
+const HostReplacedEditor = () => {
+  const [value, setValue] = useState('<p>First</p><h1>Second</h1>')
+  React.useEffect(() => {
+    const replace = () => setValue('<p>New</p><p>Text</p>')
+    window.addEventListener('replace-value', replace)
+    return () => window.removeEventListener('replace-value', replace)
+  }, [])
+  return (
+    <ComplexTextEditor
+      label="Notes"
+      editorType="rich"
+      value={value}
+      onChange={setValue}
+      styles={{ theme: 'light' }}
+    />
+  )
+}
+
+/**
+ * Content the host replaces while the caret is elsewhere takes the block the
+ * menus described with it. A saved range is live, so it moved to the start of
+ * the new content while the menus still showed the old block's type: picking
+ * that type was taken for no change (code review round 29 of
+ * goobs-frontend#87). The menus show none until the caret is back.
+ */
+export const HostReplacedContentMenus: Story = {
+  name: 'Rich text: content replaced by the host clears the block menus',
+  render: () => <HostReplacedEditor />,
+  globals: { backgrounds: { value: 'light' } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const surface = canvas.getByRole('textbox')
+    const type = canvas.getByRole('combobox', { name: /text type/i })
+    const text = surface.children[1]?.firstChild
+    if (!text) throw new Error('two blocks expected')
+    surface.focus()
+    const range = document.createRange()
+    range.setStart(text, 1)
+    range.collapse(true)
+    window.getSelection()?.removeAllRanges()
+    window.getSelection()?.addRange(range)
+    await waitFor(() => expect(`type:${type.textContent}`).toContain('type:h1'))
+    // Let every listener of that selection change run (the menu's update is
+    // flushed between two of them).
+    await new Promise(resolve => setTimeout(resolve, 50))
+    // The caret leaves the editor: its menu still describes the block a
+    // command would change.
+    surface.blur()
+    window.getSelection()?.removeAllRanges()
+    await new Promise(resolve => setTimeout(resolve, 50))
+    await expect(`type:${type.textContent}`).toContain('type:h1')
+    window.dispatchEvent(new Event('replace-value'))
+    await waitFor(() => expect(surface.textContent).toBe('NewText'))
+    await waitFor(() =>
+      expect(`type:${type.textContent}`).not.toMatch(/paragraph|h1|h2|h3/)
+    )
+    await pickOption(type, 'h1')
+    await waitFor(() => expect(surface.firstElementChild?.tagName).toBe('H1'))
   },
 }

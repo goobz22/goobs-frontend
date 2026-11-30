@@ -59,6 +59,11 @@ interface ToolbarMarkdownProps {
    * editor) leaves them as they are. Without it they follow any selection.
    */
   editorRef?: React.RefObject<HTMLElement | null>
+  /**
+   * Changes when the editor's content was replaced with the caret elsewhere:
+   * what the menus and toggles read is gone, so they show none.
+   */
+  targetLost?: number
   handleBulletedList?: () => void
   handleNumberedList?: () => void
   markdownMode: boolean
@@ -94,6 +99,7 @@ const ToolbarMarkdown: React.FC<ToolbarMarkdownProps> = ({
   handleAlign,
   handleTextType,
   editorRef,
+  targetLost = 0,
   handleBulletedList,
   handleNumberedList,
   markdownMode,
@@ -102,12 +108,14 @@ const ToolbarMarkdown: React.FC<ToolbarMarkdownProps> = ({
   styles,
   wrapperStyle,
 }) => {
-  // '' = an alignment the menu has no option for (justified): it shows
-  // none, so any pick is a change.
-  const [alignValue, setAlignValue] = useState<AlignmentFormat | ''>('left')
+  // '' = an alignment the menu has no option for (justified), or nothing
+  // read yet: it shows none, so any pick is a change. (It started at "left",
+  // and an untouched editor that opens on a centred block dropped that pick:
+  // code review round 29 of goobs-frontend#87.)
+  const [alignValue, setAlignValue] = useState<AlignmentFormat | ''>('')
   // '' = the caret's block is none of the menu's types (a code block, a
-  // quote): the menu shows none, so any pick is a change.
-  const [textType, setTextType] = useState<TextType | ''>('paragraph')
+  // quote), or nothing read yet: the menu shows none, so any pick is a change.
+  const [textType, setTextType] = useState<TextType | ''>('')
 
   const isSacredTheme = styles?.theme === 'sacred'
 
@@ -516,6 +524,14 @@ const ToolbarMarkdown: React.FC<ToolbarMarkdownProps> = ({
     document.addEventListener('selectionchange', readState)
     return () => document.removeEventListener('selectionchange', readState)
   }, [markdownMode, editorRef])
+
+  const [seenTargetLost, setSeenTargetLost] = useState(targetLost)
+  if (seenTargetLost !== targetLost) {
+    setSeenTargetLost(targetLost)
+    setTextType('')
+    setAlignValue('')
+    setActiveFormats({})
+  }
 
   // Whether a toggle format is currently applied at the selection. Markdown
   // mode has no persistent format state (its buttons wrap the selection), so it
