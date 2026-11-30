@@ -901,6 +901,16 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
   // refusal that lands after the user left and came back finds its draft
   // reset by the switch.
   const taskVisit = useRef(0)
+  // Each view the scheduling tab shows, a visit: a meeting write that lands
+  // after the user moved on must not reset or leave what
+  // they have open now (code review round 29 of goobs-frontend#87: a form
+  // cancelled and reopened while a write was pending was cleared and closed,
+  // and an accepted booking threw away another booking's reschedule).
+  const [schedulingVisit, setSchedulingVisit] = useState(0)
+  const shownSchedulingVisit = useLatestRef(schedulingVisit)
+  /** Whether the scheduling view open now is still the one open at this call. */
+  const watchSchedulingView = () => () =>
+    shownSchedulingVisit.current === schedulingVisit
   useLayoutEffect(() => {
     commentTask.current = taskId
     taskVisit.current++
@@ -931,6 +941,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
   >('list')
   const goToSchedulingView = (view: typeof schedulingView) => {
     meetingWrite.setError(null)
+    setSchedulingVisit(visit => visit + 1)
     setSchedulingView(view)
   }
   const [selectedMeeting, setSelectedMeeting] = useState<TaskMeeting | null>(
@@ -2443,11 +2454,16 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 <button
                   data-action="edit"
                   onClick={() => {
+                    if (companyNotesWrite.isPending()) return
                     companyNotesField.reset()
                     companyNotesWrite.setError(null)
                     setIsEditingCompanyNotes(true)
                   }}
-                  className={cssStyles.notesEditButton}
+                  disabled={companyNotesWrite.pending}
+                  className={cx(
+                    cssStyles.notesEditButton,
+                    companyNotesWrite.pending && cssStyles.buttonDisabled
+                  )}
                 >
                   {companyNotesField.stored ? 'Edit Note' : '+ Add Note'}
                 </button>
@@ -2555,11 +2571,16 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 <button
                   data-action="edit"
                   onClick={() => {
+                    if (customerNotesWrite.isPending()) return
                     customerNotesField.reset()
                     customerNotesWrite.setError(null)
                     setIsEditingCustomerNotes(true)
                   }}
-                  className={cssStyles.notesEditButton}
+                  disabled={customerNotesWrite.pending}
+                  className={cx(
+                    cssStyles.notesEditButton,
+                    customerNotesWrite.pending && cssStyles.buttonDisabled
+                  )}
                 >
                   {customerNotesField.stored ? 'Edit Note' : '+ Add Note'}
                 </button>
@@ -3246,12 +3267,13 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
       taskId,
     }
 
+    const viewStillOpen = watchSchedulingView()
     await meetingWrite.run(
       () => onScheduleMeeting(scheduled),
       context => {
         // Navigate first (it clears the message), then log, so a history
         // failure it reports is not wiped.
-        if (context.current) {
+        if (context.current && viewStillOpen()) {
           resetMeetingForm()
           goToSchedulingView('list')
         }
@@ -3274,10 +3296,11 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     if (!canCancelMeeting || !onCancelMeeting || meetingWrite.isPending())
       return
     const meeting = meetings.find(m => m._id === meetingId)
+    const viewStillOpen = watchSchedulingView()
     await meetingWrite.run(
       () => onCancelMeeting(meetingId, cancelReason),
       context => {
-        if (context.current) {
+        if (context.current && viewStillOpen()) {
           setCancelReason('')
           setSelectedMeeting(null)
           goToSchedulingView('list')
@@ -3301,10 +3324,11 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     if (!canConfirmMeeting || !onConfirmMeeting || meetingWrite.isPending())
       return
     const meeting = meetings.find(m => m._id === meetingId)
+    const viewStillOpen = watchSchedulingView()
     await meetingWrite.run(
       () => onConfirmMeeting(meetingId),
       context => {
-        if (context.current) {
+        if (context.current && viewStillOpen()) {
           setSelectedMeeting(null)
           goToSchedulingView('list')
         }
@@ -3351,6 +3375,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
       newStartDateTime.getTime() + parseInt(rescheduleDuration) * 60000
     )
 
+    const viewStillOpen = watchSchedulingView()
     await meetingWrite.run(
       () =>
         onRescheduleMeeting(
@@ -3359,7 +3384,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
           newEndDateTime.toISOString()
         ),
       context => {
-        if (context.current) {
+        if (context.current && viewStillOpen()) {
           setRescheduleDate(null)
           setRescheduleTime(null)
           setRescheduleDuration('30')
@@ -3494,6 +3519,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
               type="text"
               aria-required="true"
               value={meetingTitle}
+              disabled={meetingWrite.pending}
               onChange={e => setMeetingTitle(e.target.value)}
               placeholder="e.g., Project Discussion, Sprint Planning"
               className={cssStyles.meetingInput}
@@ -3522,6 +3548,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                     name="meetingType"
                     value={type}
                     checked={meetingType === type}
+                    disabled={meetingWrite.pending}
                     onChange={() => setMeetingType(type)}
                     style={{
                       accentColor: isSacred
@@ -3553,6 +3580,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 type="text"
                 aria-required="true"
                 value={meetingLocation}
+                disabled={meetingWrite.pending}
                 onChange={e => setMeetingLocation(e.target.value)}
                 placeholder="e.g., Conference Room A"
                 className={cssStyles.meetingInput}
@@ -3574,6 +3602,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 type="text"
                 aria-required="true"
                 value={meetingAttendeeName}
+                disabled={meetingWrite.pending}
                 onChange={e => setMeetingAttendeeName(e.target.value)}
                 placeholder="Full name"
                 className={cssStyles.meetingInput}
@@ -3592,6 +3621,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 autoComplete="email"
                 aria-required="true"
                 value={meetingAttendeeEmail}
+                disabled={meetingWrite.pending}
                 onChange={e => setMeetingAttendeeEmail(e.target.value)}
                 placeholder="email@example.com"
                 className={cssStyles.meetingInput}
@@ -3607,13 +3637,17 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
               label="Date *"
               value={meetingDate}
               onChange={date => setMeetingDate(date)}
-              styles={{ theme: 'sacred', marginBottom: '0' }}
+              styles={{
+                theme: 'sacred',
+                marginBottom: '0',
+                disabled: meetingWrite.pending,
+              }}
             />
             <TimeField
               label="Start Time *"
               value={meetingTime}
               onChange={time => setMeetingTime(time)}
-              styles={{ theme: 'sacred' }}
+              styles={{ theme: 'sacred', disabled: meetingWrite.pending }}
             />
             <Dropdown
               label="Duration"
@@ -3627,7 +3661,11 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 { value: '90', _id: '90' },
                 { value: '120', _id: '120' },
               ]}
-              styles={{ theme: 'sacred', marginBottom: '0' }}
+              styles={{
+                theme: 'sacred',
+                marginBottom: '0',
+                disabled: meetingWrite.pending,
+              }}
             />
           </div>
 
@@ -3639,6 +3677,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
             <textarea
               id="meeting-notes"
               value={meetingNotes}
+              disabled={meetingWrite.pending}
               onChange={e => setMeetingNotes(e.target.value)}
               placeholder="Any additional information..."
               rows={3}
@@ -3904,13 +3943,17 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 label="New Date *"
                 value={rescheduleDate}
                 onChange={date => setRescheduleDate(date)}
-                styles={{ theme: 'sacred', marginBottom: '0' }}
+                styles={{
+                theme: 'sacred',
+                marginBottom: '0',
+                disabled: meetingWrite.pending,
+              }}
               />
               <TimeField
                 label="New Time *"
                 value={rescheduleTime}
                 onChange={time => setRescheduleTime(time)}
-                styles={{ theme: 'sacred' }}
+                styles={{ theme: 'sacred', disabled: meetingWrite.pending }}
               />
               <Dropdown
                 label="Duration"
@@ -3924,7 +3967,11 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                   { value: '90', _id: '90' },
                   { value: '120', _id: '120' },
                 ]}
-                styles={{ theme: 'sacred', marginBottom: '0' }}
+                styles={{
+                theme: 'sacred',
+                marginBottom: '0',
+                disabled: meetingWrite.pending,
+              }}
               />
             </div>
           </div>
@@ -4566,13 +4613,21 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 <button
                   data-action="edit"
                   onClick={() => {
+                    // A pending write settles first, as for the sidebar's
+                    // Edit: landing later, it closed this editor (code
+                    // review round 29 of goobs-frontend#87).
+                    if (resolutionWrite.isPending()) return
                     // The editor opens on the saved resolution, with no
                     // message left from the last save (like every editor).
                     resolutionWrite.setError(null)
                     resolutionField.reset()
                     setIsEditingResolution(true)
                   }}
-                  className={cssStyles.notesEditButton}
+                  disabled={resolutionWrite.pending}
+                  className={cx(
+                    cssStyles.notesEditButton,
+                    resolutionWrite.pending && cssStyles.buttonDisabled
+                  )}
                 >
                   {hasSavedResolution ? 'Edit Resolution' : '+ Add Resolution'}
                 </button>

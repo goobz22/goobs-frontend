@@ -92,6 +92,10 @@ library tests.
   switch is kept and shown on return. A refused comment post or comment edit
   comes back with its text too (the post in its own section, the edit with
   its editor open), since the switch reset the draft it would show in.
+- A meeting write belongs to the scheduling view it started from: landing
+  after the user moved on, it neither resets nor leaves what they have open.
+  The meeting forms are read-only while one is pending. No editor (sidebar,
+  notes, resolution) opens while its own write is pending.
 - Per-task UI state follows the task: a host that keeps the form mounted and
   switches records gets every editor closed and the last task's drafts,
   selections and searches dropped. The resolution is a record field too:

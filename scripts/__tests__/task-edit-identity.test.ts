@@ -2400,3 +2400,192 @@ test('a catalog that loads while a save is pending never undoes the saved queue'
   await act(async () => finishEdit!())
   expect(sidebarValue('Queue')).toBe('Tier 2')
 })
+
+// ---------------------------------------------------------------------------
+// Code review round 29 of goobs-frontend#87. A meeting write's completion
+// reset the form and went to the list whatever the user had open by then: a
+// form cancelled and reopened while the write was pending lost what it held,
+// and an accepted booking threw away another booking's reschedule. Each
+// completion belongs to the scheduling view it started from.
+// ---------------------------------------------------------------------------
+async function setInput(selector: string, value: string) {
+  const input = host!.querySelector<HTMLInputElement>(selector)
+  if (!input) throw new Error('Expected input: ' + selector)
+  const setValue = Object.getOwnPropertyDescriptor(
+    HTMLInputElement.prototype,
+    'value'
+  )!.set!
+  await act(async () => {
+    setValue.call(input, value)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+}
+async function submitMeeting() {
+  await setInput('#meeting-title', 'First meeting')
+  await setInput('#meeting-attendee-name', 'Pat Attendee')
+  await setInput('#meeting-attendee-email', 'pat@example.com')
+  await setInput('input[type="date"]', '2026-10-27')
+  await setInput('input[type="time"]', '09:00')
+  await act(async () => lastButton('Schedule Meeting').click())
+}
+
+test('a late meeting write never closes a form reopened since', async () => {
+  let finish: (() => void) | undefined
+  await mount({
+    ...props(() => {}),
+    meetings: [],
+    onScheduleMeeting: () => new Promise<void>(resolve => (finish = resolve)),
+  })
+  await click('Scheduling')
+  await click('Schedule Meeting')
+  await submitMeeting()
+  expect(finish).toBeDefined()
+  // The header Cancel (the bottom one is disabled), then a second form.
+  await click('Cancel')
+  await click('Schedule Meeting')
+  expect(host!.querySelector('#meeting-title')).not.toBeNull()
+  await act(async () => finish!())
+  expect(host!.querySelector('#meeting-title')).not.toBeNull()
+})
+
+test('the meeting form is read-only while its write is pending, and closes when it lands', async () => {
+  let finish: (() => void) | undefined
+  await mount({
+    ...props(() => {}),
+    meetings: [],
+    onScheduleMeeting: () => new Promise<void>(resolve => (finish = resolve)),
+  })
+  await click('Scheduling')
+  await click('Schedule Meeting')
+  await submitMeeting()
+  const controls = Array.from(
+    host!.querySelectorAll<HTMLInputElement>(
+      '#meeting-title, input[name="meetingType"], #meeting-attendee-name, #meeting-attendee-email, input[type="date"], input[type="time"], #meeting-notes'
+    )
+  )
+  expect(controls.length).toBe(9)
+  expect(controls.filter(control => !control.disabled).map(control => control.id || control.name)).toEqual([])
+  await act(async () => finish!())
+  expect(host!.querySelector('#meeting-title')).toBeNull()
+})
+
+test("a late booking answer never leaves another booking's reschedule", async () => {
+  let finish: (() => void) | undefined
+  await mount({
+    ...props(() => {}),
+    meetings: [bookingRequest, { ...bookingRequest, _id: 'meeting-2' }],
+    onConfirmMeeting: () => new Promise<void>(resolve => (finish = resolve)),
+    onRescheduleMeeting: () => {},
+  })
+  await click('Scheduling')
+  await click('Accept')
+  await act(async () => lastButton('New Time').click())
+  expect(host!.textContent).toContain('Reschedule Meeting')
+  await act(async () => finish!())
+  expect(host!.textContent).toContain('Reschedule Meeting')
+})
+
+test('a late booking answer never leaves the view of a task the user came back to', async () => {
+  let finish: (() => void) | undefined
+  const values: InlineShowTaskProps = {
+    ...props(() => {}),
+    meetings: [bookingRequest, { ...bookingRequest, _id: 'meeting-2' }],
+    onConfirmMeeting: () => new Promise<void>(resolve => (finish = resolve)),
+    onRescheduleMeeting: () => {},
+  }
+  await mount(values)
+  await click('Scheduling')
+  await click('Accept')
+  await rerender(otherTask(values))
+  await rerender(values)
+  await click('Scheduling')
+  await act(async () => lastButton('New Time').click())
+  await act(async () => finish!())
+  expect(host!.textContent).toContain('Reschedule Meeting')
+})
+
+// The sidebar's Edit refused to open while a write was pending; the notes and
+// resolution Edit buttons did not, and the late write then closed the editor
+// reopened after a switch away and back.
+for (const editor of notesEditors) {
+  test(`the ${editor.kind}-notes editor cannot be reopened while its save is pending`, async () => {
+    let finish: (() => void) | undefined
+    const values = editor.withNotes(
+      props(() => {}),
+      () => new Promise<void>(resolve => (finish = resolve))
+    )
+    await mount(values)
+    await click('Edit Note')
+    typeInto(editor.textarea, 'New note')
+    await act(async () => {})
+    await click('Save Note')
+    await rerender(otherTask(values))
+    await rerender(values)
+    expect(button('Edit Note').disabled).toBe(true)
+    await act(async () => finish!())
+    expect(button('Edit Note').disabled).toBe(false)
+  })
+}
+
+test('the resolution editor cannot be reopened while its save is pending', async () => {
+  let finish: (() => void) | undefined
+  const values: InlineShowTaskProps = {
+    ...props(() => new Promise<void>(resolve => (finish = resolve))),
+    resolutionWriteup: 'Saved write-up',
+  }
+  await mount(values)
+  await click('Resolution')
+  await click('Edit Resolution')
+  typeInto('textarea', 'New write-up')
+  await act(async () => {})
+  await click('Save Resolution')
+  expect(finish).toBeDefined()
+  await rerender(otherTask(values))
+  await rerender(values)
+  await click('Resolution')
+  expect(button('Edit Resolution').disabled).toBe(true)
+  await act(async () => finish!())
+  expect(button('Edit Resolution').disabled).toBe(false)
+})
+
+test("a late decline never leaves another booking's reschedule", async () => {
+  let finish: (() => void) | undefined
+  await mount({
+    ...props(() => {}),
+    meetings: [bookingRequest, { ...bookingRequest, _id: 'meeting-2' }],
+    onCancelMeeting: () => new Promise<void>(resolve => (finish = resolve)),
+    onRescheduleMeeting: () => {},
+  })
+  await click('Scheduling')
+  await click('Decline')
+  await act(async () => lastButton('New Time').click())
+  await act(async () => finish!())
+  expect(host!.textContent).toContain('Reschedule Meeting')
+})
+
+test("a late reschedule never leaves another booking's reschedule", async () => {
+  let finish: (() => void) | undefined
+  await mount({
+    ...props(() => {}),
+    meetings: [bookingRequest, { ...bookingRequest, _id: 'meeting-2' }],
+    onRescheduleMeeting: () => new Promise<void>(resolve => (finish = resolve)),
+  })
+  await click('Scheduling')
+  await click('New Time')
+  await setInput('input[type="date"]', '2026-10-28')
+  await setInput('input[type="time"]', '10:00')
+  await click('Confirm Reschedule')
+  expect(finish).toBeDefined()
+  // Read-only while pending, like the schedule form.
+  expect(
+    Array.from(
+      host!.querySelectorAll<HTMLInputElement>('input[type="date"], input[type="time"]')
+    ).map(input => input.disabled)
+  ).toEqual([true, true])
+  await click('Cancel')
+  await click('Back to List')
+  await act(async () => lastButton('New Time').click())
+  await act(async () => finish!())
+  expect(host!.textContent).toContain('Reschedule Meeting')
+})
