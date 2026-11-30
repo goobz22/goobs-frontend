@@ -544,7 +544,25 @@ const sameResolution = (a: ResolutionValues, b: ResolutionValues) =>
   a.writeup === b.writeup
 
 const AMBIGUOUS_ARTICLE_LINKS =
-  "This task's knowledge-base articles are named by titles that match no article or more than one article, so its links cannot be changed here."
+  "This task's knowledge-base articles are named by a title that matches more than one article, so its links cannot be changed here."
+/**
+ * The host labels a write of a label-built list drops: those that name no
+ * catalog row (a deleted or renamed one), which the list leaves out. None when
+ * the write does not send the list, or the list is this form's own write or
+ * the host's stored ids. History records each one as removed, for the sidebar
+ * Save and the Knowledgebase tab's link alike.
+ */
+const droppedLabels = (
+  sends: boolean,
+  own: boolean,
+  storedIds: readonly string[] | undefined,
+  labels: readonly string[],
+  names: readonly string[]
+): string[] =>
+  sends && !own && !storedIds?.length
+    ? labels.filter(label => !names.includes(label))
+    : []
+
 // The sidebar Save's refusals for a list built from a label that names
 // several catalog rows (see listNamedAmbiguously).
 const AMBIGUOUS_TOPICS =
@@ -997,18 +1015,6 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
         .filter(a => articlesField.stored.includes(a._id))
         .map(a => a.articleTitle)
     : knowledgebaseArticles
-  // An article list resolved from titles alone (the host passed no ids) is
-  // exact only when each title names exactly one article. The Knowledgebase
-  // tab's link rewrites that list, so it refuses a guess (a list holding this
-  // form's own write is exact).
-  const namesExactly = (labels: readonly string[], names: readonly string[]) =>
-    labels.every(label => names.filter(name => name === label).length === 1)
-  const articlesExact =
-    Boolean(storedArticleIds?.length) ||
-    namesExactly(
-      knowledgebaseArticles,
-      knowledgebaseArticleOptions.map(a => a.articleTitle)
-    )
   // A list built from a label that names several catalog rows holds every
   // such row, and nothing says which one the task has: a change to that list
   // would save the rows it does not have, so it cannot be changed here. (A
@@ -1527,18 +1533,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     const payload = fieldsForWrite(sent, changed)
     // A label from the host that names no catalog row is left out of its list
     // (the editor shows the list a change writes), so a write that sends the
-    // list drops it: history records each such removal. A list holding this
-    // form's own write, or stored ids from the host, has no such label.
-    const droppedLabels = (
-      sends: boolean,
-      own: boolean,
-      storedIds: readonly string[] | undefined,
-      labels: readonly string[],
-      names: readonly string[]
-    ) =>
-      sends && !own && !storedIds?.length
-        ? labels.filter(label => !names.includes(label))
-        : []
+    // list drops it: history records each such removal.
     const droppedTopics = droppedLabels(
       'topicIds' in payload,
       topicsField.ownWrite,
@@ -4033,12 +4028,23 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
         const newArticleIds = toggle(articlesField.stored)
         const since = articlesField.writeStart
         // The article list this link writes is built from the stored list. If
-        // that list is a guess from titles that match no article or several,
-        // writing it would add or drop links the user never touched: refuse.
-        if (!articlesExact && !articlesField.ownWrite) {
+        // a title in it names several articles, the list is a guess: writing
+        // it would add links the user never touched, so it is refused.
+        if (articlesAmbiguous) {
           kbWrite.setError(AMBIGUOUS_ARTICLE_LINKS)
           return
         }
+        // A title that names no article (deleted or renamed) is not in the
+        // list, so the link drops it, as the sidebar Save does: history
+        // records the removal (code review round 18 of goobs-frontend#87: the
+        // link refused every change instead).
+        const droppedTitles = droppedLabels(
+          true,
+          articlesField.ownWrite,
+          storedArticleIds,
+          knowledgebaseArticles,
+          knowledgebaseArticleOptions.map(a => a.articleTitle)
+        )
         // A link writes the article list and nothing else: no other field
         // (stored or an unsaved edit-mode draft) rides along, so props the
         // host has not refreshed are never written back over a change made
@@ -4051,6 +4057,8 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
             // unlinked article), so their next Save neither drops it nor
             // undoes this link.
             articlesField.commit(newArticleIds, { since, rebaseDraft: toggle })
+            for (const title of droppedTitles)
+              logArticleLink(context.report, false, title)
             logArticleLink(
               context.report,
               !isLinkedToCase,

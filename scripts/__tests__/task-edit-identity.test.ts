@@ -1973,3 +1973,59 @@ for (const editor of notesEditors) {
     expect(host!.querySelector(editor.textarea)).toBeNull()
   })
 }
+
+// Code review round 18 of goobs-frontend#87: an article title the catalog
+// cannot name (a deleted or renamed article) refused every knowledge-base
+// link. Such a title is not ambiguous: like the sidebar Save, the link drops
+// it and history records the removal. A title naming several articles is
+// still refused.
+test('a link over an article title the catalog cannot name drops it and records it', async () => {
+  const calls: Record<string, unknown>[] = []
+  const history: HistoryEntry[] = []
+  await mount(
+    withHistory(
+      {
+        ...props(value => {
+          calls.push(value as Record<string, unknown>)
+        }),
+        knowledgebaseArticleOptions: [article],
+        knowledgebaseArticles: ['Retired guide'],
+      },
+      history
+    )
+  )
+  // The task lists one article (the title), so the tab shows a count.
+  await click('Knowledgebase (1)')
+  await clickElement(
+    host!.querySelector('[aria-label^="View article: Reset password"]')
+  )
+  await act(async () => buttonContaining('Link to Case').click())
+  expect(alertText()).toBe('')
+  expect(calls).toEqual([{ articleIds: ['kb-reset'] }])
+  const described = history.map(entry => entry.description)
+  expect(described).toContain('Removed knowledge base article: Retired guide')
+  expect(described).toContain('Attached knowledge base article: Reset password')
+})
+
+test('a link over an article title that names several articles is refused', async () => {
+  const calls: Record<string, unknown>[] = []
+  await mount({
+    ...props(value => {
+      calls.push(value as Record<string, unknown>)
+    }),
+    knowledgebaseArticleOptions: [
+      article,
+      { _id: 'kb-setup-1', articleTitle: 'Setup' },
+      { _id: 'kb-setup-2', articleTitle: 'Setup' },
+    ],
+    knowledgebaseArticles: ['Setup'],
+  })
+  // The task lists one article (the title), so the tab shows a count.
+  await click('Knowledgebase (1)')
+  await clickElement(
+    host!.querySelector('[aria-label^="View article: Reset password"]')
+  )
+  await act(async () => buttonContaining('Link to Case').click())
+  expect(calls).toEqual([])
+  expect(alertText()).toContain('more than one article')
+})

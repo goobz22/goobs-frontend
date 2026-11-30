@@ -30,8 +30,10 @@ library tests.
   entry. Re-picking the option a dropdown already holds (the current status)
   is no change either: the Dropdown reports nothing, so the sub-status stays.
   A knowledge-base link
-  over an article list that is a guess is refused with a message, because
-  the link rewrites that list. A topic or article list built from a label
+  over an article list that is a guess (a title that names several
+  articles) is refused with a message, because the link rewrites that list;
+  a title that names no article is dropped and recorded, as by the sidebar
+  Save. A topic or article list built from a label
   that names several catalog rows holds every such row, so a sidebar Save
   that changed it is refused too, with its draft kept: saving it would add
   rows the task may not have. (A label that names no row is left out of the
