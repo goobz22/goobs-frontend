@@ -108,3 +108,28 @@ export function replaceKeepingCaret(root: HTMLElement, html: string): void {
   root.innerHTML = html
   if (caret) placeCaret(root, caret)
 }
+
+/**
+ * Whether two HTML strings are the same markup once the browser has parsed
+ * them. The sanitizer serializes some markup unlike the browser (`<br />` for
+ * `<br>`, `text-align:center` for `text-align: center;`, a raw no-break space
+ * for `&nbsp;`): a raw comparison called them different, and the editor
+ * rewrote itself on every keystroke once a document held an empty line, a
+ * double space or an aligned block, breaking the browser's undo and IME input
+ * (code review round 23 of goobs-frontend#87). Both are parsed into an inert
+ * template (no image loads, no scripts) and their style attributes rewritten
+ * from the parsed declarations before the serializations are compared.
+ */
+export function sameMarkup(a: string, b: string): boolean {
+  if (a === b) return true
+  const canonical = (html: string) => {
+    const template = document.createElement('template')
+    template.innerHTML = html
+    for (const element of template.content.querySelectorAll<HTMLElement>(
+      '[style]'
+    ))
+      element.setAttribute('style', element.style.cssText)
+    return template.innerHTML
+  }
+  return canonical(a) === canonical(b)
+}

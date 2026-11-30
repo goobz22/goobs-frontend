@@ -102,7 +102,9 @@ const ToolbarMarkdown: React.FC<ToolbarMarkdownProps> = ({
   styles,
   wrapperStyle,
 }) => {
-  const [alignValue, setAlignValue] = useState<AlignmentFormat>('left')
+  // '' = an alignment the menu has no option for (justified): it shows
+  // none, so any pick is a change.
+  const [alignValue, setAlignValue] = useState<AlignmentFormat | ''>('left')
   // '' = the caret's block is none of the menu's types (a code block, a
   // quote): the menu shows none, so any pick is a change.
   const [textType, setTextType] = useState<TextType | ''>('paragraph')
@@ -427,12 +429,17 @@ const ToolbarMarkdown: React.FC<ToolbarMarkdownProps> = ({
         next[format] = queryState(command)
       setActiveFormats(next)
       setTextType(readBlockType())
+      // Justified text has no option: it shows none, so Left is a change
+      // (it showed "left", and that pick was dropped: code review round 23
+      // of goobs-frontend#87).
       setAlignValue(
         queryState('justifyCenter')
           ? 'center'
           : queryState('justifyRight')
             ? 'right'
-            : 'left'
+            : queryState('justifyFull')
+              ? ''
+              : 'left'
       )
     }
     readState()

@@ -14,7 +14,7 @@ import {
 import cssStyles from '../ComplexTextEditor.module.css'
 import { sanitizeHtml } from '../utils/conversion'
 import { sanitizeUrl } from '../utils/markdown'
-import { replaceKeepingCaret } from './caret'
+import { replaceKeepingCaret, sameMarkup } from './caret'
 import { useLatestRef } from '../../../utils/useLatestRef'
 
 export interface RichTextEditorProps {
@@ -68,7 +68,7 @@ function RichTextEditor({
       editorRef.current = node
       if (!node) return
       const safe = sanitizeHtml(latestValue.current)
-      if (node.innerHTML !== safe) replaceKeepingCaret(node, safe)
+      if (!sameMarkup(node.innerHTML, safe)) replaceKeepingCaret(node, safe)
     },
     [latestValue]
   )
@@ -78,7 +78,7 @@ function RichTextEditor({
     // value can never execute injected script (script/on*/dangerous-URL
     // stripped; formatting preserved). Mirrors the sanitized dSIH below.
     const safe = sanitizeHtml(value)
-    if (editorRef.current && editorRef.current.innerHTML !== safe) {
+    if (editorRef.current && !sameMarkup(editorRef.current.innerHTML, safe)) {
       replaceKeepingCaret(editorRef.current, safe)
     }
   }, [value])
@@ -87,7 +87,9 @@ function RichTextEditor({
     const safe = sanitizeHtml(editorRef.current.innerHTML)
     // The sanitized form replaces the browser's output when they differ;
     // the caret stays where it was (it fell to the start of the editor).
-    if (editorRef.current.innerHTML !== safe)
+    // Compared as parsed markup: the sanitizer serializes some of it unlike
+    // the browser, and a raw comparison rewrote the editor on every keystroke.
+    if (!sameMarkup(editorRef.current.innerHTML, safe))
       replaceKeepingCaret(editorRef.current, safe)
     onChange(safe)
   }

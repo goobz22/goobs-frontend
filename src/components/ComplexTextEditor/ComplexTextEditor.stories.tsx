@@ -1500,6 +1500,20 @@ export const BlockMenusFollowTheCaret: Story = {
     )
     await pickFrom(/text type/i, 'paragraph')
     await waitFor(() => expect(blockOf('First')?.tagName).toBe('P'))
+    // Justified text is none of the Alignment menu's options: it shows none,
+    // so Left is a change (it showed "left", and the pick was dropped: code
+    // review round 23).
+    await caretIn('First')
+    document.execCommand('justifyFull')
+    await waitFor(() => expect(blockOf('First')?.style.textAlign).toBe('justify'))
+    await caretIn('First')
+    await waitFor(() =>
+      expect(menu(/alignment/i)).not.toHaveTextContent(/left|center|right/)
+    )
+    await pickFrom(/alignment/i, 'left')
+    await waitFor(() =>
+      expect(blockOf('First')?.style.textAlign).not.toBe('justify')
+    )
   },
 }
 
@@ -1556,5 +1570,60 @@ export const BlockMenusPerEditor: Story = {
     })
     h1.click()
     await waitFor(() => expect(details.firstElementChild?.tagName).toBe('H1'))
+  },
+}
+
+/**
+ * Typing never rewrites the editor. It replaces its HTML with the sanitized
+ * form when the two differ, and the sanitizer writes some markup unlike the
+ * browser (`<br />` for `<br>`, `text-align:center` for `text-align: center;`,
+ * a raw no-break space for `&nbsp;`): once a document held an empty line, a
+ * double space or an aligned block, every keystroke rewrote the whole editor,
+ * which broke the browser's undo and composed (IME) input (code review round
+ * 23 of goobs-frontend#87). The two are compared in one canonical form now,
+ * so only a real sanitization rewrites.
+ */
+export const TypingNeverRewrites: Story = {
+  name: 'Rich text: typing never rewrites the editor',
+  render: () => (
+    <ComplexTextEditorWithState
+      label="Notes"
+      editorType="rich"
+      initialValue='<p>One</p><p><br></p><p style="text-align: center;">Two</p>'
+      styles={{ theme: 'light' }}
+    />
+  ),
+  globals: { backgrounds: { value: 'light' } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const surface = canvas.getByRole('textbox')
+    const two = Array.from(surface.children).find(
+      node => node.textContent === 'Two'
+    )?.firstChild
+    if (!two) throw new Error('no "Two"')
+    surface.focus()
+    const range = document.createRange()
+    range.setStart(two, 3)
+    range.collapse(true)
+    window.getSelection()?.removeAllRanges()
+    window.getSelection()?.addRange(range)
+    // A full rewrite replaces every top-level block.
+    let rewrites = 0
+    const observer = new MutationObserver(records => {
+      for (const record of records)
+        if (record.target === surface && record.removedNodes.length > 1)
+          rewrites += 1
+    })
+    observer.observe(surface, { childList: true })
+    // Native editing, as a keyboard or an IME does it.
+    document.execCommand('insertText', false, 'Z')
+    document.execCommand('insertText', false, 'Y')
+    await new Promise(resolve => setTimeout(resolve, 50))
+    observer.disconnect()
+    await expect(surface.textContent).toBe('OneTwoZY')
+    await expect(rewrites).toBe(0)
+    // The browser's own undo still has the typing to undo.
+    canvas.getByRole('button', { name: 'Undo' }).click()
+    await waitFor(() => expect(surface.textContent).not.toBe('OneTwoZY'))
   },
 }
