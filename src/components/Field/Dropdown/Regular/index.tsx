@@ -9,7 +9,11 @@ import FieldShell, {
   useTypeahead,
 } from '../../Shell'
 import { useFieldBinding } from '../../Shell/useFieldBinding'
-import { heldOptionId, resolveOptionId } from '../optionId'
+import {
+  heldOptionId,
+  resolveOptionId,
+  resolveOptionValue,
+} from '../optionId'
 
 export interface DropdownOption {
   value: string | number
@@ -176,7 +180,10 @@ const Dropdown: React.FC<DropdownProps> = ({
     const unchanged = selected === heldOptionId(options, value)
     if (!isControlled) setInternalValue(option.value)
     setIsOpen(false)
-    if (!unchanged) onChange?.(selected)
+    // The form stores the option's value with its type (a number stays a
+    // number, round 20 of goobs-frontend#87: it stored '2' for 2); the
+    // consumer's onChange still receives its string, `selected`.
+    if (!unchanged) onChange?.(resolveOptionValue(option))
     buttonRef.current?.focus()
   }
 

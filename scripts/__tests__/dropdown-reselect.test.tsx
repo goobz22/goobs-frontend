@@ -241,3 +241,37 @@ test('an uncontrolled dropdown reports a pick of a same-named option without an 
   await pickAt(1)
   expect(changes).toEqual(['r1', 'Red'])
 })
+
+// Code review round 20 of goobs-frontend#87: the Regular dropdown bound in a
+// form stored the option 2 as '2' (the same bug round 19 fixed in
+// SearchableSimple), so a numeric schema refused the form. The form stores
+// the typed value; onChange still receives the string.
+test('a bound dropdown stores a numeric option value as a number, and onChange gets its string', async () => {
+  const { default: Form } = await import('../../src/components/Form')
+  const { z } = await import('zod')
+  const submitted: unknown[] = []
+  const changes: string[] = []
+  await renderDropdown(
+    <Form
+      schema={z.object({ level: z.number() })}
+      initialValues={{ level: 1 }}
+      onSubmit={values => {
+        submitted.push(values)
+      }}
+    >
+      <Dropdown
+        name="level"
+        label="Level"
+        options={[{ value: 1 }, { value: 2 }]}
+        onChange={value => changes.push(value)}
+      />
+      <button type="submit">Submit</button>
+    </Form>
+  )
+  await pick('2')
+  expect(changes).toEqual(['2'])
+  await act(async () =>
+    host!.querySelector<HTMLButtonElement>('button[type="submit"]')!.click()
+  )
+  expect(submitted).toEqual([{ level: 2 }])
+})
