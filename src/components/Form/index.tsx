@@ -104,11 +104,14 @@ const isConstrainedControl = (
 /**
  * The first native control the engine does not own whose own constraints
  * (`required`, `type="email"`, `pattern`, `min`/`max`, …) fail, or null. The
- * engine owns a control at or inside a bound field (`[data-field-name]`) whose
- * name, or its root (`tasks.0.label` → `tasks`), is a schema field; when the
- * schema is not object-shaped, every bound field counts as owned. A goobs
- * composite field's inner controls (digit cells, a transfer list's checkboxes)
- * sit inside its `[data-field-name]`, so they are the engine's.
+ * engine owns every control at or inside a goobs field (`[data-field-name]`),
+ * composite fields' inner controls included (digit cells, a date range's two
+ * inputs), and a plain control whose own `name`, or its root
+ * (`tasks.0.label` → `tasks`), is a schema field. Ownership never reads the
+ * `data-field-name` value: it is a test selector a field can rename
+ * (`dataFieldName`), and a renamed required field got the browser's bubble
+ * instead of its engine error (code review round 13 of goobs-frontend#87).
+ * When the schema is not object-shaped, a named plain control counts as owned.
  */
 function firstInvalidUnownedControl(
   form: HTMLFormElement,
@@ -117,12 +120,12 @@ function firstInvalidUnownedControl(
   for (const element of Array.from(form.elements)) {
     if (!isConstrainedControl(element)) continue
     if (!element.willValidate || element.checkValidity()) continue
-    const owner = element
-      .closest('[data-field-name]')
-      ?.getAttribute('data-field-name')
+    const name = element.getAttribute('name')
     const owned =
-      owner != null &&
-      (!fieldNames || fieldNames.has(owner.split(/[.[]/)[0] ?? owner))
+      element.closest('[data-field-name]') !== null ||
+      (name !== null &&
+        name !== '' &&
+        (!fieldNames || fieldNames.has(name.split(/[.[]/)[0] ?? name)))
     if (!owned) return element
   }
   return null

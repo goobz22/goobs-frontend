@@ -654,6 +654,24 @@ export const UnboundNativeConstraint: Story = {
 
 const onRenamedSubmit = fn()
 
+/** The bound email field, with its test selector renamed. */
+const RenamedEmailField: React.FC = () => {
+  const { name, value, onChange, onBlur, error } = useFormField('email')
+  return (
+    <TextField
+      name={name}
+      dataFieldName="contact-email"
+      label="Email"
+      required
+      value={typeof value === 'string' ? value : ''}
+      onChange={next => onChange(next)}
+      onBlur={onBlur}
+      error={error}
+      styles={{ theme: 'light' }}
+    />
+  )
+}
+
 /**
  * A bound field keeps engine validation when its test selector is renamed
  * (`dataFieldName`): which controls the engine owns is decided by the field
@@ -670,12 +688,7 @@ export const RenamedFieldSelector: Story = {
       subject="contact"
       onSubmit={onRenamedSubmit}
     >
-      <TextField
-        name="email"
-        dataFieldName="contact-email"
-        label="Email"
-        styles={{ theme: 'light' }}
-      />
+      <RenamedEmailField />
       <Button
         type="submit"
         action="submit"
