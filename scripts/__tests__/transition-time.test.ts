@@ -94,9 +94,18 @@ describe('transitionRuntimeMs — where the old parser was wrong', () => {
     expect(transitionRuntimeMs('opacity 1.5E-1s')).toBe(150)
   })
 
-  test('a time too large to be a number is skipped, never written out as "Infinityms"', () => {
-    expect(transitionRuntimeMs('opacity 1e999s')).toBeUndefined()
-    expect(transitionRuntimeMs('opacity 1e999s, transform 200ms')).toBe(200)
+  test('a time past the number range clamps to the largest number, never "Infinityms" (old: read 1e999s as 999s)', () => {
+    // Browsers clamp such a time to their own maximum, so the animation runs
+    // on; clamping keeps the deferral long and the CSS value valid.
+    expect(transitionRuntimeMs('opacity 1e999s')).toBe(Number.MAX_VALUE)
+    expect(transitionRuntimeMs('opacity 1e999s, transform 200ms')).toBe(
+      Number.MAX_VALUE
+    )
+    expect(transitionRuntimeMs('opacity 1e308s 1e308s')).toBe(Number.MAX_VALUE)
+    expect(`${transitionRuntimeMs('opacity 1e999s')}ms`).not.toContain(
+      'Infinity'
+    )
+    expect(cssTimesMs('-1e999s')).toEqual([-Number.MAX_VALUE])
   })
 })
 

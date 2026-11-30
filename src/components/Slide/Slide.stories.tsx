@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from '@storybook/nextjs'
 import React, { useState } from 'react'
 import { userEvent, within, expect, waitFor } from 'storybook/test'
 import Slide from './index'
+import { cssTimesMs, splitTopLevelCommas } from '../../utils/transitionTime'
 import CustomButton from '../Button'
 import Typography from '../Typography'
 import Paper from '../Paper'
@@ -19,19 +20,15 @@ import Paper from '../Paper'
  * segments yields exactly that visibility-inert time (the transform half's delay is
  * always <= it). Robust to whether the browser resolves the `calc()` to a single time
  * or leaves it as `calc(600ms + 150ms)` — both forms sum to the same value here.
+ * Times are read by the same shared parser Slide itself uses.
  */
 function maxTransitionDelayMs(el: HTMLElement): number {
   const raw = getComputedStyle(el).transitionDelay // e.g. "150ms, 750ms"
-  const segments = raw.split(',')
   let max = 0
-  for (const segment of segments) {
-    const times = segment.match(/-?\d*\.?\d+(?:ms|s)\b/gi) || []
-    // Sum tokens within a segment so an unresolved `calc(600ms + 150ms)` and a
-    // resolved `750ms` both come out to 750.
-    const segmentMs = times.reduce((sum, token) => {
-      const value = parseFloat(token)
-      return sum + (/ms$/i.test(token) ? value : value * 1000)
-    }, 0)
+  for (const segment of splitTopLevelCommas(raw)) {
+    // Sum the times within a segment so an unresolved `calc(600ms + 150ms)`
+    // and a resolved `750ms` both come out to 750.
+    const segmentMs = cssTimesMs(segment).reduce((sum, ms) => sum + ms, 0)
     if (segmentMs > max) max = segmentMs
   }
   return max
