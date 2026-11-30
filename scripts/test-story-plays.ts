@@ -26,7 +26,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import ts from 'typescript'
 import { browserFixture, fixtureImport } from './browser-fixture'
-import { resolveStoryViewport } from './story-viewport'
+import { resolveStoryViewport, type ResolvedViewport } from './story-viewport'
 
 const ROOT = resolve(import.meta.dir, '..')
 const HANG_MS = 30_000
@@ -139,8 +139,6 @@ function listStories(dir: string): string[] {
   })
 }
 
-type Viewport = { width: number; height: number } | { error: string } | null
-
 async function run(filter: string | undefined): Promise<void> {
   const files = listStories(join(ROOT, 'src')).filter(
     file => !filter || file.includes(filter)
@@ -189,7 +187,7 @@ async function run(filter: string | undefined): Promise<void> {
     ids = (await fixture.page.evaluate('window.__stories')) as string[]
     const viewports = (await fixture.page.evaluate(
       'window.__viewports'
-    )) as Viewport[]
+    )) as ResolvedViewport[]
     for (const [index, id] of ids.entries()) {
       const before = fixture.errors.length
       const viewport = viewports[index] ?? null
