@@ -165,6 +165,7 @@ const lint: DriftLint = {
         let m: RegExpExecArray | null
         while ((m = MINORITY_MEMBER.exec(body))) {
           const key = m[1]
+          if (key === undefined) throw new Error('MINORITY_MEMBER matched without its key group')
           const idOffset = bodyStart + m.index + m[0].indexOf(key)
           const line = text.slice(0, idOffset).split('\n').length
           instances.push({

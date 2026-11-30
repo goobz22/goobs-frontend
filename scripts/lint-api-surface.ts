@@ -96,7 +96,9 @@ function specifierName(rawSpecifier: string): string | null {
   if (!spec) return null
   if (spec.startsWith('type ')) spec = spec.slice(5).trim()
   const parts = spec.split(/\s+as\s+/)
-  const name = parts[parts.length - 1].trim()
+  const binding = parts[parts.length - 1]
+  if (binding === undefined) return null
+  const name = binding.trim()
   return IDENT.test(name) ? name : null
 }
 
@@ -116,7 +118,9 @@ export function parseSurface(source: string, resolveStar?: StarResolver): string
   const blockRe = /export\s+(?:type\s+)?\{([^}]*)\}/g
   let m: RegExpExecArray | null
   while ((m = blockRe.exec(clean))) {
-    for (const raw of m[1].split(',')) {
+    const list = m[1]
+    if (list === undefined) throw new Error('blockRe matched without its specifier-list group')
+    for (const raw of list.split(',')) {
       const name = specifierName(raw)
       if (name) names.add(name)
     }
@@ -124,12 +128,17 @@ export function parseSurface(source: string, resolveStar?: StarResolver): string
 
   // export * as Name from '...'  (single namespace binding)
   const nsRe = /export\s+\*\s+as\s+([A-Za-z_$][\w$]*)\s+from/g
-  while ((m = nsRe.exec(clean))) names.add(m[1])
+  while ((m = nsRe.exec(clean))) {
+    const ns = m[1]
+    if (ns === undefined) throw new Error('nsRe matched without its namespace-name group')
+    names.add(ns)
+  }
 
   // export * from '...'  (wildcard re-export)
   const starRe = /export\s+\*\s+from\s+['"]([^'"]+)['"]/g
   while ((m = starRe.exec(clean))) {
     const specifier = m[1]
+    if (specifier === undefined) throw new Error('starRe matched without its module-specifier group')
     const expanded = resolveStar
       ? resolveStar(specifier)
       : [`* from '${specifier}'`]
@@ -139,7 +148,11 @@ export function parseSurface(source: string, resolveStar?: StarResolver): string
   // export const/let/var/function/class/interface/enum/type Name = ...
   const declRe =
     /export\s+(?:default\s+)?(?:async\s+)?(?:abstract\s+)?(?:const|let|var|function\*?|class|interface|enum|type)\s+([A-Za-z_$][\w$]*)/g
-  while ((m = declRe.exec(clean))) names.add(m[1])
+  while ((m = declRe.exec(clean))) {
+    const decl = m[1]
+    if (decl === undefined) throw new Error('declRe matched without its declared-name group')
+    names.add(decl)
+  }
 
   return [...names].sort()
 }

@@ -53,6 +53,7 @@ function normalizeColor(raw: string): string | null {
   const hex = s.match(/^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/)
   if (hex) {
     let h = hex[1]
+    if (h === undefined) throw new Error('hex color regex matched without its digits group')
     if (h.length === 3 || h.length === 4)
       h = h
         .split('')
@@ -62,8 +63,11 @@ function normalizeColor(raw: string): string | null {
   }
   const fn = s.match(/^(rgba?|hsla?)\(([^)]*)\)$/)
   if (fn) {
-    const kind = fn[1].replace(/a$/, '')
-    const parts = fn[2]
+    const [, fnName, fnArgs] = fn
+    if (fnName === undefined || fnArgs === undefined)
+      throw new Error('color function regex matched without its name/args groups')
+    const kind = fnName.replace(/a$/, '')
+    const parts = fnArgs
       .split(/[,/]/)
       .map((p) => p.trim())
       .filter(Boolean)
