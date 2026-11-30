@@ -5,6 +5,7 @@ import cssStyles from './RadioGroup.module.css'
 import { useFieldBinding } from '../Field/Shell/useFieldBinding'
 import { useOptionalFormContext } from '../Form/context'
 import { deriveRequiredFromSchema } from '../Form/schema'
+import { fieldIdentity } from '../Field/Shell/identity'
 
 /**
  * Interface representing a single radio option
@@ -294,7 +295,7 @@ const RadioGroup: React.FC<RadioGroupProps> = ({
     <div
       className={cssStyles.formControl}
       data-component="RadioGroup"
-      data-field-name={dataFieldName ?? name}
+      {...fieldIdentity(name, dataFieldName)}
       data-filled={effectiveValue !== undefined && effectiveValue !== ''}
       data-inner-dot={styles?.radioInnerColor ? 'true' : undefined}
       data-state={hasError ? 'error' : undefined}

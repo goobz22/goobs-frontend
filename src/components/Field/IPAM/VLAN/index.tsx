@@ -5,6 +5,7 @@ import FieldShell, { type FieldStyleOverrides } from '../../Shell'
 import { useFieldBinding } from '../../Shell/useFieldBinding'
 import ArrowDropUpIcon from '../../../Icons/ArrowDropUp'
 import ArrowDropDownIcon from '../../../Icons/ArrowDropDown'
+import { fieldIdentity } from '../../Shell/identity'
 
 // VLAN ID constraints
 const MIN_VLAN_ID = 1
@@ -311,7 +312,7 @@ const VLANField: React.FC<VLANFieldProps> = ({
             ref={inputRef}
             id={inputId}
             name={name}
-            data-field-name={dataFieldName ?? name}
+            {...fieldIdentity(name, dataFieldName)}
             autoComplete={autoComplete}
             value={currentValue}
             disabled={disabled}

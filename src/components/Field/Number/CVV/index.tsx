@@ -3,6 +3,7 @@ import React, { useCallback, useState, useRef, useEffect } from 'react'
 import cssStyles from './CVV.module.css'
 import FieldShell, { type FieldStyleOverrides } from '../../Shell'
 import { useFieldBinding } from '../../Shell/useFieldBinding'
+import { innerControlIdentity } from '../../Shell/identity'
 
 export interface CVVProps {
   /** Fires on every edit with the digits-only CVV string. */
@@ -232,7 +233,7 @@ const CVV: React.FC<CVVProps> = ({
             placeholder={placeholder}
             maxLength={maxLength}
             autoComplete="cc-csc"
-            data-field-name={dataFieldName}
+            {...innerControlIdentity(name, dataFieldName)}
             className={cssStyles.input}
             {...inputAriaProps}
           />

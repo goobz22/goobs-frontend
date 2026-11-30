@@ -6,6 +6,7 @@ import FieldShell, { type FieldStyleOverrides } from '../../Shell'
 import { useFieldBinding } from '../../Shell/useFieldBinding'
 import ArrowDropUpIcon from '../../../Icons/ArrowDropUp'
 import ArrowDropDownIcon from '../../../Icons/ArrowDropDown'
+import { innerControlIdentity } from '../../Shell/identity'
 
 export interface InternalIncrementNumberFieldProps {
   /** Seed for the uncontrolled display (default '0'). Ignored once `value` is set. */
@@ -289,7 +290,7 @@ const InternalIncrementNumberField: React.FC<
             }}
             disabled={disabled}
             placeholder={placeholder}
-            data-field-name={dataFieldName}
+            {...innerControlIdentity(name, dataFieldName)}
             className={cssStyles.input}
             {...inputAriaProps}
           />

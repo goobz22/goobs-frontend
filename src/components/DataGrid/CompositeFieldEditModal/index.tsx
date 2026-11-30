@@ -29,6 +29,7 @@ import VLANField from '../../Field/IPAM/VLAN'
 import CIDRField from '../../Field/IPAM/CIDR'
 import SupernetField from '../../Field/IPAM/Supernet'
 import MACAddressField from '../../Field/IPAM/MACAddress'
+import { columnCellIdentity } from '../../Field/Shell/identity'
 
 interface CompositeFieldEditModalProps {
   open: boolean
@@ -201,7 +202,7 @@ const CompositeFieldEditModal: React.FC<CompositeFieldEditModalProps> = ({
           //   `[data-composite-modal] [data-field-name="address1"] input`
           // Same selector shape as the desktop CreationRow cells, so a
           // single helper can drive both forms.
-          data-field-name={fieldConfig.field}
+          {...columnCellIdentity(fieldConfig.field)}
           data-field-required={fieldConfig.required ? 'true' : undefined}
           style={{ marginBottom: '20px' }}
         >

@@ -4,6 +4,7 @@ import cssStyles from './Password.module.css'
 import FieldShell, { type FieldStyleOverrides } from '../Shell'
 import { useFieldBinding } from '../Shell/useFieldBinding'
 import ShowHideEyeIcon from '../../Icons/ShowHideEye'
+import { innerControlIdentity } from '../Shell/identity'
 
 export interface PasswordFieldProps {
   /** Field label (default 'Password'). */
@@ -221,7 +222,7 @@ const PasswordField: React.FC<PasswordFieldProps> = ({
             type={passwordVisible ? 'text' : 'password'}
             id={inputId}
             name={name}
-            data-field-name={dataFieldName}
+            {...innerControlIdentity(name, dataFieldName)}
             value={value}
             onChange={e => onChange?.(e.target.value)}
             onFocus={onFocus}

@@ -17,6 +17,7 @@ import { useFieldBinding } from '../Field/Shell/useFieldBinding'
 import { useOptionalFormContext } from '../Form/context'
 import type { ComplexTextEditorStyles } from './theme'
 import cssStyles from './ComplexTextEditor.module.css'
+import { fieldIdentity } from '../Field/Shell/identity'
 
 const ComplexToolbar = lazy(() => import('./Toolbars/Complex'))
 
@@ -334,7 +335,7 @@ const ComplexTextEditor: React.FC<ComplexTextEditorProps> = ({
         {...(styles?.disabled && { 'data-disabled': 'true' })}
         style={containerDynamicStyle}
         data-component="ComplexTextEditor"
-        data-field-name={dataFieldName ?? name}
+        {...fieldIdentity(name, dataFieldName)}
         data-filled={hasValue ? 'true' : undefined}
         {...(engineError && { 'data-error': 'true' })}
         onBlur={() => boundOnBlur?.()}
@@ -353,7 +354,7 @@ const ComplexTextEditor: React.FC<ComplexTextEditorProps> = ({
   return (
     <div
       data-component="ComplexTextEditor"
-      data-field-name={dataFieldName ?? name}
+      {...fieldIdentity(name, dataFieldName)}
       data-filled={hasValue ? 'true' : undefined}
       {...(engineError && { 'data-error': 'true' })}
       onBlur={() => boundOnBlur?.()}

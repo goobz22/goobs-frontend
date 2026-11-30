@@ -46,6 +46,7 @@ import { useLatestRef } from '../../../utils/useLatestRef'
 import cssStyles from './SignatureField.module.css'
 import FieldShell, { type FieldStyleOverrides } from '../Shell'
 import { useFieldBinding } from '../Shell/useFieldBinding'
+import { fieldIdentity } from '../Shell/identity'
 
 type Point = { x: number; y: number }
 type Box = { width: number; height: number }
@@ -786,7 +787,7 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
                 // keyboard-draw is required), but the field must not be skippable.
                 // Not focusable while disabled.
                 tabIndex={disabled ? -1 : 0}
-                data-field-name={dataFieldName ?? name}
+                {...fieldIdentity(name, dataFieldName)}
                 onPointerDown={handlePointerDown}
                 onPointerMove={handlePointerMove}
                 onPointerUp={endStroke}

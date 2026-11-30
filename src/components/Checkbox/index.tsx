@@ -25,6 +25,7 @@ import cssStyles from './Checkbox.module.css'
 import CheckIcon from '../Icons/Check'
 import IndeterminateCheckBoxIcon from '../Icons/IndeterminateCheckBox'
 import { useFieldBinding } from '../Field/Shell/useFieldBinding'
+import { fieldIdentity } from '../Field/Shell/identity'
 
 // --------------------------------------------------------------------------
 // PROPS INTERFACE
@@ -342,7 +343,7 @@ const Checkbox = forwardRef<HTMLInputElement, CheckboxProps>((props, ref) => {
       className={cssStyles.wrapper}
       data-component="Checkbox"
       data-theme={theme}
-      data-field-name={dataFieldName ?? fieldName}
+      {...fieldIdentity(fieldName, dataFieldName)}
       data-filled={!!isChecked}
       {...(showPremiumAccent && { 'data-premium-accent': 'true' })}
       {...(disabledAttr && { 'data-disabled': disabledAttr })}
@@ -360,7 +361,7 @@ const Checkbox = forwardRef<HTMLInputElement, CheckboxProps>((props, ref) => {
           onChange={handleChange}
           onFocus={handleFocus}
           onBlur={handleBlur}
-          data-field-name={rest.name}
+          {...fieldIdentity(fieldName)}
           {...rest}
         />
         <div

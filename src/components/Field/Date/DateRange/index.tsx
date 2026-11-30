@@ -7,6 +7,7 @@ import FieldShell, {
   type FieldShellSlot,
 } from '../../Shell'
 import { useFieldBinding } from '../../Shell/useFieldBinding'
+import { fieldIdentity } from '../../Shell/identity'
 
 export interface DateRange {
   start: Date | null
@@ -242,7 +243,7 @@ const DateRange: React.FC<DateRangeProps> = ({
       role="group"
       aria-label={ariaLabel ?? 'Date range'}
       data-field={dataField}
-      data-field-name={dataFieldName ?? name}
+      {...fieldIdentity(name, dataFieldName)}
     >
       <div style={fieldsWrapperStyle} className={cssStyles.fieldsWrapper}>
         <div className={cssStyles.fieldContainer}>

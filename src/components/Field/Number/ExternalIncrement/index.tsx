@@ -3,6 +3,7 @@ import React, { useState, useCallback, useRef, useEffect } from 'react'
 import cssStyles from './ExternalIncrement.module.css'
 import FieldShell, { type FieldStyleOverrides } from '../../Shell'
 import { useFieldBinding } from '../../Shell/useFieldBinding'
+import { innerControlIdentity } from '../../Shell/identity'
 
 export interface ExternalIncrementNumberFieldProps {
   /** Seed for the uncontrolled display (default '0'). Ignored once `value` (or a form binding) drives the field. */
@@ -237,7 +238,7 @@ const ExternalIncrementNumberField: React.FC<
             onBlur={onBlur}
             disabled={disabled}
             placeholder={placeholder}
-            data-field-name={dataFieldName}
+            {...innerControlIdentity(name, dataFieldName)}
             className={cssStyles.input}
             {...inputAriaProps}
           />

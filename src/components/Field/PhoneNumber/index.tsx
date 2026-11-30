@@ -4,6 +4,7 @@ import React, { useState, useCallback, useRef, useEffect } from 'react'
 import cssStyles from './PhoneNumber.module.css'
 import FieldShell, { type FieldStyleOverrides } from '../Shell'
 import { useFieldBinding } from '../Shell/useFieldBinding'
+import { fieldIdentity } from '../Shell/identity'
 
 /**
  * The NATIONAL digits of whatever was typed, pasted or autofilled — always at most 10.
@@ -310,7 +311,7 @@ const PhoneNumberField: React.FC<PhoneNumberFieldProps> = ({
             type="tel"
             id={inputId}
             name={name}
-            data-field-name={dataFieldName ?? name}
+            {...fieldIdentity(name, dataFieldName)}
             value={phoneNumber}
             onChange={handleChange}
             onFocus={onFocus}

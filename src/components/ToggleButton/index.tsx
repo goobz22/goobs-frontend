@@ -7,6 +7,7 @@
 import React, { ReactNode } from 'react'
 import cssStyles from './ToggleButton.module.css'
 import { useFieldBinding } from '../Field/Shell/useFieldBinding'
+import { fieldIdentity } from '../Field/Shell/identity'
 
 // --------------------------------------------------------------------------
 // STYLE CONTRACT — ToggleButton now owns its own CSS module. The legacy
@@ -269,7 +270,7 @@ export const ToggleButtonGroup: React.FC<ToggleButtonGroupProps> = ({
     <div
       className={cssStyles.group}
       data-component="ToggleButtonGroup"
-      data-field-name={dataFieldName ?? name}
+      {...fieldIdentity(name, dataFieldName)}
       data-filled={effectiveValue !== null && effectiveValue !== ''}
       data-theme={theme}
       {...(hasAccessibleName ? { role: 'group' } : {})}

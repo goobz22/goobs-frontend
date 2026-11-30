@@ -54,6 +54,7 @@ import Chip from '../../../Chip'
 import { getRowId } from '../../utils/getRowId'
 import { useGridKeyboardNav } from '../../utils/useGridKeyboardNav'
 import cssStyles from '../../DataGrid.module.css'
+import { columnCellIdentity } from '../../../Field/Shell/identity'
 
 // =============================================================================
 // UTILITY FUNCTIONS
@@ -1460,7 +1461,7 @@ const Rows: React.FC<RowsProps> = ({
                   //     for an input element.
                   //   - role="gridcell": standard ARIA semantics for a
                   //     screen reader / accessibility tool.
-                  data-field-name={col.field}
+                  {...columnCellIdentity(col.field)}
                   data-cell-state={
                     isEditing ? 'editing' : canEdit ? 'editable' : 'idle'
                   }

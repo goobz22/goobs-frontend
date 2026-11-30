@@ -44,6 +44,7 @@ import type { FieldStyleOverrides, FieldTheme } from './types'
 import { emitDiag } from '../../../utils/diag'
 import { useOptionalFormContext } from '../../Form/context'
 import { deriveRequiredFromSchema } from '../../Form/schema'
+import { fieldIdentity } from './identity'
 
 export interface FieldShellSlot {
   /**
@@ -423,7 +424,7 @@ const FieldShell: React.FC<FieldShellProps> = ({
       data-theme={theme}
       data-state={resolvedState}
       data-field={dataField}
-      data-field-name={dataFieldName ?? name}
+      {...fieldIdentity(name, dataFieldName)}
       data-filled={filled}
       aria-disabled={disabled || undefined}
       aria-invalid={hasError || undefined}

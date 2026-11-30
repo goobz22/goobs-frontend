@@ -6,6 +6,7 @@ import FieldShell, { type FieldStyleOverrides } from '../../Shell'
 import { useFieldBinding } from '../../Shell/useFieldBinding'
 import ArrowDropUpIcon from '../../../Icons/ArrowDropUp'
 import ArrowDropDownIcon from '../../../Icons/ArrowDropDown'
+import { fieldIdentity } from '../../Shell/identity'
 
 /**
  * Props for the internal mask-stepper field that SubnetField composes.
@@ -299,7 +300,7 @@ const InternalIncrementNumberField: React.FC<
               ref={inputRef}
               id={inputId}
               name={name}
-              data-field-name={dataFieldName ?? name}
+              {...fieldIdentity(name, dataFieldName)}
               autoComplete={autoComplete}
               value={subnetInfo.mask}
               disabled={disabled}
@@ -677,7 +678,7 @@ const SubnetField: React.FC<SubnetFieldProps> = ({
     <div
       style={style}
       data-field={dataField}
-      data-field-name={dataFieldName ?? name}
+      {...fieldIdentity(name, dataFieldName)}
       data-filled={hasValue || undefined}
     >
       <InternalIncrementNumberField
