@@ -296,7 +296,8 @@ Per-file gate: `bun lint:file` on `index.tsx`, `SaveButton.tsx`, `Button.stories
   `role="status"` region containing "Saving…".
 - **`Busy lifecycle announced (start + completion)`** (new, review-fix R3) — toggles `pending`
   in both directions and asserts the `role="status"` region announces "Saving…" on start **and**
-  "Save complete" on completion. Fails if the completion edge regresses to a silent clear.
+  "Save complete" on completion (with `outcome="success"` since W-1996: an omitted outcome
+  announces "Save attempt finished", see the contract at the top). Fails if the completion edge regresses to a silent clear.
 
 ## Deferred
 
