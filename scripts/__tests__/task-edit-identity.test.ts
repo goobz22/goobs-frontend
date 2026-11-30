@@ -2892,3 +2892,113 @@ test('a pick the label shows is not re-sent while an earlier write is unshown', 
   expect(calls[2]).toBeDefined()
   expect(Object.keys(calls[2]!)).not.toContain('schedulingQueueId')
 })
+
+// Code review round 33 of goobs-frontend#87: the status pair is resolved from
+// the catalog too, and a side that did not resolve (a deleted status, a label
+// that names no row or several, a stale child) held "none": the editor showed
+// an empty selection under the sidebar's label, and clearing it was dropped as
+// no change. Each side holds the host's label instead, as Queue, Region and
+// Assigned To do (round 30), and a host can show a write by that label only
+// (round 32).
+test('a status the catalog no longer has is shown, and can be cleared', async () => {
+  const calls: Record<string, unknown>[] = []
+  await mount({
+    ...props(value => {
+      calls.push(value as Record<string, unknown>)
+    }),
+    status: 'Archived',
+    subStatus: '',
+    statusId: 'status-deleted',
+    substatusId: '',
+  })
+  await click('Edit')
+  expect(editControl('Status').textContent).toContain('Archived')
+  await chooseId('Status', '')
+  await click('Save')
+  expect(calls).toEqual([{ statusId: '', substatusId: '' }])
+})
+
+test('a stale sub-status is shown under its parent, and can be cleared', async () => {
+  const calls: Record<string, unknown>[] = []
+  await mount({
+    ...props(value => {
+      calls.push(value as Record<string, unknown>)
+    }),
+    status: 'Closed',
+    subStatus: 'Gone',
+    statusId: 'closed',
+    substatusId: 'child-deleted',
+  })
+  await click('Edit')
+  expect(editControl('Substatus').textContent).toContain('Gone')
+  await chooseId('Substatus', '')
+  await click('Save')
+  expect(calls).toEqual([{ statusId: 'closed', substatusId: '' }])
+})
+
+test('a status label that names two statuses holds neither, and a saved pick is not re-sent', async () => {
+  const calls: Record<string, unknown>[] = []
+  const {
+    statusId: _statusId,
+    substatusId: _substatusId,
+    ...labelOnly
+  } = props(value => {
+    calls.push(value as Record<string, unknown>)
+  })
+  await mount({
+    ...labelOnly,
+    status: 'Open',
+    subStatus: '',
+    statusOptions: [
+      { _id: 'open-a', status: 'Open' },
+      { _id: 'open-b', status: 'Open' },
+    ],
+    subStatusOptions: [],
+    schedulingQueueOptions: [{ _id: 'q1', queueName: 'Support' }],
+  })
+  await click('Edit')
+  expect(await heldId('Status')).not.toBe('open-a')
+  expect(editControl('Status').textContent).toContain('Open')
+  await chooseId('Status', 'open-a')
+  await click('Save')
+  await click('Edit')
+  await chooseId('Queue', 'q1')
+  await click('Save')
+  expect(calls[0]).toEqual({ statusId: 'open-a', substatusId: '' })
+  expect(calls[1]).toEqual({ schedulingQueueId: 'q1' })
+})
+
+// A sub-status cannot be changed under a parent that is only a label: the
+// write would name no parent. Picking a real parent first is the way.
+test('the sub-status is read-only while the parent is only a label', async () => {
+  const {
+    statusId: _statusId,
+    substatusId: _substatusId,
+    ...labelOnly
+  } = props(() => {})
+  await mount({ ...labelOnly, status: 'Archived', subStatus: 'Waiting' })
+  await click('Edit')
+  expect(editControl('Substatus').textContent).toContain('Waiting')
+  expect(isReadOnly(editControl('Substatus'))).toBe(true)
+})
+
+// The held child belongs to its stored parent: under a newly picked parent it
+// is not offered, so it can never be written beside another parent.
+test('a stale sub-status is not offered under another parent', async () => {
+  await mount({
+    ...props(() => {}),
+    status: 'Closed',
+    subStatus: 'Gone',
+    statusId: 'closed',
+    substatusId: 'child-deleted',
+  })
+  await click('Edit')
+  await choose('Status', 'Open')
+  await clickElement(editControl('Substatus'))
+  const offered = Array.from(document.querySelectorAll('[role="option"]')).map(
+    node => node.textContent?.trim()
+  )
+  await clickElement(editControl('Substatus'))
+  expect(offered).not.toContain('Gone')
+  expect(offered).toContain('Ready')
+})

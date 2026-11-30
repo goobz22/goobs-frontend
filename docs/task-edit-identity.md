@@ -82,7 +82,12 @@ library tests.
   falls back to the label, and is left out of a write when nothing
   identifies it. A stored queue or region id the catalog no longer has is
   offered in the editor under the host's name, so the editor shows what the
-  sidebar shows; the id stays the field's value.
+  sidebar shows; the id stays the field's value. A status or sub-status that does
+  not resolve (a deleted status, a stale child, a label that names no row or
+  several) holds the host's label the same way, so clearing it is a change;
+  the held child is offered under its stored parent only, and the sub-status
+  is read-only while the parent is only a label (a change there would name no
+  parent). A saved pick between same-named statuses is not re-sent.
 - Assigned To holds the member's id (`teamMemberId`, forwarded by the board;
   else the one member with the stored name), never the name: two members
   can share one. A change writes `teamMemberId` with the member's name

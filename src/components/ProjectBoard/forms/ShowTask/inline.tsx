@@ -702,8 +702,12 @@ const withStoredChoice = (
  * held label is never written: only a value that differs from it is.
  */
 const HELD_LABEL = 'held-label:'
+/** What the editor holds for a host label no catalog row resolves ('' for none). */
+const heldLabelOf = (label: string) => (label ? `${HELD_LABEL}${label}` : '')
+/** Whether a field holds a host label rather than a catalog id. */
+const isHeldLabel = (id: string) => id.startsWith(HELD_LABEL)
 const labelHeld = (ids: readonly string[], label: string) =>
-  ids.length === 1 ? ids[0]! : label ? `${HELD_LABEL}${label}` : ''
+  ids.length === 1 ? ids[0]! : heldLabelOf(label)
 
 /**
  * Whether the host's value `host` shows the written id `written`: it is that
@@ -718,8 +722,7 @@ const showsByLabel =
   (nameOf: (id: string) => string | undefined) =>
   (host: string, written: string) =>
     host === written ||
-    (host.startsWith(HELD_LABEL) &&
-      nameOf(written) === host.slice(HELD_LABEL.length))
+    (isHeldLabel(host) && nameOf(written) === host.slice(HELD_LABEL.length))
 
 /**
  * A saved resolution answer by its option's name. A value that is no option's
@@ -1057,12 +1060,6 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
   // Each catalog-resolved field names the host inputs it is resolved from,
   // so a catalog that loads late is never taken for a new host value
   // (useEditableField's `source`).
-  const statusField = useEditableField(
-    { statusId: storedPair.statusId, substatusId: storedPair.substatusId },
-    taskId,
-    (a, b) => a.statusId === b.statusId && a.substatusId === b.substatusId,
-    JSON.stringify([storedStatusId, storedSubstatusId, status, subStatus])
-  )
   // Each catalog row's name, by id.
   const statusLabel = (id: string) =>
     statusOptions.find(s => s._id === id)?.status
@@ -1076,6 +1073,26 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     const member = teamMemberOptions.find(m => m._id === id)
     return member ? memberName(member) : undefined
   }
+  // A side the catalog cannot resolve (a deleted status, a stale child, a
+  // label that names no row or several) holds the host's label, offered
+  // under that name: the editor shows what the sidebar shows, and clearing
+  // it is a change (code review round 33 of goobs-frontend#87: it held
+  // "none", so clearing it was dropped). A host shows a write by its labels
+  // only, as for the queue (round 32).
+  const showsStatusId = showsByLabel(statusLabel)
+  const showsSubStatusId = showsByLabel(subStatusLabel)
+  const statusField = useEditableField(
+    {
+      statusId: storedPair.statusId || heldLabelOf(status),
+      substatusId: storedPair.substatusId || heldLabelOf(subStatus),
+    },
+    taskId,
+    (a, b) => a.statusId === b.statusId && a.substatusId === b.substatusId,
+    JSON.stringify([storedStatusId, storedSubstatusId, status, subStatus]),
+    (host, written) =>
+      showsStatusId(host.statusId, written.statusId) &&
+      showsSubStatusId(host.substatusId, written.substatusId)
+  )
   // Stored ids first; labels only for a host that does not pass them.
   const queueField = useEditableField(
     storedQueueId ||
@@ -1626,14 +1643,19 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
   )
 
   const statusDropdownOptions: DropdownOption[] = useMemo(
-    () => [
-      { value: '', _id: '' },
-      ...statusOptions.map(status => ({
-        value: status.status,
-        _id: status._id,
-      })),
-    ],
-    [statusOptions]
+    () =>
+      withStoredChoice(
+        [
+          { value: '', _id: '' },
+          ...statusOptions.map(status => ({
+            value: status.status,
+            _id: status._id,
+          })),
+        ],
+        statusField.stored.statusId,
+        status
+      ),
+    [statusOptions, statusField.stored.statusId, status]
   )
 
   const filteredSubStatusOptions = useMemo(() => {
@@ -1641,15 +1663,26 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     return subStatusOptions.filter(sub => sub.statusId === editedStatusId)
   }, [subStatusOptions, editedStatusId])
 
+  // The stored child is offered under its stored parent only: a new parent
+  // starts with no child.
+  const storedChildShown =
+    editedStatusId === statusField.stored.statusId
+      ? statusField.stored.substatusId
+      : ''
   const subStatusDropdownOptions: DropdownOption[] = useMemo(
-    () => [
-      { value: '', _id: '' },
-      ...filteredSubStatusOptions.map(subStatus => ({
-        value: subStatus.subStatus,
-        _id: subStatus._id,
-      })),
-    ],
-    [filteredSubStatusOptions]
+    () =>
+      withStoredChoice(
+        [
+          { value: '', _id: '' },
+          ...filteredSubStatusOptions.map(subStatus => ({
+            value: subStatus.subStatus,
+            _id: subStatus._id,
+          })),
+        ],
+        storedChildShown,
+        subStatus
+      ),
+    [filteredSubStatusOptions, storedChildShown, subStatus]
   )
 
   // A stored member the list no longer has (a deactivated employee) is
@@ -2132,7 +2165,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
 
           {/* Substatus - Editable in edit mode */}
           {isEditMode && canEditCompanyFields
-            ? filteredSubStatusOptions.length > 0 && (
+            ? subStatusDropdownOptions.length > 1 && (
                 <div className={cssStyles.editFieldWrap}>
                   <Dropdown
                     label="Substatus"
@@ -2146,7 +2179,12 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                     }
                     styles={{
                       theme: styles?.theme || 'light',
-                      disabled: !editedStatusId || editWrite.pending,
+                      // Under a parent that is only a label, a child change
+                      // would write no parent: pick a parent first.
+                      disabled:
+                        !editedStatusId ||
+                        isHeldLabel(editedStatusId) ||
+                        editWrite.pending,
                     }}
                   />
                 </div>
