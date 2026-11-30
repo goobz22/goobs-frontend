@@ -1801,3 +1801,48 @@ export const EnterMakesParagraphs: Story = {
     await expect(document.queryCommandValue('defaultParagraphSeparator')).toBe('div')
   },
 }
+
+/** Unmounts its editor on a `remove-editor` window event, focus untouched. */
+const RemovableEditor = () => {
+  const [shown, setShown] = useState(true)
+  React.useEffect(() => {
+    const remove = () => setShown(false)
+    window.addEventListener('remove-editor', remove)
+    return () => window.removeEventListener('remove-editor', remove)
+  }, [])
+  return shown ? (
+    <ComplexTextEditorWithState
+      label="Notes"
+      editorType="rich"
+      initialValue="<p>Text</p>"
+      styles={{ theme: 'light' }}
+    />
+  ) : (
+    <p>Removed</p>
+  )
+}
+
+/**
+ * An editor removed while it has focus puts the page's paragraph setting
+ * back. It is put back on blur, and a removed editor may get none: the
+ * setting stuck at "p" for every other editable area on the page (code
+ * review round 26 of goobs-frontend#87).
+ */
+export const RemovedEditorRestoresSeparator: Story = {
+  name: 'Rich text: a removed editor restores the paragraph setting',
+  render: () => <RemovableEditor />,
+  globals: { backgrounds: { value: 'light' } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const surface = canvas.getByRole('textbox')
+    surface.focus()
+    await expect(
+      document.queryCommandValue('defaultParagraphSeparator')
+    ).toBe('p')
+    window.dispatchEvent(new Event('remove-editor'))
+    await waitFor(() => expect(canvas.getByText('Removed')).toBeTruthy())
+    await expect(
+      document.queryCommandValue('defaultParagraphSeparator')
+    ).toBe('div')
+  },
+}

@@ -17,6 +17,13 @@ import { sanitizeUrl } from '../utils/markdown'
 import { replaceKeepingCaret, sameMarkup } from './caret'
 import { useLatestRef } from '../../../utils/useLatestRef'
 
+/** Put back the page's paragraph separator saved in `saved`, once. */
+function restoreSeparator(saved: { current: string | null }): void {
+  const before = saved.current
+  saved.current = null
+  if (before) document.execCommand('defaultParagraphSeparator', false, before)
+}
+
 export interface RichTextEditorProps {
   value: string
   onChange: (html: string) => void
@@ -125,11 +132,11 @@ function RichTextEditor({
       )
     document.execCommand('defaultParagraphSeparator', false, 'p')
   }
-  const handleSurfaceBlur = () => {
-    const before = separatorBefore.current
-    separatorBefore.current = null
-    if (before) document.execCommand('defaultParagraphSeparator', false, before)
-  }
+  const handleSurfaceBlur = () => restoreSeparator(separatorBefore)
+  // An editor removed while it has focus gets no blur: the setting stuck
+  // for every other editable area on the page (code review round 26 of
+  // goobs-frontend#87). Unmounting puts it back too.
+  useEffect(() => () => restoreSeparator(separatorBefore), [])
   const execCmd = (cmd: string, val: string | undefined = undefined) => {
     const surface = editorRef.current
     if (!surface) return
