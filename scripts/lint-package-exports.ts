@@ -72,7 +72,13 @@ assert.deepEqual(
   'planted range preludes must be caught and prefix-form ones passed'
 )
 const stylesheet = join(ROOT, 'dist', 'goobs-frontend.css')
-if (existsSync(stylesheet)) {
+if (!existsSync(stylesheet)) {
+  // The exports check above already fails on it (./styles); this says which
+  // check did not run, rather than leaving it silent.
+  failures.push(
+    'dist/goobs-frontend.css is missing, so the @media range check did not run (build first)'
+  )
+} else {
   const css = readFileSync(stylesheet, 'utf8')
   const range = rangeMediaPreludes(css)
   for (const prelude of range)

@@ -16,7 +16,7 @@
  * Usage: bun scripts/test-story-plays.ts [path filter]
  *   e.g. bun scripts/test-story-plays.ts Popover
  */
-import { readdirSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import { browserFixture, fixtureImport } from './browser-fixture'
 
@@ -112,7 +112,23 @@ try {
 } finally {
   await fixture.close()
 }
+// A run that played nothing proves nothing, and neither does a story file
+// whose source declares a play that the run did not collect (a Storybook
+// upgrade that changed how composed stories carry `play`, say).
+const collected = new Set(ids.map(id => id.slice(0, id.lastIndexOf(':'))))
+const uncollected = files.filter(
+  file =>
+    /\bplay\s*:/.test(readFileSync(join(ROOT, file), 'utf8')) &&
+    !collected.has(file)
+)
+for (const file of uncollected)
+  console.error(`FAIL ${file}: declares a play, but none was collected`)
+if (finished && ids.length === 0)
+  console.error(`FAIL no story play was collected from ${files.length} story files`)
 console.log(
   `${ids.length - failures.length}/${ids.length} story plays passed across ${files.length} story files`
 )
-process.exitCode = finished && failures.length === 0 ? 0 : 1
+process.exitCode =
+  finished && ids.length > 0 && failures.length === 0 && uncollected.length === 0
+    ? 0
+    : 1

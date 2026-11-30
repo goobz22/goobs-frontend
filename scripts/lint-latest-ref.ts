@@ -15,27 +15,82 @@
  * always the files-scanned denominator, on an effect (`useEffect`,
  * `useLayoutEffect`, `useInsertionEffect`) whose whole body is assignments to
  * `.current`: use `useLatestRef(value)` instead. An effect that also does other
- * work (attaching a listener, measuring a node) is not this pattern.
+ * work (attaching a listener, measuring a node) is not this pattern. It reads
+ * the syntax tree, so the layout does not matter: a one-line effect, an
+ * assignment whose value spans lines, a function expression or an expression
+ * body are all caught (code review round 11: a line-by-line pattern missed
+ * the first two).
  *
  * Usage: bun scripts/lint-latest-ref.ts [--selftest]
  */
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
+import ts from 'typescript'
 
 const ROOT = resolve(import.meta.dir, '..')
 const HOME = 'src/utils/useLatestRef.ts'
 
+const EFFECTS = new Set(['useEffect', 'useLayoutEffect', 'useInsertionEffect'])
+
+/** `x.current = ...` (in any parentheses). */
+function assignsCurrent(node: ts.Expression): boolean {
+  while (ts.isParenthesizedExpression(node)) node = node.expression
+  return (
+    ts.isBinaryExpression(node) &&
+    node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+    ts.isPropertyAccessExpression(node.left) &&
+    node.left.name.text === 'current'
+  )
+}
+
 /**
- * An effect whose body is only `x.current = ...` lines, with or without a
+ * The lines of each effect (`useEffect`, `React.useLayoutEffect`, ...) whose
+ * callback does nothing but assign to `.current`, with or without a
  * dependency list.
  */
-const REF_ONLY_EFFECT =
-  /\buse(?:Layout|Insertion)?Effect\(\s*\(\)\s*=>\s*\{\s*\n(?:\s*[\w.]+\.current\s*=[^\n]*\n)+\s*\}\s*(?:,\s*\[[^\]]*\]\s*)?\)/g
-
 export function findHandRolledLatestRefs(source: string): number[] {
-  const lineOf = (index: number) => source.slice(0, index).split('\n').length
-  return [...source.matchAll(REF_ONLY_EFFECT)].map(match => lineOf(match.index))
+  const file = ts.createSourceFile(
+    'source.tsx',
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TSX
+  )
+  const lines: number[] = []
+  const visit = (node: ts.Node): void => {
+    if (ts.isCallExpression(node)) {
+      const callee = node.expression
+      const name = ts.isIdentifier(callee)
+        ? callee.text
+        : ts.isPropertyAccessExpression(callee)
+          ? callee.name.text
+          : ''
+      const callback = node.arguments[0]
+      if (
+        EFFECTS.has(name) &&
+        callback &&
+        (ts.isArrowFunction(callback) || ts.isFunctionExpression(callback))
+      ) {
+        const body = callback.body
+        const onlyRefWrites = ts.isBlock(body)
+          ? body.statements.length > 0 &&
+            body.statements.every(
+              statement =>
+                ts.isExpressionStatement(statement) &&
+                assignsCurrent(statement.expression)
+            )
+          : assignsCurrent(body)
+        if (onlyRefWrites)
+          lines.push(
+            file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1
+          )
+      }
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(file)
+  return lines
 }
 
 function listSourceFiles(dir: string): string[] {
@@ -53,6 +108,11 @@ function selftest(): void {
     'useLayoutEffect(() => {\n  latest.current = value\n}, [value])',
     'useInsertionEffect(() => {\n  handlerRef.current = handler\n})',
     'React.useEffect(() => {\n    valueRef.current = value\n    stateRef.current = state\n  }, [value, state])',
+    // Layouts a line-by-line pattern missed (code review round 11).
+    'useEffect(() => { ref.current = value }, [value])',
+    'useEffect(() => {\n  handlersRef.current = {\n    onChange,\n    onBlur,\n  }\n}, [onChange, onBlur])',
+    'useLayoutEffect(function sync() {\n  latest.current = value\n})',
+    'useEffect(() => (latest.current = value))',
   ]
   for (const source of planted)
     assert.ok(findHandRolledLatestRefs(source).length >= 1, `missed: ${source}`)
@@ -62,6 +122,10 @@ function selftest(): void {
     'useEffect(() => {\n  if (!open) return\n  focusRef.current?.focus()\n}, [open])',
     'useLayoutEffect(() => {\n  commentTask.current = taskId\n  commentRevision.current++\n}, [taskId])',
     'const handle = () => {\n  pendingRef.current = true\n}',
+    'useEffect(() => {}, [])',
+    'useEffect(() => { ref.current = value; return () => observer.disconnect() })',
+    'useEffect(() => { if (ready) ref.current = value }, [ready, value])',
+    'useMemo(() => { ref.current = value }, [value])',
   ].join('\n')
   assert.deepEqual(findHandRolledLatestRefs(clean), [])
   console.log(
