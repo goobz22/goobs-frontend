@@ -2244,3 +2244,67 @@ export const CodeTogglesInlineCode: Story = {
     expect(first().querySelector('b, strong')?.textContent).toBe('one')
   },
 }
+
+/**
+ * Code never puts a block inside inline code, and never nests code (code
+ * review round 34 of goobs-frontend#87). Text before and after a nested block
+ * shared one part, whose range took the nested block into the <code>; and a
+ * selection that ended inside code wrapped again, nesting it. Each run of text
+ * between blocks gets its own <code>, and a selection that reaches code
+ * removes it.
+ */
+export const CodeAroundNestedBlocks: Story = {
+  name: 'Rich text: Code wraps text around a nested block, and reaches into code',
+  render: () => (
+    <ComplexTextEditorWithState
+      label="Notes"
+      editorType="rich"
+      initialValue="<blockquote>Intro<p>Para</p>Outro</blockquote><blockquote>Left<p><br></p>Right</blockquote><p>foo <code>bar</code></p>"
+      styles={{ theme: 'light' }}
+    />
+  ),
+  globals: { backgrounds: { value: 'light' } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const surface = canvas.getByRole('textbox')
+    const code = canvas.getByRole('button', { name: 'Code' })
+    const textNode = (text: string) => {
+      const walker = document.createTreeWalker(surface, NodeFilter.SHOW_TEXT)
+      for (let node = walker.nextNode(); node; node = walker.nextNode())
+        if (node.textContent === text) return node
+      throw new Error(`no "${text}"`)
+    }
+    const select = async (from: [Node, number], to: [Node, number]) => {
+      surface.focus()
+      const range = document.createRange()
+      range.setStart(...from)
+      range.setEnd(...to)
+      window.getSelection()?.removeAllRanges()
+      window.getSelection()?.addRange(range)
+      await new Promise(resolve => setTimeout(resolve, 50))
+    }
+    const quote = surface.querySelector('blockquote')!
+    await select([textNode('Intro'), 0], [textNode('Outro'), 5])
+    await userEvent.click(code)
+    await waitFor(() =>
+      expect(quote.innerHTML).toBe(
+        '<code>Intro</code><p><code>Para</code></p><code>Outro</code>'
+      )
+    )
+    expect(quote.querySelector('code p, code code')).toBeNull()
+    // An empty line between two runs of one block still ends the run.
+    const second = surface.querySelectorAll('blockquote')[1]!
+    await select([textNode('Left'), 0], [textNode('Right'), 5])
+    await userEvent.click(code)
+    await waitFor(() =>
+      expect(second.innerHTML).toBe('<code>Left</code><p><br></p><code>Right</code>')
+    )
+    // From plain text into code: the button shows code, and a click removes it.
+    await select([textNode('foo '), 0], [textNode('bar'), 1])
+    await waitFor(() => expect(code).toHaveAttribute('aria-pressed', 'true'))
+    await userEvent.click(code)
+    await waitFor(() =>
+      expect(surface.lastElementChild?.innerHTML).toBe('foo bar')
+    )
+  },
+}

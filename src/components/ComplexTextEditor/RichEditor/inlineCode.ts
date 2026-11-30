@@ -10,13 +10,28 @@
  * DOM itself: each block's selected part moves into a `<code>`, and a removed
  * `<code>` leaves its content in place, other formatting included. The
  * browser's Undo does not undo it (no browser command made it); a second
- * click on Code does. A selection across blocks gets one `<code>` per block:
- * inline code never holds a block.
+ * click on Code does. Each run of selected text between blocks gets its own
+ * `<code>`: inline code never holds a block (code review round 34 of
+ * goobs-frontend#87: text before and after a nested block shared one
+ * `<code>`, which took the nested block in). A selection that reaches code
+ * is code: Code removes it, and never nests code in code.
  */
 
 /** The block elements a selection's text is grouped by. */
 const BLOCK_SELECTOR =
   'p, h1, h2, h3, h4, h5, h6, li, pre, blockquote, div, td, th, dd, dt'
+
+/**
+ * The `<code>` elements of `surface` the selection `range` reaches: the one
+ * a caret is in, or every one a selection touches. Code shows pressed, and
+ * removes them, when there is any.
+ */
+export function codesReached(surface: HTMLElement, range: Range): HTMLElement[] {
+  const around = codeAround(surface, range.startContainer)
+  return Array.from(surface.querySelectorAll('code')).filter(
+    code => code === around || range.intersectsNode(code)
+  )
+}
 
 /** The `<code>` element around `node` inside `surface`, if any. */
 export function codeAround(
@@ -28,32 +43,47 @@ export function codeAround(
   return code && code !== surface && surface.contains(code) ? code : null
 }
 
-/** The selected part of each block the range reaches, in document order. */
-function partsByBlock(surface: HTMLElement, range: Range): Range[] {
+/**
+ * The selected text in runs, in document order: a run ends wherever a block
+ * starts or ends between two pieces of text, so no run's range holds a block.
+ */
+function selectedRuns(surface: HTMLElement, range: Range): Range[] {
   const root = range.commonAncestorContainer
-  const texts: Node[] = []
-  if (root.nodeType === Node.TEXT_NODE) texts.push(root)
-  else {
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
-    for (let node = walker.nextNode(); node; node = walker.nextNode())
-      if (range.intersectsNode(node)) texts.push(node)
-  }
-  const parts = new Map<Element, Range>()
-  for (const text of texts) {
+  const runs: Range[] = []
+  let current: { range: Range; block: Element } | null = null
+  const add = (text: Node) => {
     const part = document.createRange()
     part.selectNodeContents(text)
     if (range.compareBoundaryPoints(Range.START_TO_START, part) > 0)
       part.setStart(range.startContainer, range.startOffset)
     if (range.compareBoundaryPoints(Range.END_TO_END, part) < 0)
       part.setEnd(range.endContainer, range.endOffset)
-    if (part.toString() === '') continue
-    const block = text.parentElement?.closest(BLOCK_SELECTOR)
-    const key = block && surface.contains(block) ? block : surface
-    const known = parts.get(key)
-    if (known) known.setEnd(part.endContainer, part.endOffset)
-    else parts.set(key, part)
+    if (part.toString() === '') return
+    const found = text.parentElement?.closest(BLOCK_SELECTOR)
+    const block = found && surface.contains(found) ? found : surface
+    if (current && current.block === block)
+      current.range.setEnd(part.endContainer, part.endOffset)
+    else {
+      current = { range: part, block }
+      runs.push(part)
+    }
   }
-  return [...parts.values()]
+  if (root.nodeType === Node.TEXT_NODE) {
+    add(root)
+    return runs
+  }
+  const walker = document.createTreeWalker(
+    root,
+    NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT
+  )
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    // A block between two pieces of text ends the run, even one with no
+    // selected text of its own.
+    if (node instanceof Element && node.matches(BLOCK_SELECTOR)) current = null
+    else if (node.nodeType === Node.TEXT_NODE && range.intersectsNode(node))
+      add(node)
+  }
+  return runs
 }
 
 /**
@@ -79,19 +109,16 @@ function selectAcross(
 }
 
 /**
- * Toggle inline code on `range` (a selection inside `surface`): unwrap the
- * code it starts in (and any other code it reaches), or wrap each block's
- * selected text in `<code>`. The result stays selected, so the toolbar shows
- * it and a second click reverses it. A caret outside code changes nothing:
- * there is no text to format.
+ * Toggle inline code on `range` (a selection inside `surface`): unwrap every
+ * code it reaches, or wrap each run of its text in `<code>`. The result stays
+ * selected, so the toolbar shows it and a second click reverses it. A caret
+ * outside code changes nothing: there is no text to format.
  */
 export function toggleInlineCode(surface: HTMLElement, range: Range): void {
   const selection = window.getSelection()
   if (!selection) return
-  if (codeAround(surface, range.startContainer)) {
-    const codes = Array.from(surface.querySelectorAll('code')).filter(
-      code => range.intersectsNode(code) || code.contains(range.startContainer)
-    )
+  const codes = codesReached(surface, range)
+  if (codes.length > 0) {
     const moved: Node[] = []
     for (const code of codes) {
       const children = Array.from(code.childNodes)
@@ -106,7 +133,7 @@ export function toggleInlineCode(surface: HTMLElement, range: Range): void {
   if (range.collapsed) return
   // Last first: wrapping one part never moves the parts before it.
   const wrapped: HTMLElement[] = []
-  for (const part of partsByBlock(surface, range).reverse()) {
+  for (const part of selectedRuns(surface, range).reverse()) {
     const code = document.createElement('code')
     code.appendChild(part.extractContents())
     part.insertNode(code)

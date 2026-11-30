@@ -10,7 +10,7 @@ import {
   replaceSelectedText,
 } from '../../utils/useMarkdownEditor'
 import type { ComplexTextEditorStyles } from '../../theme'
-import { codeAround } from '../../RichEditor/inlineCode'
+import { codesReached } from '../../RichEditor/inlineCode'
 import cssStyles from '../../ComplexTextEditor.module.css'
 
 import LinkIcon from '../../../Icons/Link'
@@ -539,14 +539,14 @@ const ToolbarMarkdown: React.FC<ToolbarMarkdownProps> = ({
       const next: Record<string, boolean> = {}
       for (const [format, command] of Object.entries(queryCommandMap))
         next[format] = queryState(command)
-      // Inline code has no browser command: the selection starts in a
-      // <code> of this editor (RichEditor/inlineCode.ts toggles the same).
+      // Inline code has no browser command: the selection reaches a <code>
+      // of this editor (RichEditor/inlineCode.ts toggles by the same rule).
       const selection = window.getSelection()
       next.code = Boolean(
         surface &&
           selection &&
           selection.rangeCount > 0 &&
-          codeAround(surface, selection.getRangeAt(0).startContainer)
+          codesReached(surface, selection.getRangeAt(0)).length > 0
       )
       setActiveFormats(next)
       // A selection reads the blocks it covers: the browser's query
