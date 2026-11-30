@@ -213,8 +213,14 @@ function FormInner<TValues extends Record<string, unknown>>({
   // plain, non-landmark `<form>`. Named forms (the common case) are unchanged.
   const accessibleName = subject ?? id
 
+  // noValidate: the engine validates (zod), not the browser. Bound fields keep
+  // the native `required` attribute for its semantics, but without this a
+  // real browser runs its own constraint validation on submit, blocks the
+  // submit event with its own bubble, and the engine's per-field errors and
+  // the status announcement below never appear for an empty required field.
   return (
     <form
+      noValidate
       data-component="Form"
       {...(id !== undefined && { 'data-form': id })}
       {...(subject !== undefined && { 'data-subject': subject })}
