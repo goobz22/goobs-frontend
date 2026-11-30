@@ -1,5 +1,5 @@
 /** Execute the actual CSF contrast regressions in an isolated real browser. */
-import { strict as assert } from 'node:assert'
+import assert from 'node:assert/strict'
 import { browserFixture, fixtureImport } from './browser-fixture'
 const fixture = await browserFixture(`
 import React from ${fixtureImport('node_modules/react/index.js')}

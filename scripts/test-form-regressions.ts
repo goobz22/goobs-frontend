@@ -1,5 +1,5 @@
 /** Real React + DOM regressions. Set GOOBS_CDP_URL to reuse an isolated browser. */
-import { strict as assert } from 'node:assert'
+import assert from 'node:assert/strict'
 import { mkdtemp, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { resolve, join } from 'node:path'

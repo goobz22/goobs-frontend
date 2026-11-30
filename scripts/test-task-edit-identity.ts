@@ -1,5 +1,5 @@
 /** Real browser/React detail + board, controlled host completion; no server/DB claim. */
-import { strict as assert } from 'node:assert'
+import assert from 'node:assert/strict'
 import { mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'

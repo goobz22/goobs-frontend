@@ -1,5 +1,5 @@
 /** W-977: real ticket controls, real promises, both viewer roles. */
-import { strict as assert } from 'node:assert'
+import assert from 'node:assert/strict'
 import { browserFixture, fixtureImport } from './browser-fixture'
 
 const fixture = await browserFixture(`

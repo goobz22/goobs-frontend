@@ -1,5 +1,5 @@
 /** Actual React/browser draft controls. Transport is controlled; no app server or database. */
-import { strict as assert } from 'node:assert'
+import assert from 'node:assert/strict'
 import { mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'

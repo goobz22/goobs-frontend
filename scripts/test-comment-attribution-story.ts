@@ -5,7 +5,7 @@
  * last non-original revision, or the explicit `lastEditedBy` — and a comment nobody edited carries none. This runs the story's own
  * `play` function, so the Storybook baseline and this script assert the SAME thing.
  */
-import { strict as assert } from 'node:assert'
+import assert from 'node:assert/strict'
 import { browserFixture, fixtureImport } from './browser-fixture'
 
 const fixture = await browserFixture(`
