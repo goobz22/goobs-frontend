@@ -122,10 +122,10 @@ export interface SaveButtonProps extends Omit<
   subject?: string
 }
 
-/** A self-contained CSS spinner shown in the button's icon slot while pending. */
 /** `completedLabel`'s default. */
 const DEFAULT_COMPLETED_LABEL = 'Save complete'
 
+/** A self-contained CSS spinner shown in the button's icon slot while pending. */
 const PendingSpinner: React.FC = () => (
   <span
     className={cssStyles.spinner}

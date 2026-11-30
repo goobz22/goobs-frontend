@@ -3,35 +3,6 @@
 import { useCallback, useState } from 'react'
 
 /**
- * One editable task field, holding the three values an edit form has to keep
- * apart:
- *
- * - `stored`: what is saved. This is the value the form last wrote
- *   successfully, until the host's props for the field change (the host
- *   refreshed, or someone else edited the record). Then it is the props value
- *   again. Without this, an edit opened before the host refreshes would start
- *   from the lagging props and write the old value back.
- * - `value`: what the editor shows and Save sends. This is the user's draft if
- *   they changed the field, else `stored`, so an untouched field always
- *   follows the record (a change made elsewhere is never overwritten).
- * - `dirty`: whether the user changed the field: a draft that differs from
- *   `stored` (by `same`). A field put back to its stored value is not a
- *   change, so a Save neither writes it nor refuses over it.
- *
- * A new record (`recordId`) drops both the draft and the committed value. A
- * prop change keeps the user's draft (their explicit intent). A props value
- * that is one of this form's own writes coming back is the host catching up:
- * writes made after it stay committed. Any other props value is newer than
- * this form's writes and drops the committed value.
- *
- * `same` compares two props values. Derived values that are rebuilt on every
- * render (an id list) need a content comparison, or every render would look
- * like a prop change.
- *
- * The prop-change adjustment runs during render (React's "adjusting state when
- * a prop changes" pattern), so a stale value is never painted.
- */
-/**
  * Where a write started: the record, which visit to it (a host that shows
  * another record and comes back starts a new visit), and how many times the
  * host had shown a value that was not one of this form's writes.
@@ -104,6 +75,35 @@ type FieldState<T> = {
   foreignValues: number
 }
 
+/**
+ * One editable task field, holding the three values an edit form has to keep
+ * apart:
+ *
+ * - `stored`: what is saved. This is the value the form last wrote
+ *   successfully, until the host's props for the field change (the host
+ *   refreshed, or someone else edited the record). Then it is the props value
+ *   again. Without this, an edit opened before the host refreshes would start
+ *   from the lagging props and write the old value back.
+ * - `value`: what the editor shows and Save sends. This is the user's draft if
+ *   they changed the field, else `stored`, so an untouched field always
+ *   follows the record (a change made elsewhere is never overwritten).
+ * - `dirty`: whether the user changed the field: a draft that differs from
+ *   `stored` (by `same`). A field put back to its stored value is not a
+ *   change, so a Save neither writes it nor refuses over it.
+ *
+ * A new record (`recordId`) drops both the draft and the committed value. A
+ * prop change keeps the user's draft (their explicit intent). A props value
+ * that is one of this form's own writes coming back is the host catching up:
+ * writes made after it stay committed. Any other props value is newer than
+ * this form's writes and drops the committed value.
+ *
+ * `same` compares two props values. Derived values that are rebuilt on every
+ * render (an id list) need a content comparison, or every render would look
+ * like a prop change.
+ *
+ * The prop-change adjustment runs during render (React's "adjusting state when
+ * a prop changes" pattern), so a stale value is never painted.
+ */
 export function useEditableField<T>(
   propsValue: T,
   recordId: string,

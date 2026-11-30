@@ -255,7 +255,6 @@ export interface InlineShowTaskProps {
   /** Per-capability grants; an unnamed capability falls back to the handler check. */
   meetingPermissions?: MeetingCapabilityPermissions
   currentDate: Date
-  /** Whether this is being viewed by an employee (can accept/decline bookings) or a customer */
   /**
    * The single audience discriminator. Customer mode removes staff-private
    * fields and actions; employee mode renders the back-office experience.
@@ -641,6 +640,10 @@ const RESOLUTION_RECURRING: DropdownOption[] = [
   { value: 'Related to Previous Case', _id: 'related' },
   { value: 'Unknown', _id: 'unknown' },
 ]
+/** A member's shown name; either part may be missing (both are optional). */
+const memberName = (member: RawEmployee) =>
+  [member.firstName, member.lastName].filter(Boolean).join(' ')
+
 /**
  * A comment post or edit refused after the user left its task: the task
  * switch reset the draft, and the refusal has no editor to show in. Kept per
@@ -648,10 +651,6 @@ const RESOLUTION_RECURRING: DropdownOption[] = [
  * goobs-frontend#87: back on the task there was no comment, no message and
  * no draft).
  */
-/** A member's shown name; either part may be missing (both are optional). */
-const memberName = (member: RawEmployee) =>
-  [member.firstName, member.lastName].filter(Boolean).join(' ')
-
 type LateCommentRefusal = {
   post?: { text: string; section: 'external' | 'internal'; message: string }
   edit?: { commentId: string; text: string; message: string }
