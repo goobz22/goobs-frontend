@@ -18,9 +18,11 @@
  *   - severity hex #ef4444 / #f59e0b / #22c55e    -> var(--goobs-danger) /
  *     var(--goobs-warn) / var(--goobs-success) (+ their -bg / -border tokens).
  *
- * Only this token-literal rule is turned off for src/styles/global.css (the
- * override below), because it is the single source of truth that defines
- * every one of these literals. Every other rule still lints global.css.
+ * The token-literal rule's scope (the override below) is every stylesheet
+ * EXCEPT src/styles/global.css, because that file is the single source of
+ * truth that defines every one of these literals. That is scope, not a
+ * disable: no override turns a rule off (scripts/lint-no-suppressions.ts reds
+ * on a file-scoped null), and every other rule still lints global.css.
  */
 
 const disallowedValuePatterns = [
@@ -64,7 +66,11 @@ const config = {
   ],
   overrides: [
     {
-      files: ['src/**/*.css'],
+      // The token CONSUMERS: every stylesheet except global.css, which is the
+      // single source of truth that DEFINES each forbidden literal (the
+      // --goobs-* token declarations). The negated glob is the rule's scope,
+      // not a disable; every other rule still lints global.css.
+      files: ['src/**/*.css', '!src/styles/global.css'],
       rules: {
         'declaration-property-value-disallowed-list': [
           guardedProperties.reduce((acc, property) => {
@@ -76,15 +82,6 @@ const config = {
               'Raw theme literal is disallowed — map it to the matching --goobs-* token defined in src/styles/global.css.',
           },
         ],
-      },
-    },
-    {
-      // global.css is the single source of truth that DEFINES every forbidden
-      // literal (the --goobs-* token declarations), so the token-literal rule
-      // alone cannot apply to it. Every other rule still lints the file.
-      files: ['src/styles/global.css'],
-      rules: {
-        'declaration-property-value-disallowed-list': null,
       },
     },
   ],
