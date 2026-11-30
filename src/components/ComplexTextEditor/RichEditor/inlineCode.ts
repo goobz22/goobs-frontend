@@ -72,11 +72,16 @@ export function toggleInlineCode(surface: HTMLElement, range: Range): void {
       code =>
         range.intersectsNode(code) || code.contains(range.startContainer)
     )
-    // Last first: replacing one never moves the ones before it.
+    // Last first: unwrapping one never moves the ones before it. Replacing a
+    // whole <code> with its content kept the content inside it (the browser
+    // puts a selection of an element's edges inside it), so each code's text
+    // is selected and its formatting removed, as one undoable command.
     for (const code of codes.reverse()) {
-      const whole = document.createRange()
-      whole.selectNode(code)
-      replaceRange(selection, whole, code.innerHTML)
+      const inner = document.createRange()
+      inner.selectNodeContents(code)
+      selection.removeAllRanges()
+      selection.addRange(inner)
+      document.execCommand('removeFormat')
     }
     return
   }
