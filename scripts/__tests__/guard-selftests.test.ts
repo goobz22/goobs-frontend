@@ -42,14 +42,24 @@ test('the census finds the guards it must run', () => {
   console.log(`guard selftests: ${guards.length} scripts with a --selftest mode`)
 })
 
+// No time cap (timeout 0). A selftest is a whole guard process: its time
+// grows with the host's load and with what the guard plants (lint:suppressions
+// builds several git repos), and bun's default 5 s cap killed a selftest that
+// was passing, under prepublishOnly's load (exit code null at 5014 ms; it
+// passes in the same run's own lint:suppressions step). A cap that fails a
+// passing run is the defect; the process exits on its own.
 for (const guard of guards) {
-  test(`${guard} --selftest passes`, () => {
-    const run = Bun.spawnSync(['bun', guard, '--selftest'], {
-      cwd: ROOT,
-      stdout: 'pipe',
-      stderr: 'pipe',
-    })
-    const output = `${run.stdout.toString()}\n${run.stderr.toString()}`.trim()
-    expect(run.exitCode, output).toBe(0)
-  })
+  test(
+    `${guard} --selftest passes`,
+    () => {
+      const run = Bun.spawnSync(['bun', guard, '--selftest'], {
+        cwd: ROOT,
+        stdout: 'pipe',
+        stderr: 'pipe',
+      })
+      const output = `${run.stdout.toString()}\n${run.stderr.toString()}`.trim()
+      expect(run.exitCode, output).toBe(0)
+    },
+    { timeout: 0 }
+  )
 }
