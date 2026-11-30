@@ -61,7 +61,7 @@ test('an Escape pressed in the commit that replaces onClose calls the new onClos
         )
     })
     return (
-      <Dialog open onClose={() => closed.push(version)}>
+      <Dialog open ariaLabel="Escape test" onClose={() => closed.push(version)}>
         <button type="button">Inside</button>
       </Dialog>
     )

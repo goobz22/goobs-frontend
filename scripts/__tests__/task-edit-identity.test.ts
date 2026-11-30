@@ -367,8 +367,12 @@ function typeInto(selector: string, text: string) {
     HTMLTextAreaElement.prototype,
     'value'
   )!.set!
-  setValue.call(area, text)
-  area.dispatchEvent(new Event('input', { bubbles: true }))
+  // Inside act, so the editor's state update lands before the next assertion
+  // (React warned "An update to InlineShowTask ... was not wrapped in act").
+  void act(() => {
+    setValue.call(area, text)
+    area.dispatchEvent(new Event('input', { bubbles: true }))
+  })
 }
 const notesEditors = [
   {

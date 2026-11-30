@@ -1,0 +1,4 @@
+[test]
+# Every test fails on an unexpected console.error or console.warn, React's
+# "not wrapped in act(...)" warning included (scripts/__tests__/console-guard.ts).
+preload = ["./scripts/__tests__/test-preload.ts"]

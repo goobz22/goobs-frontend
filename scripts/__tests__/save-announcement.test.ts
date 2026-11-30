@@ -88,6 +88,31 @@ for (const scenario of [
   },
 ]) {
   test(`real SaveButton pending lifecycle: ${scenario.name}`, () => {
+    // Beside custom completion words, each close with no outcome is silent
+    // and warns in development (round 34); captured here, counted below.
+    const warnings: string[] = []
+    const original = console.warn
+    console.warn = (...args: unknown[]) => {
+      warnings.push(args.map(String).join(' '))
+    }
+    try {
+      lifecycle()
+    } finally {
+      console.warn = original
+    }
+    const custom =
+      scenario.unknownLabel === undefined &&
+      scenario.completedLabel !== undefined &&
+      scenario.completedLabel !== '' &&
+      scenario.completedLabel !== 'Save complete'
+    // Two closes: the first carries the scenario's outcome, the retry none.
+    const silentCloses = custom ? (scenario.outcome === undefined ? 2 : 1) : 0
+    expect(
+      warnings.filter(text => text.includes('goobs SaveButton'))
+    ).toHaveLength(silentCloses)
+    expect(warnings.filter(text => !text.includes('goobs SaveButton'))).toEqual([])
+  })
+  function lifecycle() {
     host = document.createElement('div')
     document.body.appendChild(host)
     root = createRoot(host)
@@ -133,7 +158,7 @@ for (const scenario of [
           ? 'Save attempt finished'
           : '')
     )
-  })
+  }
 }
 
 // Code review round 34 of goobs-frontend#87: beside a caller's own completion
