@@ -2029,3 +2029,83 @@ test('a link over an article title that names several articles is refused', asyn
   expect(calls).toEqual([])
   expect(alertText()).toContain('more than one article')
 })
+
+// Code review round 20 of goobs-frontend#87: every status pick cleared the
+// sub-status, so a status picked away and back (Closed, Open, Closed again)
+// kept an empty sub-status: Save wrote it over "Ready" and logged a change
+// nobody meant. Picking the stored status again restores its stored
+// sub-status, so the pair is back where it was: no change.
+test('a status picked away and back restores its sub-status and writes nothing', async () => {
+  const calls: Record<string, unknown>[] = []
+  const history: HistoryEntry[] = []
+  await mount(
+    withHistory(
+      props(value => {
+        calls.push(value as Record<string, unknown>)
+      }),
+      history
+    )
+  )
+  await click('Edit')
+  await choose('Status', 'Open')
+  expect(await heldId('Substatus')).not.toBe('closed-ready')
+  await choose('Status', 'Closed')
+  expect(await heldId('Substatus')).toBe('closed-ready')
+  await click('Save')
+  expect(calls).toEqual([])
+  expect(history).toEqual([])
+})
+
+// Code review round 20 of goobs-frontend#87: a task switch resets the task's
+// editors and drafts, but the messages the user had already seen stayed: on
+// return, "Please retry" (or a meeting form's "Please enter a meeting title")
+// showed with nothing left to retry or fix. A switch forgets the left task's
+// messages; a refusal that lands after the switch, unseen, is kept for the
+// return: it is the only sign that save failed.
+test('a refusal seen before a task switch is gone on return; one that lands after it is kept', async () => {
+  let refuse: ((error: Error) => void) | undefined
+  const first = props(
+    () =>
+      new Promise<void>((_resolve, reject) => {
+        refuse = reject
+      })
+  )
+  await mount(first)
+  await click('Edit')
+  await changeStatus()
+  await click('Save')
+  await act(async () => refuse!(new Error('Task update refused')))
+  expect(allAlerts()).toContain('Task update refused')
+  // Seen, then the host switches away and back: the editor and its draft
+  // are gone, and so is the message about them.
+  await rerender({ ...first, taskId: 'ticket-other', taskTitle: 'Other task' })
+  await rerender(first)
+  expect(allAlerts()).not.toContain('Task update refused')
+  // A save still pending at the switch, refused after it: kept for the return.
+  await click('Edit')
+  await changeStatus()
+  await click('Save')
+  await rerender({ ...first, taskId: 'ticket-other', taskTitle: 'Other task' })
+  await act(async () => refuse!(new Error('Late refusal')))
+  expect(allAlerts()).not.toContain('Late refusal')
+  await rerender(first)
+  expect(allAlerts()).toContain('Late refusal')
+})
+
+test("a meeting form's prompt is gone after a task switch and return", async () => {
+  const values = {
+    ...props(() => {}),
+    meetings: [],
+    onScheduleMeeting: () => {},
+  }
+  await mount(values)
+  await click('Scheduling')
+  await click('Schedule Meeting')
+  // The form's own submit, with required details missing: a prompt.
+  await click('Schedule Meeting')
+  const prompt = allAlerts()
+  expect(prompt).toContain('Please enter')
+  await rerender(otherTask(values))
+  await rerender(values)
+  expect(allAlerts()).not.toContain(prompt)
+})

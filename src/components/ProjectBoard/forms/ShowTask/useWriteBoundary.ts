@@ -46,6 +46,14 @@ export interface WriteBoundary {
   error: string | null
   /** Set or clear the current record's message. */
   setError: (message: string | null) => void
+  /**
+   * Drop a record's message now: the form reset what it was about (a host
+   * switching records drops that record's drafts and closes its editors). A
+   * message that lands later, from a write still in flight, is kept for the
+   * record: unseen, it is the only sign that write failed (code review round
+   * 20 of goobs-frontend#87).
+   */
+  forget: (recordId: string) => void
   /** Synchronous pending check, for handlers that run before a re-render. */
   isPending: () => boolean
   /**
@@ -141,6 +149,10 @@ export function useWriteBoundary(
       ),
     [recordId]
   )
+  const forget = useCallback(
+    (forRecord: string) => setErrors(shown => withoutRecord(shown, forRecord)),
+    []
+  )
   const { has, acquire, release } = lock
   const isPending = useCallback(() => has(recordId), [has, recordId])
   const run = useCallback(
@@ -195,6 +207,7 @@ export function useWriteBoundary(
     pending: lock.pending.includes(recordId),
     error: errors[recordId] ?? null,
     setError,
+    forget,
     isPending,
     run,
   }

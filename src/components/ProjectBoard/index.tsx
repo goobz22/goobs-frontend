@@ -12,7 +12,10 @@ import {
 } from './context/ProjectBoardContext'
 
 import Toolbar from '../Toolbar'
-import { InlineShowTask } from './forms/ShowTask/inline'
+import {
+  InlineShowTask,
+  type InlineShowTaskEdit,
+} from './forms/ShowTask/inline'
 import { InlineAddTask } from './forms/AddTask/inline'
 import {
   ProjectBoardProps,
@@ -520,7 +523,7 @@ function ProjectBoardContent(props: ProjectBoardProps) {
         new Error('You do not have permission to change this task.')
       )
 
-    const editCallback = (updatedData: any) =>
+    const editCallback = (updatedData: InlineShowTaskEdit) =>
       hasTaskWriteAccess
         ? onEdit({ _id: activeTaskId, ...updatedData })
         : refuseWithoutAccess()

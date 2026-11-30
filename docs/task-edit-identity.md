@@ -16,7 +16,9 @@ library tests.
 ## Writes never guess, and a save shows only what it wrote
 
 - Every `onEdit` payload is a partial update; the host keeps every key it
-  leaves out. A sidebar Save sends only the fields the user changed (a field
+  leaves out. It is typed (`InlineShowTaskEdit`, every key optional; the
+  board adds `_id`), so a host that reads a key the form never sends does
+  not compile. A sidebar Save sends only the fields the user changed (a field
   put back to its stored value is not changed), plus
   each one holding the form's own write the host has not shown yet (a host
   that fills a left-out key from a lagging copy would undo it)
@@ -29,6 +31,8 @@ library tests.
   same rule: unchanged, they close the editor with no write and no history
   entry. Re-picking the option a dropdown already holds (the current status)
   is no change either: the Dropdown reports nothing, so the sub-status stays.
+  A status picked away and back brings back its stored sub-status: the pair
+  is where it was, so nothing is written.
   A knowledge-base link
   over an article list that is a guess (a title that names several
   articles) is refused with a message, because the link rewrites that list;
@@ -79,6 +83,9 @@ library tests.
   identifies it. A stored queue or region id the catalog no longer has is
   offered in the editor under the host's name, so the editor shows what the
   sidebar shows; the id stays the field's value.
+- A task switch forgets the messages the user already saw for the task it
+  leaves (its editors and drafts are reset); a refusal that lands after the
+  switch is kept and shown on return.
 - Per-task UI state follows the task: a host that keeps the form mounted and
   switches records gets every editor closed and the last task's drafts,
   selections and searches dropped. The resolution is a record field too:

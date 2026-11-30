@@ -1182,6 +1182,12 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
   const [uiTaskId, setUiTaskId] = useState(taskId)
   if (uiTaskId !== taskId) {
     setUiTaskId(taskId)
+    // The left task's editors and drafts are reset below, so the messages the
+    // user already saw about them go too (a "Please retry" with nothing left
+    // to retry). A refusal that lands after this, unseen, is kept for the
+    // return (useWriteBoundary.forget).
+    for (const write of [editWrite, kbWrite, resolutionWrite, meetingWrite])
+      write.forget(uiTaskId)
     setIsEditMode(false)
     setIsEditingCompanyNotes(false)
     setIsEditingCustomerNotes(false)
@@ -1868,9 +1874,18 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 value={editedStatusId}
                 onChange={value =>
                   // A new parent clears the child: the pair moves together.
-                  // (The Dropdown reports no pick of the option already
-                  // selected, so re-picking the current status keeps it.)
-                  statusField.set({ statusId: value, substatusId: '' })
+                  // The stored parent picked again brings back its stored
+                  // child, so a status picked away and back is no change
+                  // (code review round 20 of goobs-frontend#87: it kept an
+                  // empty child, which Save wrote over the stored one). The
+                  // Dropdown reports no pick of the option already selected.
+                  statusField.set({
+                    statusId: value,
+                    substatusId:
+                      value === statusField.stored.statusId
+                        ? statusField.stored.substatusId
+                        : '',
+                  })
                 }
                 styles={{
                   theme: styles?.theme || 'light',
