@@ -20,6 +20,7 @@ import { readFileSync } from 'node:fs'
 import { join, sep } from 'node:path'
 import {
   heldOptionId,
+  optionValueOf,
   resolveOptionId,
   resolveOptionValue,
 } from '../../src/components/Field/Dropdown/optionId'
@@ -197,5 +198,14 @@ describe('resolveOptionValue — the stored value keeps its type', () => {
   test('resolveOptionId is its string form', () => {
     for (const option of [{ value: 2 }, { value: 'High', _id: '' }, { value: 1, _id: 'x' }])
       expect(resolveOptionId(option)).toBe(String(resolveOptionValue(option)))
+  })
+})
+
+describe('optionValueOf — the emitted string back to the option it names', () => {
+  test("the option's typed value, or the string itself when no option emits it", () => {
+    const levels = [{ value: 1 }, { value: 2 }]
+    expect(optionValueOf(levels, '2')).toBe(2)
+    expect(optionValueOf([{ value: 'High', _id: 'h' }], 'h')).toBe('h')
+    expect(optionValueOf(levels, '9')).toBe('9')
   })
 })

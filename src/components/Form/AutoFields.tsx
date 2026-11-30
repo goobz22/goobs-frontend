@@ -33,6 +33,7 @@ import TextField from '../Field/Text'
 import DateField from '../Field/Date/DateField'
 import InternalIncrementNumberField from '../Field/Number/InternalIncrement'
 import Dropdown, { type DropdownOption } from '../Field/Dropdown/Regular'
+import { optionValueOf } from '../Field/Dropdown/optionId'
 import Checkbox from '../Checkbox'
 
 /**
@@ -147,7 +148,9 @@ const AutoField: React.FC<AutoFieldProps> = ({
           label={label}
           options={options}
           value={asString(value)}
-          onChange={next => onChange(next)}
+          // The Dropdown emits a string; the engine gets the option's own
+          // value, so a numeric enum stores a number its schema accepts.
+          onChange={next => onChange(optionValueOf(options, next))}
           onBlur={onBlur}
           error={errorProp}
           styles={fieldStyles}

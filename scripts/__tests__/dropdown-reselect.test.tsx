@@ -275,3 +275,29 @@ test('a bound dropdown stores a numeric option value as a number, and onChange g
   )
   expect(submitted).toEqual([{ level: 2 }])
 })
+
+// Code review round 21 of goobs-frontend#87: Form.AutoFields renders an enum
+// as an explicitly valued Dropdown and passed its string onChange straight to
+// the engine, so a numeric enum stored '2' and its own schema refused it.
+test('an AutoFields numeric enum stores the picked number', async () => {
+  const { default: Form } = await import('../../src/components/Form')
+  const { z } = await import('zod')
+  const submitted: unknown[] = []
+  await renderDropdown(
+    <Form
+      schema={z.object({ level: z.enum({ Low: 1, High: 2 }) })}
+      initialValues={{ level: 1 }}
+      onSubmit={values => {
+        submitted.push(values)
+      }}
+    >
+      <Form.AutoFields theme="light" />
+      <button type="submit">Submit</button>
+    </Form>
+  )
+  await pick('2')
+  await act(async () =>
+    host!.querySelector<HTMLButtonElement>('button[type="submit"]')!.click()
+  )
+  expect(submitted).toEqual([{ level: 2 }])
+})

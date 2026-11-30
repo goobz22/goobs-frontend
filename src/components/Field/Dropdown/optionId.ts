@@ -66,3 +66,18 @@ export function heldOptionId(
   const [only] = named
   return named.size === 1 && only !== undefined ? only : null
 }
+
+/**
+ * The typed value of the option that emits `emitted` (the inverse of
+ * resolveOptionId), or `emitted` itself when no option emits it. For a field
+ * that hands a dropdown's string onChange to a form whose schema is typed
+ * (Form.AutoFields' enum: a numeric enum stored '2', and its own schema
+ * refused it, code review round 21 of goobs-frontend#87).
+ */
+export function optionValueOf(
+  options: readonly { value: string | number; _id?: string | null }[],
+  emitted: string
+): string | number {
+  const option = options.find(candidate => resolveOptionId(candidate) === emitted)
+  return option ? resolveOptionValue(option) : emitted
+}
