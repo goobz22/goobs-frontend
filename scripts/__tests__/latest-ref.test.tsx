@@ -59,11 +59,11 @@ test('an Escape pressed in the commit that replaces onClose calls the new onClos
           new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
         )
     })
-    return createElement(Dialog, {
-      open: true,
-      onClose: () => closed.push(version),
-      children: createElement('button', { type: 'button' }, 'Inside'),
-    })
+    return (
+      <Dialog open onClose={() => closed.push(version)}>
+        <button type="button">Inside</button>
+      </Dialog>
+    )
   }
   await render(createElement(Host, { version: 'first' }))
   await render(createElement(Host, { version: 'second' }))

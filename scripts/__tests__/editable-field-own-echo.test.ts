@@ -12,7 +12,7 @@ import { afterAll, afterEach, expect, test } from 'bun:test'
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
 GlobalRegistrator.register()
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
-const { act, createElement } = await import('react')
+const { act, createElement, useLayoutEffect } = await import('react')
 const { createRoot } = await import('react-dom/client')
 const { useEditableField } =
   await import('../../src/components/ProjectBoard/forms/ShowTask/useEditableField')
@@ -31,7 +31,11 @@ afterEach(() => {
 afterAll(async () => GlobalRegistrator.unregister())
 
 function Probe({ stored }: { stored: string }) {
-  field = useEditableField(stored, 'task-1')
+  const current = useEditableField(stored, 'task-1')
+  // Handed out after each commit, never during render.
+  useLayoutEffect(() => {
+    field = current
+  })
   return null
 }
 /** Render with the host's value for the field. */

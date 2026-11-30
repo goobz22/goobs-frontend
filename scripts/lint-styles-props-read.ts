@@ -60,7 +60,7 @@ for (const file of componentFiles) {
     if (name === undefined) continue
     // slice the interface body by brace matching
     let depth = 0
-    let bodyStart = match.index! + match[0].length
+    const bodyStart = match.index + match[0].length
     let bodyEnd = bodyStart
     for (let i = bodyStart - 1; i < text.length; i++) {
       if (text[i] === '{') depth++

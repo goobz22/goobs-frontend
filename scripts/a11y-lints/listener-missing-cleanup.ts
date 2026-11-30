@@ -226,10 +226,10 @@ function firstArg(text: string, open: number): string {
   const close = matchDelim(text, open)
   if (close === -1) return ''
   const inner = text.slice(open + 1, close)
-  // Find the first top-level comma.
+  // Find the first top-level comma. A string or template literal is skipped
+  // whole (strMode), so a comma inside one never splits the argument.
   let depth = 0
   let strMode: string | null = null
-  let tmplDepth = 0
   for (let i = 0; i < inner.length; i++) {
     const c = inner[i]
     if (strMode) {
@@ -246,7 +246,7 @@ function firstArg(text: string, open: number): string {
     }
     if (c === '(' || c === '{' || c === '[') depth++
     else if (c === ')' || c === '}' || c === ']') depth--
-    else if (c === ',' && depth === 0 && tmplDepth === 0) return inner.slice(0, i).trim()
+    else if (c === ',' && depth === 0) return inner.slice(0, i).trim()
   }
   return inner.trim()
 }

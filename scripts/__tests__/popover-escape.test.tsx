@@ -11,7 +11,7 @@ import { afterAll, afterEach, expect, test } from 'bun:test'
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
 GlobalRegistrator.register()
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
-const { act, createElement } = await import('react')
+const { act } = await import('react')
 const { createRoot } = await import('react-dom/client')
 const { default: Popover } = await import('../../src/components/Popover')
 
@@ -33,13 +33,9 @@ async function renderOpenPopover(onClose: () => void) {
   root = createRoot(host)
   await act(async () =>
     root!.render(
-      createElement(Popover, {
-        open: true,
-        onClose,
-        anchorEl: anchor,
-        ariaLabel: 'Details',
-        children: createElement('p', null, 'Popover body'),
-      })
+      <Popover open onClose={onClose} anchorEl={anchor} ariaLabel="Details">
+        <p>Popover body</p>
+      </Popover>
     )
   )
   return () => anchor.remove()

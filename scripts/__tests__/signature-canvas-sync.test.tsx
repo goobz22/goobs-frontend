@@ -471,19 +471,13 @@ test("an explicit error={false} still wins over the form engine's error", async 
     document.body.appendChild(host)
     root = createRoot(host)
     root.render(
-      createElement(
-        Form,
-        {
-          schema: z.object({ signature: z.string().min(1, 'Please sign') }),
-          initialValues: { signature: SAVED },
-          onSubmit: noop,
-          children: createElement(SignatureField, {
-            name: 'signature',
-            label: 'Signature',
-            error: false,
-          }),
-        }
-      )
+      <Form
+        schema={z.object({ signature: z.string().min(1, 'Please sign') })}
+        initialValues={{ signature: SAVED }}
+        onSubmit={noop}
+      >
+        <SignatureField name="signature" label="Signature" error={false} />
+      </Form>
     )
   })
   await flushImages()

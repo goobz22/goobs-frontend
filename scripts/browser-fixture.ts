@@ -1,7 +1,7 @@
 /** Isolated real-browser fixtures shared by component regression scripts. */
 import { writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { chromium, type Browser, type BrowserContext } from 'playwright'
+import { chromium } from 'playwright'
 import { scratchDir } from './scratch'
 
 const root = resolve(import.meta.dir, '..')
@@ -27,16 +27,9 @@ export async function browserFixture(
 ) {
   await using setup = new AsyncDisposableStack()
   const scratch = setup.use(scratchDir('goobs-browser-fixture-'))
-  let browser: Browser | undefined
-  let context: BrowserContext | undefined
-  let server: ReturnType<typeof Bun.serve> | undefined
-  // Disposed before the folder (last in, first out): nothing still reads it
-  // when it is removed.
-  setup.defer(async () => {
-    await context?.close()
-    await browser?.close()
-    await server?.stop(true)
-  })
+  // Each resource is deferred the moment it exists, so a failure part-way
+  // closes only what was started; the stack disposes last in, first out
+  // (page context, browser, server, then the folder nothing reads any more).
   const entry = join(scratch.path, 'entry.tsx')
   await writeFile(
     entry,
@@ -51,7 +44,7 @@ export async function browserFixture(
   })
   if (!build.success)
     throw new AggregateError(build.logs, 'fixture build failed')
-  server = Bun.serve({
+  const server = Bun.serve({
     hostname: '127.0.0.1',
     port: 0,
     fetch(request) {
@@ -64,12 +57,15 @@ export async function browserFixture(
       )
     },
   })
-  browser = process.env.GOOBS_CDP_URL
+  setup.defer(() => server.stop(true))
+  const browser = process.env.GOOBS_CDP_URL
     ? await chromium.connectOverCDP(process.env.GOOBS_CDP_URL)
     : await chromium.launch({ headless: true })
-  context = await browser.newContext(
+  setup.defer(() => browser.close())
+  const context = await browser.newContext(
     options.viewport ? { viewport: options.viewport } : {}
   )
+  setup.defer(() => context.close())
   const page = await context.newPage()
   const errors: string[] = []
   page.on('pageerror', error => errors.push(error.message))

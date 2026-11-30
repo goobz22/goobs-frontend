@@ -15,6 +15,6 @@
     "incremental": false,
     "types": ["vite/client", "bun"]
   },
-  "include": ["scripts/**/*.ts"],
+  "include": ["scripts/**/*.ts", "scripts/**/*.tsx"],
   "exclude": ["node_modules", "dist"]
 }

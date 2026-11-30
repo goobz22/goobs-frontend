@@ -8,7 +8,7 @@ import { afterAll, afterEach, expect, test } from 'bun:test'
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
 GlobalRegistrator.register()
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
-const { act, createElement } = await import('react')
+const { act, createElement, useLayoutEffect } = await import('react')
 const { createRoot } = await import('react-dom/client')
 const { useWriteBoundary } =
   await import('../../src/components/ProjectBoard/forms/ShowTask/useWriteBoundary')
@@ -26,8 +26,13 @@ afterAll(async () => GlobalRegistrator.unregister())
 
 let boundary: Boundary | undefined
 function Probe() {
-  boundary = useWriteBoundary('The task could not be saved.', 'record-1')
-  return createElement('p', { role: 'alert' }, boundary.error ?? '')
+  const current = useWriteBoundary('The task could not be saved.', 'record-1')
+  // Handed out after each commit, never during render (a render that is
+  // thrown away must not leak its value).
+  useLayoutEffect(() => {
+    boundary = current
+  })
+  return createElement('p', { role: 'alert' }, current.error ?? '')
 }
 
 test('a failure after a successful write is reported as saved-but, and run() resolves', async () => {

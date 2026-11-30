@@ -19,25 +19,21 @@ import type { DriftFile, DriftInstance, DriftLint } from '../lint-drift'
  *
  * Same intent, two spellings — and a handful of components (Field/Shell,
  * Pagination) carry BOTH. Consumers then guess which one a given component
- * wants. This module is the CENSUS + RATCHET over that seam: it freezes both
- * populations so the drift can't GROW, while `canon` records that NEW
- * goobs-facing props must use camelCase.
+ * wants. This module is the RATCHET over that seam: it freezes the
+ * non-canonical quoted-kebab population so it can't GROW, while `canon`
+ * records that NEW goobs-facing props must use camelCase. Canonical camelCase
+ * members are NOT counted (recalibrated 2026-07-12: counting them failed the
+ * ratchet on the very action its message prescribes, adding an `ariaLabel`).
  *
  * WHAT COUNTS (an EXPLICIT Props-type MEMBER that names the seam):
- *   - camelCase, OPTIONAL only: `ariaLabel?: string` (also ariaLabelledby /
- *     ariaLabelledBy / ariaDescribedby / ariaDescribedBy). The optional `?:`
- *     is the member signal — a bare `ariaLabel: string` is AMBIGUOUS with a
- *     function parameter (`resolveAriaLabel(ariaLabel: string | undefined)`,
- *     `renderList(..., ariaLabel: string | undefined)`) so it is deliberately
- *     UNDER-MEASURED (false positives are poison). This drops 3 real required
- *     camelCase members (Card checkbox/drag-handle, DataGrid/Footer button
- *     type) — acceptable per the under-measure-the-ambiguous-shape rule.
  *   - quoted-kebab, optional OR required: `'aria-label': string`,
  *     `'aria-label'?: string`, `"aria-labelledby"?: string`, etc. A quoted
  *     member can NEVER be a function parameter, so requiring the RHS to be a
  *     `string` type safely captures both required and optional forms.
  *
  * WHAT DOES NOT COUNT (correctly excluded — pinned by selftest):
+ *   - canonical camelCase members: `ariaLabel?: string`, `ariaLabelledBy?:
+ *     string`, `ariaDescribedBy?: string` (sanctioned, uncounted).
  *   - destructure / object-literal VALUES: `'aria-label': ariaLabel = '…'`,
  *     `'aria-label': accessibleName`, `ariaLabel: 'Go to first page'` (the RHS
  *     is an identifier / literal, not the `string` TYPE keyword).
@@ -103,12 +99,6 @@ function blankComments(text: string): string {
   return out.join('')
 }
 
-// camelCase accessible-name members. OPTIONAL (`?:`) only — the marker is what
-// makes this unambiguously a Props member and not a function parameter. RHS is
-// pinned to the `string` type keyword (`\bstring\b` → also matches
-// `string | undefined`) so destructures / literal values never match.
-const CAMEL =
-  /(?<![\w$])(ariaLabel|ariaLabelledby|ariaLabelledBy|ariaDescribedby|ariaDescribedBy)\s*\?\s*:\s*string\b/g
 // quoted-kebab accessible-name members. Optional OR required — a quoted key is
 // never a parameter, so the `string`-typed RHS alone proves it a member.
 const QUOTED =
