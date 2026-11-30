@@ -651,3 +651,55 @@ export const UnboundNativeConstraint: Story = {
     await expect(onCcSubmit).toHaveBeenCalledTimes(1)
   },
 }
+
+const onRenamedSubmit = fn()
+
+/**
+ * A bound field keeps engine validation when its test selector is renamed
+ * (`dataFieldName`): which controls the engine owns is decided by the field
+ * being a goobs field, never by the selector's spelling (code review round 13
+ * of goobs-frontend#87: a renamed required field got the browser's bubble
+ * instead of its engine error and the status announcement).
+ */
+export const RenamedFieldSelector: Story = {
+  name: 'Validation/Renamed field selector keeps engine validation',
+  render: () => (
+    <Form
+      schema={z.object({ email: z.string().min(1) })}
+      initialValues={{ email: '' }}
+      subject="contact"
+      onSubmit={onRenamedSubmit}
+    >
+      <TextField
+        name="email"
+        dataFieldName="contact-email"
+        label="Email"
+        styles={{ theme: 'light' }}
+      />
+      <Button
+        type="submit"
+        action="submit"
+        text="Send"
+        styles={{ theme: 'light' }}
+      />
+    </Form>
+  ),
+  globals: { backgrounds: { value: 'light' } },
+  play: async ({ canvasElement }) => {
+    onRenamedSubmit.mockClear()
+    const canvas = within(canvasElement)
+    const statusRegion = canvasElement.querySelector<HTMLElement>(
+      '[data-form-status]'
+    )
+    if (!statusRegion) throw new Error('form-level status region is missing')
+    await userEvent.click(canvas.getByRole('button', { name: /send/i }))
+    // The engine validated: the status announces it and the field is invalid.
+    await waitFor(() =>
+      expect(statusRegion).toHaveTextContent(/1 field needs attention/i)
+    )
+    await expect(
+      canvas.getByRole('textbox', { name: /email/i })
+    ).toHaveAttribute('aria-invalid', 'true')
+    await expect(onRenamedSubmit).not.toHaveBeenCalled()
+  },
+}
