@@ -29,11 +29,13 @@
  * A stroke belongs to one pointer (a palm or second finger is ignored until
  * it ends), a tap draws a dot (so a capture never holds less than the pad
  * shows), and the stored image keeps its proportions on a pad of another
- * shape, with any ink waiting for it scaled the same way. A capture keeps the
- * stored image's placement plus any ink outside it, never the empty bars
- * around a letterboxed image (which would shrink it on every
- * resize-and-sign). A field disabled mid-stroke, or while a capture waits,
- * captures nothing: the uncaptured ink is dropped.
+ * shape, with any ink waiting for it scaled the same way. A capture never
+ * moves or shrinks the signature: when every new stroke lies on the stored
+ * image, the capture is that image's placement at its own pixel size (no
+ * letterbox bars baked in, and the next repaint puts it back exactly there);
+ * ink beyond it makes the whole pad the new signature. A field disabled
+ * mid-stroke, or while a capture waits, captures nothing: the uncaptured ink
+ * is dropped.
  */
 
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react'
@@ -68,7 +70,17 @@ function containFit(
 }
 
 const PEN_WIDTH = 2.2
-type Region = { left: number; top: number; right: number; bottom: number }
+/**
+ * Where the stored image sits on the pad (CSS pixels), and its own pixel size
+ * when known.
+ */
+type Region = {
+  left: number
+  top: number
+  right: number
+  bottom: number
+  natural?: Box
+}
 
 /** A round dot the width of the pen: what a tap, or a stroke's start, leaves. */
 function drawDot(ctx: CanvasRenderingContext2D, point: Point, color: InkColor) {
@@ -263,53 +275,56 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
     const canvas = canvasRef.current
     if (!canvas) return
     captureWhenPaintedRef.current = false
-    // The region worth keeping: the stored image's placement, grown to hold
-    // every uncaptured stroke (plus the pen's reach).
     const box = boxRef.current
-    const region = { ...baseRegionRef.current }
-    const reach = PEN_WIDTH / 2 + 1
+    const base = baseRegionRef.current
+    // Under a pixel of letterbox is no letterbox (fractional pad sizes).
+    const fillsPad =
+      base.left <= 1 &&
+      base.top <= 1 &&
+      base.right >= box.width - 1 &&
+      base.bottom >= box.height - 1
+    let inkBeyondBase = false
     for (const stroke of strokesRef.current) {
       const fit = containFit(stroke.box, box)
       for (const point of stroke.points) {
         const x = fit.x + point.x * fit.scale
         const y = fit.y + point.y * fit.scale
-        region.left = Math.min(region.left, x - reach)
-        region.top = Math.min(region.top, y - reach)
-        region.right = Math.max(region.right, x + reach)
-        region.bottom = Math.max(region.bottom, y + reach)
+        if (x < base.left || x > base.right || y < base.top || y > base.bottom)
+          inkBeyondBase = true
       }
     }
-    region.left = Math.max(0, region.left)
-    region.top = Math.max(0, region.top)
-    region.right = Math.min(box.width, region.right)
-    region.bottom = Math.min(box.height, region.bottom)
-    const wholePad =
-      region.left <= 0 &&
-      region.top <= 0 &&
-      region.right >= box.width &&
-      region.bottom >= box.height
     let dataUrl = ''
-    if (!wholePad) {
-      // Copy just that region, at the canvas's own resolution.
+    if (!fillsPad && !inkBeyondBase) {
+      // Every new stroke lies on the stored image: keep exactly its placement,
+      // at its own pixel size, so the letterbox bars are never baked in and a
+      // repaint puts it back where it was (it keeps its shape, so contain-fit
+      // places it identically).
       const scale = canvas.width / box.width
-      const sx = Math.floor(region.left * scale)
-      const sy = Math.floor(region.top * scale)
-      const sw = Math.max(1, Math.ceil(region.right * scale) - sx)
-      const sh = Math.max(1, Math.ceil(region.bottom * scale) - sy)
+      const sx = base.left * scale
+      const sy = base.top * scale
+      const sw = (base.right - base.left) * scale
+      const sh = (base.bottom - base.top) * scale
       const crop = document.createElement('canvas')
-      crop.width = sw
-      crop.height = sh
+      crop.width = Math.max(1, Math.round(base.natural?.width ?? sw))
+      crop.height = Math.max(1, Math.round(base.natural?.height ?? sh))
       const cropCtx = crop.getContext('2d')
       if (cropCtx) {
-        cropCtx.drawImage(canvas, sx, sy, sw, sh, 0, 0, sw, sh)
+        cropCtx.drawImage(canvas, sx, sy, sw, sh, 0, 0, crop.width, crop.height)
         dataUrl = crop.toDataURL('image/png')
       }
     }
-    if (!dataUrl) dataUrl = canvas.toDataURL('image/png')
-    // The capture is the new stored image, and it sits where it was cut from.
-    baseRegionRef.current = wholePad
-      ? { left: 0, top: 0, right: box.width, bottom: box.height }
-      : region
+    if (!dataUrl) {
+      // A fresh pad, a stored image that fills it, or ink beyond the stored
+      // image: the whole pad is the new signature.
+      dataUrl = canvas.toDataURL('image/png')
+      baseRegionRef.current = {
+        left: 0,
+        top: 0,
+        right: box.width,
+        bottom: box.height,
+        natural: { width: canvas.width, height: canvas.height },
+      }
+    }
     lastEmittedRef.current = dataUrl
     strokesRef.current = []
     setHasInk(true)
@@ -358,6 +373,19 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
           }
         }
         ctx.strokeStyle = penStyle
+        // A stroke in progress continues from its last point on a fresh path:
+        // the replay left the path as the last dot's circle, which the next
+        // move would outline and bend the line from.
+        const live = drawingRef.current ? strokesRef.current.at(-1) : undefined
+        const lastPoint = live?.points.at(-1)
+        if (live && lastPoint) {
+          const fit = containFit(live.box, box)
+          ctx.beginPath()
+          ctx.moveTo(
+            fit.x + lastPoint.x * fit.scale,
+            fit.y + lastPoint.y * fit.scale
+          )
+        }
         paintingRef.current = false
         // Mid-stroke, the waiting capture is left to endStroke: capturing now
         // would emit a half-drawn stroke (and a blur) while the user draws.
@@ -397,6 +425,7 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
           top: fit.y,
           right: fit.x + width,
           bottom: fit.y + height,
+          ...(natural.width > 0 && natural.height > 0 ? { natural } : {}),
         }
         land()
       }

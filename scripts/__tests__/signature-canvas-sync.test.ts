@@ -36,6 +36,8 @@ type RecordingContext = {
   drawn: { x: number; y: number; width: number; height: number }[]
   /** Every moveTo / lineTo point, oldest first. */
   path: [number, number][]
+  /** Every path operation in order: begin, move x,y, line x,y, arc x,y, stroke, fill. */
+  ops: string[]
   [method: string]: unknown
 }
 /** The canvas box getBoundingClientRect reports (happy-dom has no layout). */
@@ -56,6 +58,7 @@ function recordingContext(): RecordingContext {
     inkColors: [],
     drawn: [],
     path: [],
+    ops: [],
     setTransform() {},
     fillRect() {
       ctx.fills.push(ctx.fillStyle)
@@ -69,20 +72,28 @@ function recordingContext(): RecordingContext {
       // background), over the whole canvas: it covers everything beneath.
       ctx.layers = [image.src]
     },
-    beginPath() {},
+    beginPath() {
+      ctx.ops.push('begin')
+    },
     moveTo(x: number, y: number) {
       ctx.path.push([x, y])
+      ctx.ops.push(`move ${x},${y}`)
     },
     lineTo(x: number, y: number) {
       ctx.path.push([x, y])
+      ctx.ops.push(`line ${x},${y}`)
     },
-    arc() {},
+    arc(x: number, y: number) {
+      ctx.ops.push(`arc ${x},${y}`)
+    },
     fill() {
+      ctx.ops.push('fill')
       ctx.content = "stroke"
       ctx.inkColors.push(ctx.fillStyle)
       if (ctx.layers.at(-1) !== "ink") ctx.layers.push("ink")
     },
     stroke() {
+      ctx.ops.push('stroke')
       ctx.content = 'stroke'
       ctx.inkColors.push(ctx.strokeStyle)
       if (ctx.layers.at(-1) !== 'ink') ctx.layers.push('ink')
@@ -622,8 +633,17 @@ test('a capture on a pad of another shape keeps the stored signature its own siz
   await pointer('pointerup', 60, 45)
   expect(emitted).toEqual([STROKE_PNG])
   // The letterbox bars are not baked in: the capture is the signature's
-  // placement only, so it never shrinks on the next resize-and-sign.
-  expect(captureSizes.at(-1)).toEqual([200, 50])
+  // placement only, at the stored image's own pixel size, so it never shrinks
+  // on the next resize-and-sign ...
+  expect(captureSizes.at(-1)).toEqual([400, 100])
+  // ... and a repaint puts it back exactly where it was drawn.
+  await resize()
+  for (const image of pendingImages) {
+    image.naturalWidth = 400
+    image.naturalHeight = 100
+  }
+  await flushImages()
+  expect(canvasContext().drawn.at(-1)).toEqual({ x: 0, y: 25, width: 200, height: 50 })
 })
 
 test('ink drawn outside the stored signature is kept in the capture', async () => {
@@ -631,9 +651,45 @@ test('ink drawn outside the stored signature is kept in the capture', async () =
   await pointer('pointerdown', 50, 5)
   await pointer('pointermove', 60, 10)
   await pointer('pointerup', 60, 10)
-  // From the ink's top (y 5 less the pen's reach of 2.2 / 2 + 1 = 2.1, so
-  // pixel row 2) to the signature's bottom (75).
-  expect(captureSizes.at(-1)).toEqual([200, 73])
+  // Ink outside the stored image: the whole pad is the new signature, so a
+  // repaint on this pad fills it and nothing moves.
+  expect(captureSizes.at(-1)).toEqual([200, 100])
+  await resize()
+  for (const image of pendingImages) {
+    image.naturalWidth = 200
+    image.naturalHeight = 100
+  }
+  await flushImages()
+  expect(canvasContext().drawn.at(-1)).toEqual({ x: 0, y: 0, width: 200, height: 100 })
+})
+
+test('a letterbox under a pixel is no letterbox: the whole pad is captured', async () => {
+  box.width = 200
+  box.height = 100
+  await render({ label: 'Signature', value: SAVED, onChange: noop })
+  for (const image of pendingImages) {
+    image.naturalWidth = 401
+    image.naturalHeight = 200
+  }
+  await flushImages()
+  await drawStroke()
+  expect(captureSizes.at(-1)).toEqual([200, 100])
+})
+
+test('an image that lands mid-stroke never rings the dot or bends the line', async () => {
+  await render({ label: 'Signature', value: SAVED, onChange: noop })
+  await flushImages()
+  await resize()
+  // The pen goes down while the repaint is still decoding ...
+  await pointer('pointerdown', 5, 5)
+  // ... the image lands under it ...
+  await flushImages()
+  // ... and the first move continues from the touch point, on a fresh path.
+  await pointer('pointermove', 20, 20)
+  const ops = canvasContext().ops
+  const lineAt = ops.lastIndexOf('line 20,20')
+  const beginAt = ops.lastIndexOf('begin', lineAt)
+  expect(ops.slice(beginAt, lineAt + 2)).toEqual(['begin', 'move 5,5', 'line 20,20', 'stroke'])
 })
 
 test('a fresh signature still captures the whole pad', async () => {
