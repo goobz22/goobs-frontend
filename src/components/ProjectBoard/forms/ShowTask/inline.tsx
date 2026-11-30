@@ -62,6 +62,31 @@ const activateOnKey = (handler: () => void) => (event: React.KeyboardEvent) => {
   }
 }
 
+/**
+ * What `onEdit` receives: a PARTIAL update of the task. Every key is
+ * optional, and a write sends only its own: the fields the user changed (plus
+ * this form's earlier writes the host has not shown yet), `{ articleIds }` for
+ * a knowledge-base link, the four `resolution*` fields for a resolution save.
+ * A host keeps the stored value of every key a write leaves out. Typed (it was
+ * `any`), so a host that rebuilds a full update from it, reading a key the
+ * form never sends, does not compile (code review round 20 of
+ * goobs-frontend#87). Pinned by scripts/__tests__/task-edit-payload-type.test.ts.
+ */
+export type InlineShowTaskEdit = {
+  statusId?: string
+  substatusId?: string
+  schedulingQueueId?: string
+  regionId?: string
+  teamMember?: string
+  nextActionDate?: string
+  topicIds?: string[]
+  articleIds?: string[]
+  resolutionReason?: string
+  resolutionPrevention?: string
+  resolutionRecurring?: string
+  resolutionWriteup?: string
+}
+
 export interface InlineShowTaskProps {
   taskId: string
   taskTitle: string
@@ -129,7 +154,7 @@ export interface InlineShowTaskProps {
    * write is saved; reject (or throw) to refuse it, and the form keeps the
    * draft and shows the error.
    */
-  onEdit: (updatedData: any) => Promise<void> | void
+  onEdit: (updatedData: InlineShowTaskEdit) => Promise<void> | void
   /**
    * OPTIONAL since 2026-09-03. A withheld handler renders NO Delete control —
    * never a disabled one — the same contract `onUpdateCustomerNotes?` and the
