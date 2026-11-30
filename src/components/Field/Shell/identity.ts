@@ -5,7 +5,9 @@
  * root: Checkbox, Switch, Select, RadioGroup, DateRange, ...) emits
  * `data-field-name`, the TEST SELECTOR: `dataFieldName ?? name`, so a field
  * can be renamed for tests (`dataFieldName`). Tests and ThothOS locate fields
- * by it, so its value never changes here. It is a selector, never a binding:
+ * by it, so its value never changes here. An empty selector selects nothing,
+ * so it is left out: about 40 roots emitted `data-field-name=""` for it and
+ * one none (code review rounds 18 and 19 of goobs-frontend#87). It is a selector, never a binding:
  * which field a control is bound to is the field's `name` prop, and nothing
  * may decide validation from the selector.
  *
@@ -20,7 +22,7 @@
  * Internal: not exported from the package barrel.
  */
 
-/** The selector attribute: `dataFieldName ?? name`. */
+/** The selector attribute: `dataFieldName ?? name`, left out when empty. */
 export const FIELD_SELECTOR_ATTRIBUTE = 'data-field-name'
 
 /** The attribute an identity spreads onto an element (undefined = omitted). */
@@ -31,13 +33,14 @@ export interface FieldIdentityAttributes {
 /**
  * A form field root's identity, spread onto it:
  * `<div {...fieldIdentity(name, dataFieldName)}>`. The selector is
- * `dataFieldName ?? name`, exactly as the roots emitted it.
+ * `dataFieldName ?? name`, left out when empty (an explicit empty
+ * `dataFieldName` means no selector, never the name).
  */
 export function fieldIdentity(
   name: string | undefined,
   dataFieldName?: string | undefined
 ): FieldIdentityAttributes {
-  return { 'data-field-name': dataFieldName ?? name }
+  return { 'data-field-name': (dataFieldName ?? name) || undefined }
 }
 
 /**
@@ -48,7 +51,7 @@ export function fieldIdentity(
 export function innerControlIdentity(
   dataFieldName: string | undefined
 ): FieldIdentityAttributes {
-  return { 'data-field-name': dataFieldName }
+  return { 'data-field-name': dataFieldName || undefined }
 }
 
 /**

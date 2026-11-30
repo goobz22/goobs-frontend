@@ -41,14 +41,19 @@ describe('fieldIdentity — a field root', () => {
       'data-field-name': 'search',
     })
   })
-  test('an empty name: its selector stays as the roots emitted it', () => {
-    expect(fieldIdentity('')).toEqual({ 'data-field-name': '' })
+  // Code review rounds 18 and 19 of goobs-frontend#87: about 40 roots emitted
+  // data-field-name="" for an empty selector and ConfirmationCodeInput none.
+  // An empty selector selects nothing (and a [data-field-name] query would
+  // list the field as if it had one): no root emits it.
+  test('an empty selector is no selector: the attribute is left out', () => {
+    expect(fieldIdentity('')).toEqual({ 'data-field-name': undefined })
+    expect(fieldIdentity('email', '')).toEqual({ 'data-field-name': undefined })
   })
-  test('the selector is dataFieldName ?? name for every combination', () => {
+  test('the selector is dataFieldName ?? name, when not empty, for every combination', () => {
     for (const name of names)
       for (const rename of renames)
         expect(fieldIdentity(name, rename)['data-field-name']).toBe(
-          rename ?? name
+          (rename ?? name) || undefined
         )
   })
 })
@@ -60,9 +65,11 @@ describe('innerControlIdentity — a control inside a FieldShell', () => {
     })
     expect(innerControlIdentity('price')).toEqual({ 'data-field-name': 'price' })
   })
-  test('the selector is dataFieldName alone for every rename', () => {
+  test('the selector is dataFieldName alone, when not empty, for every rename', () => {
     for (const rename of renames)
-      expect(innerControlIdentity(rename)['data-field-name']).toBe(rename)
+      expect(innerControlIdentity(rename)['data-field-name']).toBe(
+        rename || undefined
+      )
   })
 })
 
