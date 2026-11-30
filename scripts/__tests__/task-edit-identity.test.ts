@@ -23,6 +23,8 @@ const statuses = [
 const children = [
   { _id: 'open-ready', statusId: 'open', subStatus: 'Ready' },
   { _id: 'closed-ready', statusId: 'closed', subStatus: 'Ready' },
+  // Only under Closed: picking it is a real change that keeps the parent.
+  { _id: 'closed-escalated', statusId: 'closed', subStatus: 'Escalated' },
 ]
 function props(onEdit: InlineShowTaskProps['onEdit'], reverse = false) {
   return {
@@ -144,7 +146,7 @@ test('real editor stays pending, retains refusal and retries the same identity o
     })
   )
   await click('Edit')
-  await choose('Substatus', 'Ready')
+  await choose('Substatus', 'Escalated')
   await click('Save')
   expect(button('Save').disabled).toBe(true)
   expect(button('Cancel').disabled).toBe(true)
@@ -157,7 +159,7 @@ test('real editor stays pending, retains refusal and retries the same identity o
   expect(button('Save').disabled).toBe(false)
   await click('Save')
   expect(calls).toHaveLength(2)
-  expect(calls[0]).toHaveProperty('substatusId', 'closed-ready')
+  expect(calls[0]).toHaveProperty('substatusId', 'closed-escalated')
   expect(calls[1]).toEqual(calls[0])
   await act(async () => waiting.shift()!.resolve())
   expect(button('Edit')).toBeTruthy()
@@ -177,10 +179,11 @@ test('legacy label-only consumers resolve the child within the stored parent', a
   await click('Edit')
   expect(await heldId('Status')).toBe('closed')
   expect(await heldId('Substatus')).toBe('closed-ready')
-  await choose('Substatus', 'Ready')
+  // A real change within the parent: the write keeps the resolved parent.
+  await choose('Substatus', 'Escalated')
   await click('Save')
   expect(calls[0]).toHaveProperty('statusId', 'closed')
-  expect(calls[0]).toHaveProperty('substatusId', 'closed-ready')
+  expect(calls[0]).toHaveProperty('substatusId', 'closed-escalated')
 })
 
 test('stored raw IDs take precedence when presentation labels are stale', async () => {
@@ -195,10 +198,11 @@ test('stored raw IDs take precedence when presentation labels are stale', async 
   await click('Edit')
   expect(await heldId('Status')).toBe('closed')
   expect(await heldId('Substatus')).toBe('closed-ready')
-  await choose('Substatus', 'Ready')
+  // A real change within the parent: the write keeps the resolved parent.
+  await choose('Substatus', 'Escalated')
   await click('Save')
   expect(calls[0]).toHaveProperty('statusId', 'closed')
-  expect(calls[0]).toHaveProperty('substatusId', 'closed-ready')
+  expect(calls[0]).toHaveProperty('substatusId', 'closed-escalated')
 })
 
 // ---------------------------------------------------------------------------
@@ -511,10 +515,11 @@ test('an empty stored status id falls back to the status label, like a missing o
   await click('Edit')
   expect(await heldId('Status')).toBe('closed')
   expect(await heldId('Substatus')).toBe('closed-ready')
-  await choose('Substatus', 'Ready')
+  // A real change within the parent: the write keeps the resolved parent.
+  await choose('Substatus', 'Escalated')
   await click('Save')
   expect(calls[0]).toHaveProperty('statusId', 'closed')
-  expect(calls[0]).toHaveProperty('substatusId', 'closed-ready')
+  expect(calls[0]).toHaveProperty('substatusId', 'closed-escalated')
 })
 
 test('stored ids decide which same-named article, topic, queue and region the task has', async () => {
@@ -622,23 +627,25 @@ test('a host refresh that lands while a save is pending wins over the value the 
     regionOptions: [
       { _id: 'region-1', regionName: 'East' },
       { _id: 'region-2', regionName: 'West' },
+      { _id: 'region-3', regionName: 'North' },
     ],
     region: 'East',
     regionId: 'region-1',
   }
   await mount(base)
   await click('Edit')
-  await choose('Region', 'East')
+  await choose('Region', 'West')
   await click('Save')
-  expect(calls[0]).toHaveProperty('regionId', 'region-1')
-  // Another user moves the task to West; the host refreshes mid-write.
-  await rerender({ ...base, region: 'West', regionId: 'region-2' })
+  expect(calls[0]).toHaveProperty('regionId', 'region-2')
+  // Another user moves the task to North; the host refreshes mid-write.
+  await rerender({ ...base, region: 'North', regionId: 'region-3' })
   await act(async () => finish!())
   await click('Edit')
-  expect(await heldId('Region')).toBe('region-2')
+  expect(await heldId('Region')).toBe('region-3')
   await click('Save')
-  // The form's write lost to the newer value: it is not re-sent as its own.
-  expect(calls[1]).not.toHaveProperty('regionId')
+  // The form's write lost to the newer value: it is not its own write, so
+  // an untouched Save writes nothing (it never re-sends West).
+  expect(calls).toHaveLength(1)
 })
 
 // ---------------------------------------------------------------------------
@@ -1178,10 +1185,11 @@ test('a stored sub-status of another parent is never written back beside this pa
   // The editor holds no sub-status under Open: the stale child is not
   // offered as this parent's, and a status write never carries it.
   expect(await heldId('Substatus')).not.toBe('closed-ready')
-  await choose('Status', 'Open')
+  // A real change under Open: the write never carries the stale child.
+  await choose('Substatus', 'Ready')
   await click('Save')
   expect(calls[0]).toHaveProperty('statusId', 'open')
-  expect(calls[0]?.substatusId).not.toBe('closed-ready')
+  expect(calls[0]).toHaveProperty('substatusId', 'open-ready')
 })
 
 test('storedTaskStatusPair accepts a stored sub-status only under its own parent', async () => {
@@ -1656,7 +1664,7 @@ test('a customer Save writes nothing: a customer has no editor here', async () =
 // Code review round 13 of goobs-frontend#87: a field written back to the
 // value the host shows is not an own write, so later Saves never re-send it
 // over a change made elsewhere.
-test('a region picked away and back is sent once, then never re-sent over a later change', async () => {
+test('a region picked away and back is not written, then never re-sent over a later change', async () => {
   const calls: Record<string, unknown>[] = []
   await mount({
     ...props(value => {
@@ -1678,7 +1686,9 @@ test('a region picked away and back is sent once, then never re-sent over a late
   await choose('Region', 'East')
   await choose('Queue', 'Support')
   await click('Save')
-  expect(calls[0]).toMatchObject({ regionId: 'region-1', schedulingQueueId: 'queue-1' })
+  // Put back to its stored value, the region is not a change (round 16 of
+  // goobs-frontend#87): only the queue is written.
+  expect(calls[0]).toEqual({ schedulingQueueId: 'queue-1' })
   // The region elsewhere moves on; the props have not caught up. The next
   // Save changes only the queue, and carries no region to write back.
   await click('Edit')
@@ -1808,4 +1818,61 @@ test("a saved resolution that is not an option's code is shown as it is", async 
   })
   await click('Resolution')
   expect(host!.textContent).toContain('Hardware failure')
+})
+
+// Code review round 16 of goobs-frontend#87: a field put back to its stored
+// value is not a change. It was (the draft existed), so Save wrote it, and a
+// list built from an ambiguous label refused a Save that changed nothing.
+test('a topic toggled on and off again is not a change: no write, no refusal', async () => {
+  const calls: Record<string, unknown>[] = []
+  await mount({
+    ...props(value => {
+      calls.push(value as Record<string, unknown>)
+    }),
+    topicOptions: [
+      { _id: 'topic-1', topic: 'Billing' },
+      { _id: 'topic-2', topic: 'Billing' },
+      { _id: 'topic-network', topic: 'Network' },
+    ],
+    topics: ['Billing'],
+  })
+  await click('Edit')
+  await choose('Topics', 'Network')
+  // The list stays open after a pick: the same option again takes it off.
+  await clickElement(
+    Array.from(document.querySelectorAll('[role="option"]')).find(
+      node => node.textContent?.trim() === 'Network'
+    ) ?? null
+  )
+  expect(editControl('Topics').textContent).not.toContain('Network')
+  await click('Save')
+  expect(calls).toEqual([])
+  expect(alertText()).toBe('')
+  expect(hasButton('Edit')).toBe(true)
+})
+
+// Code review round 16 of goobs-frontend#87: a stored queue or region the
+// catalog no longer has (deleted) opened the editor blank while the sidebar
+// showed its name; the editor shows it, and an untouched Save keeps it.
+test('a stored queue the catalog no longer has is shown in the editor by its name', async () => {
+  const calls: Record<string, unknown>[] = []
+  await mount({
+    ...props(value => {
+      calls.push(value as Record<string, unknown>)
+    }),
+    schedulingQueueOptions: [{ _id: 'queue-1', queueName: 'Support' }],
+    schedulingQueue: 'Tier 2',
+    schedulingQueueId: 'queue-retired',
+    regionOptions: [{ _id: 'region-1', regionName: 'East' }],
+    region: 'Legacy West',
+    regionId: 'region-retired',
+  })
+  await click('Edit')
+  expect(editControl('Queue').textContent).toContain('Tier 2')
+  expect(editControl('Region').textContent).toContain('Legacy West')
+  await choose('Status', 'Open')
+  await click('Save')
+  expect(calls[0]).not.toHaveProperty('schedulingQueueId')
+  expect(calls[0]).not.toHaveProperty('regionId')
+  expect(sidebarValue('Queue')).toBe('Tier 2')
 })

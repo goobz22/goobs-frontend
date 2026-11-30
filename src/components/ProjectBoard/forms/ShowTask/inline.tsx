@@ -588,6 +588,23 @@ const RESOLUTION_RECURRING: DropdownOption[] = [
   { value: 'Unknown', _id: 'unknown' },
 ]
 /**
+ * A dropdown's options with the stored id offered under the host's name when
+ * the catalog no longer has it (a deleted queue or region): the editor shows
+ * what the sidebar shows instead of an empty selection, and an untouched Save
+ * keeps it (code review round 16 of goobs-frontend#87). The stored id stays
+ * the field's value either way, so a catalog that loads late is never taken
+ * for someone else's change.
+ */
+const withStoredChoice = (
+  options: DropdownOption[],
+  storedId: string,
+  hostLabel: string
+): DropdownOption[] =>
+  storedId && !options.some(option => option._id === storedId)
+    ? [...options, { value: hostLabel || 'Unknown', _id: storedId }]
+    : options
+
+/**
  * A saved resolution answer by its option's name. A value that is no option's
  * code (a host that stored its own text, or a name) is shown as it is.
  */
@@ -1336,25 +1353,35 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
   // Dropdown options for edit mode
 
   const queueDropdownOptions: DropdownOption[] = useMemo(
-    () => [
-      { value: '', _id: '' },
-      ...schedulingQueueOptions.map(queue => ({
-        value: queue.queueName,
-        _id: queue._id,
-      })),
-    ],
-    [schedulingQueueOptions]
+    () =>
+      withStoredChoice(
+        [
+          { value: '', _id: '' },
+          ...schedulingQueueOptions.map(queue => ({
+            value: queue.queueName,
+            _id: queue._id,
+          })),
+        ],
+        queueField.stored,
+        schedulingQueue
+      ),
+    [schedulingQueueOptions, queueField.stored, schedulingQueue]
   )
 
   const regionDropdownOptions: DropdownOption[] = useMemo(
-    () => [
-      { value: '', _id: '' },
-      ...regionOptions.map(region => ({
-        value: region.regionName,
-        _id: region._id,
-      })),
-    ],
-    [regionOptions]
+    () =>
+      withStoredChoice(
+        [
+          { value: '', _id: '' },
+          ...regionOptions.map(region => ({
+            value: region.regionName,
+            _id: region._id,
+          })),
+        ],
+        regionField.stored,
+        region
+      ),
+    [regionOptions, regionField.stored, region]
   )
 
   const statusDropdownOptions: DropdownOption[] = useMemo(

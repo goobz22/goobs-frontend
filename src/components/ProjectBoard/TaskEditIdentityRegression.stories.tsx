@@ -14,6 +14,9 @@ const statuses = [
 const children = [
   { _id: 'open-ready', statusId: 'open', subStatus: 'Ready' },
   { _id: 'closed-ready', statusId: 'closed', subStatus: 'Ready' },
+  // Only under Closed: picking it is a real change that keeps the parent
+  // (re-picking the stored Ready is no change).
+  { _id: 'closed-escalated', statusId: 'closed', subStatus: 'Escalated' },
 ]
 
 /** W-1970 / #1218: real detail/board components with a controlled host promise. */

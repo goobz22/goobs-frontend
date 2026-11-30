@@ -85,11 +85,15 @@ try {
         'stored IDs, pending refusal and same-ID retry',
         async () => {
           // A Save writes the fields the user changed (round 12 of #87): the
-          // user picks the sub-status, so the write carries the stored pair.
+          // user picks another sub-status of the stored parent (re-picking the
+          // stored one is no change, round 16), so the write carries the
+          // stored parent with the new child.
           await page
             .getByRole('combobox', { name: 'Substatus', exact: true })
             .click()
-          await page.getByRole('option', { name: 'Ready', exact: true }).click()
+          await page
+            .getByRole('option', { name: 'Escalated', exact: true })
+            .click()
           await save().click()
           assert.equal(await save().isDisabled(), true)
           assert.equal(await cancel().isDisabled(), true)
@@ -99,7 +103,7 @@ try {
           assert.deepEqual(JSON.parse(JSON.stringify(recorded[0])), {
             ...(board ? { _id: 'task-identity' } : {}),
             statusId: 'closed',
-            substatusId: 'closed-ready',
+            substatusId: 'closed-escalated',
           })
           await page
             .getByRole('button', { name: 'Refresh task catalog', exact: true })
@@ -129,7 +133,7 @@ try {
             .waitFor()
           assert.equal(
             await page.getByTestId('stored-task-pair').innerText(),
-            'closed/closed-ready'
+            'closed/closed-escalated'
           )
           assert.equal(await page.getByRole('alert').count(), 0)
         },

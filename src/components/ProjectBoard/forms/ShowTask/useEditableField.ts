@@ -45,6 +45,12 @@ export interface WriteStart {
 export interface EditableField<T> {
   stored: T
   value: T
+  /**
+   * The user changed the field: their draft differs from `stored` (by
+   * `same`). A field put back to its stored value is not changed (code review
+   * round 16 of goobs-frontend#87: it was written, and a list built from an
+   * ambiguous label refused a Save that changed nothing).
+   */
   dirty: boolean
   /**
    * `stored` is this form's own successful write, newer than the host's
@@ -56,12 +62,7 @@ export interface EditableField<T> {
    * starts and passes it to `commit` as `since`.
    */
   writeStart: WriteStart
-  /**
-   * The user changed the field: their draft differs from `stored` (by
-   * `same`). A field put back to its stored value is not changed (code review
-   * round 16 of goobs-frontend#87: it was written, and a list built from an
-   * ambiguous label refused a Save that changed nothing).
-   */
+  /** The user changed the field in the editor. */
   set: (value: T) => void
   /** Drop the user's draft: the field shows `stored` again. */
   reset: () => void
