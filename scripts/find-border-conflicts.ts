@@ -26,8 +26,8 @@ for (const file of walk('src')) {
   const content = readFileSync(file, 'utf-8')
   const lines = content.split('\n')
 
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i].trim()
+  for (const [i, rawLine] of lines.entries()) {
+    const line = rawLine.trim()
     // Match border shorthand: border: 'none', border: '1px solid ...', border: `...`
     if (
       line.match(/^border:\s*'/) ||
@@ -40,8 +40,10 @@ for (const file of walk('src')) {
         j < Math.min(lines.length, i + 8);
         j++
       ) {
-        if (j === i) continue
-        const nearby = lines[j].trim()
+        const nearbyRaw = lines[j]
+        // j is clamped to [0, lines.length), so the line is always present.
+        if (j === i || nearbyRaw === undefined) continue
+        const nearby = nearbyRaw.trim()
         if (nearby.match(/^border(Bottom|Top|Left|Right):/)) {
           // Make sure they're in the same object (no closing brace between them)
           const start = Math.min(i, j)

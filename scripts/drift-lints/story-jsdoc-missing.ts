@@ -169,8 +169,8 @@ const lint: DriftLint = {
     for (const { path, text } of files) {
       const { code, jsdocEndLines } = scanStories(text)
       const codeLines = code.split('\n')
-      for (let idx = 0; idx < codeLines.length; idx++) {
-        const match = codeLines[idx].match(STORY_EXPORT)
+      for (const [idx, codeLine] of codeLines.entries()) {
+        const match = codeLine.match(STORY_EXPORT)
         if (!match) continue
         const lineNo = idx + 1
         if (jsdocEndLines.has(lineNo - 1)) continue // JSDoc directly above → documented
