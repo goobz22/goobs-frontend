@@ -949,3 +949,47 @@ export const DraftSkipsNativeConstraints: Story = {
     await waitFor(() => expect(onDraftSubmit).toHaveBeenCalledTimes(1))
   },
 }
+
+const onHiddenSubmit = fn()
+
+/**
+ * A native constraint on a control that cannot take focus (a hidden tab, a
+ * collapsed section) still says what blocked the submit. The browser's own
+ * report needs focus, so it showed nothing there, and the submit did nothing
+ * (code review round 24 of goobs-frontend#87). The form's status region
+ * announces the field and the browser's message as well.
+ */
+export const HiddenNativeConstraint: Story = {
+  name: 'Validation/Hidden native constraint is announced',
+  render: () => (
+    <Form
+      schema={z.object({ name: z.string() })}
+      initialValues={{ name: '' }}
+      subject="reply"
+      onSubmit={onHiddenSubmit}
+    >
+      <div hidden>
+        <label>
+          Reply-to email
+          <input type="email" required name="replyTo" />
+        </label>
+      </div>
+      <button type="submit">Send</button>
+    </Form>
+  ),
+  globals: { backgrounds: { value: 'light' } },
+  play: async ({ canvasElement }) => {
+    onHiddenSubmit.mockClear()
+    const canvas = within(canvasElement)
+    const statusRegion = canvasElement.querySelector<HTMLElement>(
+      '[data-form-status]'
+    )
+    if (!statusRegion) throw new Error('form-level status region is missing')
+    await userEvent.click(canvas.getByRole('button', { name: 'Send' }))
+    await waitFor(() =>
+      expect(statusRegion).toHaveTextContent(/1 field needs attention/i)
+    )
+    await expect(statusRegion).toHaveTextContent(/reply-to email/i)
+    await expect(onHiddenSubmit).not.toHaveBeenCalled()
+  },
+}

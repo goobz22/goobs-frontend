@@ -1627,3 +1627,58 @@ export const TypingNeverRewrites: Story = {
     await waitFor(() => expect(surface.textContent).not.toBe('OneTwoZY'))
   },
 }
+
+/**
+ * A toolbar command acts on its own editor's last caret. Each command focused
+ * its editor first, and the browser put the caret at the start when the
+ * selection was elsewhere (another editor), so the command applied to the
+ * first block instead of the one the user left the caret in (code review
+ * round 24 of goobs-frontend#87).
+ */
+export const CommandsUseTheirEditorsCaret: Story = {
+  name: "Rich text: a command acts on its own editor's last caret",
+  render: () => (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+      <ComplexTextEditorWithState
+        label="Summary"
+        editorType="rich"
+        initialValue="<p>One</p><p>Two</p>"
+        styles={{ theme: 'light' }}
+      />
+      <ComplexTextEditorWithState
+        label="Details"
+        editorType="rich"
+        initialValue="<p>Beta</p>"
+        styles={{ theme: 'light' }}
+      />
+    </div>
+  ),
+  globals: { backgrounds: { value: 'light' } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const [summary, details] = canvas.getAllByRole('textbox')
+    const [summaryBold] = canvas.getAllByRole('button', { name: 'Bold' })
+    if (!summary || !details || !summaryBold) throw new Error('two editors expected')
+    const caretAt = async (surface: HTMLElement, text: Node, offset: number) => {
+      surface.focus()
+      const range = document.createRange()
+      range.setStart(text, offset)
+      range.setEnd(text, text.textContent?.length ?? offset)
+      window.getSelection()?.removeAllRanges()
+      window.getSelection()?.addRange(range)
+      await new Promise(resolve => setTimeout(resolve, 50))
+    }
+    const two = summary.children[1]?.firstChild
+    const beta = details.firstElementChild?.firstChild
+    if (!two || !beta) throw new Error('no text')
+    // "Two" selected in the first editor, then the caret moves to the second.
+    await caretAt(summary, two, 0)
+    await caretAt(details, beta, 0)
+    summaryBold.click()
+    // The first editor's Bold applies to "Two", where its caret was left.
+    await waitFor(() =>
+      expect(summary.querySelector('b, strong')?.textContent).toBe('Two')
+    )
+    await expect(details.querySelector('b, strong')).toBeNull()
+  },
+}

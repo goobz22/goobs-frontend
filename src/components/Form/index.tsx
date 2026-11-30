@@ -90,8 +90,26 @@ function focusFirstInvalidField(formElement: HTMLElement): void {
 /** A form control that takes part in the browser's constraint validation. */
 type ConstrainedControl = HTMLElement & {
   willValidate: boolean
+  validationMessage: string
+  labels?: NodeListOf<HTMLLabelElement> | null
   checkValidity: () => boolean
   reportValidity: () => boolean
+}
+
+/**
+ * What the status region says for a control whose own constraint failed: its
+ * label (else its aria-label, else its name) and the browser's message.
+ */
+function nativeConstraintMessage(control: ConstrainedControl): string {
+  const label =
+    control.labels?.[0]?.textContent?.trim() ||
+    control.getAttribute('aria-label') ||
+    control.getAttribute('name') ||
+    ''
+  const detail = [label, control.validationMessage].filter(Boolean).join(': ')
+  return detail
+    ? `1 field needs attention. ${detail}`
+    : '1 field needs attention.'
 }
 const isConstrainedControl = (
   element: Element
@@ -215,6 +233,12 @@ function FormInner<TValues extends Record<string, unknown>>({
           : firstInvalidControl(formElement)
         if (invalid) {
           event.preventDefault()
+          // The browser's report needs a focusable control: one in a hidden
+          // tab or a collapsed section showed nothing, and the submit did
+          // nothing (code review round 24 of goobs-frontend#87). The status
+          // region says it too, re-announced on every blocked submit.
+          flushSync(() => setSubmitStatus(''))
+          setSubmitStatus(nativeConstraintMessage(invalid))
           invalid.reportValidity()
           return
         }

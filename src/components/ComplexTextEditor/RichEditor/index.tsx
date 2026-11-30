@@ -93,8 +93,45 @@ function RichTextEditor({
       replaceKeepingCaret(editorRef.current, safe)
     onChange(safe)
   }
+  // The last selection inside this surface. A toolbar control takes the
+  // page's selection (a menu's search box), and so may another editor; a
+  // command focused this one, and the browser put the caret at its start, so
+  // the command applied to the first block instead of the one the user left
+  // the caret in (code review round 24 of goobs-frontend#87). A command
+  // restores it. An editor never selected has no such block: the browser's
+  // default (its start) stands.
+  const lastRange = useRef<Range | null>(null)
+  useEffect(() => {
+    const remember = () => {
+      const surface = editorRef.current
+      const selection = window.getSelection()
+      if (!surface || !selection || selection.rangeCount === 0) return
+      const range = selection.getRangeAt(0)
+      if (surface.contains(range.commonAncestorContainer))
+        lastRange.current = range.cloneRange()
+    }
+    document.addEventListener('selectionchange', remember)
+    return () => document.removeEventListener('selectionchange', remember)
+  }, [])
   const execCmd = (cmd: string, val: string | undefined = undefined) => {
-    editorRef.current?.focus()
+    const surface = editorRef.current
+    if (!surface) return
+    const selection = window.getSelection()
+    const live =
+      selection && selection.rangeCount > 0 ? selection.getRangeAt(0) : null
+    const inside = live ? surface.contains(live.commonAncestorContainer) : false
+    surface.focus()
+    const saved = lastRange.current
+    // A saved range whose nodes a rewrite replaced is not restored.
+    if (
+      !inside &&
+      saved &&
+      surface.contains(saved.startContainer) &&
+      surface.contains(saved.endContainer)
+    ) {
+      selection?.removeAllRanges()
+      selection?.addRange(saved)
+    }
     document.execCommand(cmd, false, val)
     handleInput()
   }
