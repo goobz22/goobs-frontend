@@ -1846,10 +1846,14 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 label="Status"
                 options={statusDropdownOptions}
                 value={editedStatusId}
-                onChange={value =>
+                onChange={value => {
+                  // The dropdown reports a pick of the option already
+                  // selected too: that is no change, and must not clear the
+                  // child (code review round 17 of goobs-frontend#87).
+                  if (value === editedStatusId) return
                   // A new parent clears the child: the pair moves together.
                   statusField.set({ statusId: value, substatusId: '' })
-                }
+                }}
                 styles={{
                   theme: styles?.theme || 'light',
                   disabled: editWrite.pending,
