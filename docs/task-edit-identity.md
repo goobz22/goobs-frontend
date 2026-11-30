@@ -9,8 +9,9 @@ ambiguous or invalid explicit selections must not choose another record.
 The editor must await the host edit promise, prevent repeated saves/cancellation
 while pending, retain the draft and display a refusal, and close only after a
 successful save. Case-history success messages follow successful persistence.
-Customer saves retain their title/description-only payload. Host server validation
-and authorization remain required and are not established by library tests.
+A customer has no field editor here, so a customer's Save writes nothing. Host
+server validation and authorization remain required and are not established by
+library tests.
 
 ## Writes never guess, and a save shows only what it wrote
 
@@ -21,14 +22,18 @@ and authorization remain required and are not established by library tests.
   (`fieldsForWrite`). An untouched field is never written: neither a value
   the props have not refreshed, which would undo a change made elsewhere, nor
   a guess from labels. Title and description have no editor here and are
-  never sent; a customer's Save sends `{}`. A knowledge-base link
+  never sent. A Save with nothing to write makes no write at all (an empty
+  payload would still reach a host, as `{ _id }` on the board), so a
+  customer's Save writes nothing. A knowledge-base link
   over an article list that is a guess is refused with a message, because
   the link rewrites that list. A topic or article list built from a label
   that names several catalog rows holds every such row, so a sidebar Save
   that changed it is refused too, with its draft kept: saving it would add
   rows the task may not have. (A label that names no row is left out of the
-  list; the editor shows the list a change writes, and history records the
-  label's removal.) A knowledge-base link sends only
+  list; the editor shows the list a change writes, and a Save that sends the
+  list records the label's removal: the topic entry's previous value keeps
+  the host's labels, and each such article title gets its own "Removed"
+  entry.) A knowledge-base link sends only
   `{ articleIds }`: no other field rides along, so props the host has not
   refreshed are never written back over a change made elsewhere (a host
   keeps every key a payload leaves out).
@@ -39,8 +44,8 @@ and authorization remain required and are not established by library tests.
   writes made after it stay shown and stored. Only a value that is not one of
   them (someone else's edit, an optimistic or normalised value) is newer: it
   replaces the form's write and wins over a write still pending.
-- An own write that cleared a field shows as cleared ("Not set"), never the
-  host's previous label. Case history names a cleared value "None" and an id
+- An own write that cleared a field shows as cleared ("Not set", for
+  Queue, Region and Status alike), never the host's previous label. Case history names a cleared value "None" and an id
   the catalog cannot name "Unknown"; a previous value from the host that the
   catalog cannot name (a topic list included) keeps the host's labels.
 - Every write (task edit, knowledge-base link, resolution, notes, meetings)
@@ -66,7 +71,10 @@ and authorization remain required and are not established by library tests.
   selections and searches dropped. The resolution is a record field too:
   optional stored props (`resolutionReason`, `resolutionPrevention`,
   `resolutionRecurring`, `resolutionWriteup`, the `onEdit` keys), a draft
-  that Cancel drops, and a save that shows exactly what it sent.
+  that Cancel drops, and a save that shows exactly what it sent. Its
+  dropdowns save each option's code (`technical`) and the saved view and
+  case history name it ("Technical Issue"); a stored value that is no code is
+  shown as it is.
 
 `scripts/lint-task-status-identity.ts` enumerates actual child-label find/filter
 predicates and requires parent scoping. Its selftest has both planted and clean

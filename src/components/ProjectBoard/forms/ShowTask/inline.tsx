@@ -124,7 +124,8 @@ export interface InlineShowTaskProps {
    * `schedulingQueueId`, `regionId`, `teamMember`, `nextActionDate`,
    * `topicIds`, `articleIds`); a knowledge-base link sends `{ articleIds }`;
    * the resolution save sends the four `resolution*` fields. Title and
-   * description have no editor here and are never sent. Resolve when the
+   * description have no editor here and are never sent, and a sidebar Save
+   * with nothing changed makes no call at all. Resolve when the
    * write is saved; reject (or throw) to refuse it, and the form keeps the
    * draft and shows the error.
    */
@@ -550,6 +551,48 @@ const AMBIGUOUS_TOPICS =
   "This task's topics are named by a label that matches more than one topic, so they cannot be changed here."
 const AMBIGUOUS_ARTICLES =
   "This task's knowledge-base articles are named by a title that matches more than one article, so they cannot be changed here."
+
+// The resolution dropdowns: each option saves its code (`_id`, what the
+// Dropdown emits and `onEdit` sends) and is shown by its name (`value`).
+const RESOLUTION_REASONS: DropdownOption[] = [
+  { value: 'Technical Issue', _id: 'technical' },
+  { value: 'Billing Question', _id: 'billing' },
+  { value: 'Feature Request', _id: 'feature' },
+  { value: 'Account Access', _id: 'access' },
+  { value: 'Training/How-To', _id: 'training' },
+  { value: 'Bug Report', _id: 'bug' },
+  { value: 'Configuration Change', _id: 'config' },
+  { value: 'Integration Issue', _id: 'integration' },
+  { value: 'Performance Problem', _id: 'performance' },
+  { value: 'Security Concern', _id: 'security' },
+  { value: 'Other', _id: 'other' },
+]
+const RESOLUTION_PREVENTIONS: DropdownOption[] = [
+  { value: 'Better Documentation', _id: 'docs' },
+  { value: 'Improved Training', _id: 'training' },
+  { value: 'Product Enhancement', _id: 'product' },
+  { value: 'Process Improvement', _id: 'process' },
+  { value: 'Communication Update', _id: 'communication' },
+  { value: 'Automation Opportunity', _id: 'automation' },
+  { value: 'UI/UX Improvement', _id: 'uiux' },
+  { value: 'Not Preventable', _id: 'not-preventable' },
+  { value: 'Already Addressed', _id: 'addressed' },
+  { value: 'Under Investigation', _id: 'investigating' },
+]
+const RESOLUTION_RECURRING: DropdownOption[] = [
+  { value: 'No - First Time', _id: 'first-time' },
+  { value: 'Yes - Second Occurrence', _id: 'second' },
+  { value: 'Yes - Recurring (3+ times)', _id: 'recurring' },
+  { value: 'Yes - Chronic Issue', _id: 'chronic' },
+  { value: 'Related to Previous Case', _id: 'related' },
+  { value: 'Unknown', _id: 'unknown' },
+]
+/**
+ * A saved resolution answer by its option's name. A value that is no option's
+ * code (a host that stored its own text, or a name) is shown as it is.
+ */
+const resolutionName = (options: DropdownOption[], saved: string) =>
+  String(options.find(option => option._id === saved)?.value ?? saved)
 
 export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
   taskId,
@@ -1454,8 +1497,37 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
       topicIds: topicsField.writeStart,
       articleIds: articlesField.writeStart,
     }
+    const payload = fieldsForWrite(sent, changed)
+    // A label from the host that names no catalog row is left out of its list
+    // (the editor shows the list a change writes), so a write that sends the
+    // list drops it: history records each such removal. A list holding this
+    // form's own write, or stored ids from the host, has no such label.
+    const droppedLabels = (
+      sends: boolean,
+      own: boolean,
+      storedIds: readonly string[] | undefined,
+      labels: readonly string[],
+      names: readonly string[]
+    ) =>
+      sends && !own && !storedIds?.length
+        ? labels.filter(label => !names.includes(label))
+        : []
+    const droppedTopics = droppedLabels(
+      'topicIds' in payload,
+      topicsField.ownWrite,
+      storedTopicIds,
+      topics,
+      topicOptions.map(t => t.topic)
+    )
+    const droppedArticles = droppedLabels(
+      'articleIds' in payload,
+      articlesField.ownWrite,
+      storedArticleIds,
+      knowledgebaseArticles,
+      knowledgebaseArticleOptions.map(a => a.articleTitle)
+    )
     await editWrite.run(
-      () => onEdit(fieldsForWrite(sent, changed)),
+      () => onEdit(payload),
       context => {
         if (context.current) setIsEditMode(false)
         if (changed.status)
@@ -1579,17 +1651,19 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
           )
         }
 
-        if (!sameIds(sent.topicIds, was.topicIds)) {
+        if (!sameIds(sent.topicIds, was.topicIds) || droppedTopics.length > 0) {
           const topicLabel = (id: string) =>
             topicOptions.find(t => t._id === id)?.topic
           // Like nowLabel and wasLabel, for a list: each id by its catalog
           // name or "Unknown", "None" when empty; a previous value from the
-          // host keeps the host's labels unless the catalog names every id.
+          // host keeps the host's labels unless the catalog names every id
+          // and no label of the host's is being dropped.
           const nowTopics = (ids: readonly string[]) =>
             ids.map(id => topicLabel(id) || 'Unknown').join(', ') || 'None'
           const oldTopics =
             wasOwn.topicIds ||
-            (was.topicIds.length > 0 &&
+            (droppedTopics.length === 0 &&
+              was.topicIds.length > 0 &&
               was.topicIds.every(id => topicLabel(id) !== undefined))
               ? nowTopics(was.topicIds)
               : topics.join(', ') || 'None'
@@ -1607,10 +1681,15 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
         // Articles, as the Knowledgebase tab records them: one entry per
         // article unlinked or linked. (The next-action date has no editor
         // here, so a Save never changes it.)
-        if (!sameIds(sent.articleIds, was.articleIds)) {
+        if (
+          !sameIds(sent.articleIds, was.articleIds) ||
+          droppedArticles.length > 0
+        ) {
           const articleTitle = (id: string) =>
             knowledgebaseArticleOptions.find(a => a._id === id)?.articleTitle ||
             'Unknown'
+          for (const title of droppedArticles)
+            logArticleLink(context.report, false, title)
           for (const id of was.articleIds)
             if (!sent.articleIds.includes(id))
               logArticleLink(context.report, false, articleTitle(id))
@@ -1704,7 +1783,9 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
           ) : (
             <div className={cssStyles.fieldRow}>
               <div className={cssStyles.fieldLabel}>Queue</div>
-              <div className={cssStyles.fieldValue}>{shownQueue}</div>
+              <div className={cssStyles.fieldValue}>
+                {shownQueue || 'Not set'}
+              </div>
             </div>
           )}
 
@@ -1751,7 +1832,9 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
           ) : (
             <div className={cssStyles.fieldRow}>
               <div className={cssStyles.fieldLabel}>Status</div>
-              <div className={cssStyles.fieldValue}>{shownStatus}</div>
+              <div className={cssStyles.fieldValue}>
+                {shownStatus || 'Not set'}
+              </div>
             </div>
           )}
 
@@ -4241,19 +4324,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                     label="Reason for Case Being Opened"
                     value={resolutionDraft.reason}
                     onChange={value => setResolutionDraft({ reason: value })}
-                    options={[
-                      { value: 'Technical Issue', _id: 'technical' },
-                      { value: 'Billing Question', _id: 'billing' },
-                      { value: 'Feature Request', _id: 'feature' },
-                      { value: 'Account Access', _id: 'access' },
-                      { value: 'Training/How-To', _id: 'training' },
-                      { value: 'Bug Report', _id: 'bug' },
-                      { value: 'Configuration Change', _id: 'config' },
-                      { value: 'Integration Issue', _id: 'integration' },
-                      { value: 'Performance Problem', _id: 'performance' },
-                      { value: 'Security Concern', _id: 'security' },
-                      { value: 'Other', _id: 'other' },
-                    ]}
+                    options={RESOLUTION_REASONS}
                     styles={{
                       theme: 'sacred',
                       disabled: resolutionWrite.pending,
@@ -4269,18 +4340,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                     onChange={value =>
                       setResolutionDraft({ prevention: value })
                     }
-                    options={[
-                      { value: 'Better Documentation', _id: 'docs' },
-                      { value: 'Improved Training', _id: 'training' },
-                      { value: 'Product Enhancement', _id: 'product' },
-                      { value: 'Process Improvement', _id: 'process' },
-                      { value: 'Communication Update', _id: 'communication' },
-                      { value: 'Automation Opportunity', _id: 'automation' },
-                      { value: 'UI/UX Improvement', _id: 'uiux' },
-                      { value: 'Not Preventable', _id: 'not-preventable' },
-                      { value: 'Already Addressed', _id: 'addressed' },
-                      { value: 'Under Investigation', _id: 'investigating' },
-                    ]}
+                    options={RESOLUTION_PREVENTIONS}
                     styles={{
                       theme: 'sacred',
                       disabled: resolutionWrite.pending,
@@ -4294,14 +4354,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                     label="Is This a Recurring Issue With This Customer?"
                     value={resolutionDraft.recurring}
                     onChange={value => setResolutionDraft({ recurring: value })}
-                    options={[
-                      { value: 'No - First Time', _id: 'first-time' },
-                      { value: 'Yes - Second Occurrence', _id: 'second' },
-                      { value: 'Yes - Recurring (3+ times)', _id: 'recurring' },
-                      { value: 'Yes - Chronic Issue', _id: 'chronic' },
-                      { value: 'Related to Previous Case', _id: 'related' },
-                      { value: 'Unknown', _id: 'unknown' },
-                    ]}
+                    options={RESOLUTION_RECURRING}
                     styles={{
                       theme: 'sacred',
                       disabled: resolutionWrite.pending,
@@ -4365,13 +4418,17 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                           // The write succeeded: close the editor first, so
                           // a history failure cannot invite a duplicate save.
                           if (context.current) setIsEditingResolution(false)
+                          const reason = resolutionName(
+                            RESOLUTION_REASONS,
+                            sent.reason
+                          )
                           logCaseUpdate(
                             context.report,
                             'resolution_update',
-                            `Updated resolution: ${sent.reason || 'No reason specified'}`,
+                            `Updated resolution: ${reason || 'No reason specified'}`,
                             'resolution',
                             undefined,
-                            `Reason: ${sent.reason}, Prevention: ${sent.prevention}, Recurring: ${sent.recurring}`
+                            `Reason: ${reason}, Prevention: ${resolutionName(RESOLUTION_PREVENTIONS, sent.prevention)}, Recurring: ${resolutionName(RESOLUTION_RECURRING, sent.recurring)}`
                           )
                         }
                       )
@@ -4391,7 +4448,10 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                       Reason for Case
                     </div>
                     <div className={cssStyles.resolutionFieldValue}>
-                      {savedResolution.reason}
+                      {resolutionName(
+                        RESOLUTION_REASONS,
+                        savedResolution.reason
+                      )}
                     </div>
                   </div>
                 )}
@@ -4402,7 +4462,10 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                       Prevention
                     </div>
                     <div className={cssStyles.resolutionFieldValue}>
-                      {savedResolution.prevention}
+                      {resolutionName(
+                        RESOLUTION_PREVENTIONS,
+                        savedResolution.prevention
+                      )}
                     </div>
                   </div>
                 )}
@@ -4413,7 +4476,10 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                       Recurring Issue
                     </div>
                     <div className={cssStyles.resolutionFieldValue}>
-                      {savedResolution.recurring}
+                      {resolutionName(
+                        RESOLUTION_RECURRING,
+                        savedResolution.recurring
+                      )}
                     </div>
                   </div>
                 )}

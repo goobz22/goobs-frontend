@@ -1687,3 +1687,125 @@ test('a region picked away and back is sent once, then never re-sent over a late
   expect(calls[1]).not.toHaveProperty('regionId')
   expect(calls[1]).toHaveProperty('schedulingQueueId', 'queue-2')
 })
+
+// Code review round 14 of goobs-frontend#87: a label that names no catalog
+// row is left out of its list (the editor shows the list a change writes),
+// so a Save that sends the list drops it: history must record that removal.
+test('a topic the catalog cannot name, dropped by a Save, is recorded as removed', async () => {
+  const calls: Record<string, unknown>[] = []
+  const history: HistoryEntry[] = []
+  await mount(
+    withHistory(
+      {
+        ...props(value => {
+          calls.push(value as Record<string, unknown>)
+        }),
+        topics: ['Billing', 'Legacy'],
+        topicOptions: [
+          { _id: 'topic-billing', topic: 'Billing' },
+          { _id: 'topic-network', topic: 'Network' },
+        ],
+      },
+      history
+    )
+  )
+  await click('Edit')
+  await choose('Topics', 'Network')
+  await click('Save')
+  expect(sortedIds(calls[0]?.topicIds)).toEqual(['topic-billing', 'topic-network'])
+  expect(history.map(entry => entry.description).at(-1)).toBe(
+    'Changed topics from "Billing, Legacy" to "Billing, Network"'
+  )
+})
+
+test('an article title the catalog cannot name, dropped by a Save, is recorded as removed', async () => {
+  const history: HistoryEntry[] = []
+  await mount(
+    withHistory(
+      {
+        ...props(() => {}),
+        knowledgebaseArticles: ['Reset password', 'Retired guide'],
+        knowledgebaseArticleOptions: [
+          article,
+          { _id: 'kb-rotate', articleTitle: 'Rotate keys' },
+        ],
+      },
+      history
+    )
+  )
+  await click('Edit')
+  await choose('KB Articles', 'Rotate keys')
+  await click('Save')
+  const described = history.map(entry => entry.description)
+  expect(described).toContain('Removed knowledge base article: Retired guide')
+  expect(described).toContain('Attached knowledge base article: Rotate keys')
+  expect(described).not.toContain('Removed knowledge base article: Reset password')
+})
+
+// Code review round 14 of goobs-frontend#87: Queue and Status, like Region,
+// show a cleared value as "Not set" (they showed an empty cell).
+test('a cleared queue shows as not set', async () => {
+  await mount({
+    ...props(() => {}),
+    schedulingQueueOptions: [
+      { _id: 'queue-1', queueName: 'Support' },
+      { _id: 'queue-2', queueName: 'Billing' },
+    ],
+    schedulingQueue: 'Support',
+    schedulingQueueId: 'queue-1',
+  })
+  await click('Edit')
+  await choose('Queue', '')
+  await click('Save')
+  expect(sidebarValue('Queue')).toBe('Not set')
+})
+
+test('a cleared status shows as not set', async () => {
+  await mount(props(() => {}))
+  await click('Edit')
+  await choose('Status', '')
+  await click('Save')
+  expect(sidebarValue('Status')).toBe('Not set')
+})
+
+// Code review round 14 of goobs-frontend#87: the resolution dropdowns save an
+// option's code ("technical"), which the saved view and case history showed
+// raw. Both name the option; a value that is no code (a host's own text) is
+// shown as it is.
+test('a saved resolution is shown, and recorded, by its option names', async () => {
+  const history: HistoryEntry[] = []
+  await mount(
+    withHistory(
+      {
+        ...props(() => {}),
+        resolutionReason: 'technical',
+        resolutionPrevention: 'docs',
+        resolutionRecurring: 'first-time',
+        resolutionWriteup: 'Stored fix',
+      },
+      history
+    )
+  )
+  await click('Resolution')
+  const shown = host!.textContent ?? ''
+  expect(shown).toContain('Technical Issue')
+  expect(shown).toContain('Better Documentation')
+  expect(shown).toContain('No - First Time')
+  expect(shown).not.toContain('technical')
+  await click('Edit Resolution')
+  typeInto('#resolution-writeup', 'Stored fix, verified')
+  await act(async () => {})
+  await click('Save Resolution')
+  const entry = history.find(item => item.updateType === 'resolution_update')
+  expect(entry?.description).toBe('Updated resolution: Technical Issue')
+})
+
+test("a saved resolution that is not an option's code is shown as it is", async () => {
+  await mount({
+    ...props(() => {}),
+    resolutionReason: 'Hardware failure',
+    resolutionWriteup: 'Stored fix',
+  })
+  await click('Resolution')
+  expect(host!.textContent).toContain('Hardware failure')
+})
