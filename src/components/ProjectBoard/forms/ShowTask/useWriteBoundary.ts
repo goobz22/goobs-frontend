@@ -49,10 +49,13 @@ export interface WriteBoundary {
    * Run one write. `actionFallback` replaces the boundary's sentence for a
    * refusal that carries no readable text, so one boundary can serve several
    * actions (schedule, confirm, reschedule or cancel a meeting).
+   *
+   * `afterWrite` returns `undefined`, not `void`, so an async callback does
+   * not typecheck: its rejection would escape the boundary's try/catch.
    */
   run: (
     write: () => Promise<void> | void,
-    afterWrite: (context: WriteContext) => void,
+    afterWrite: (context: WriteContext) => undefined,
     actionFallback?: string
   ) => Promise<void>
 }
@@ -113,7 +116,7 @@ export function useWriteBoundary(
   const run = useCallback(
     async (
       write: () => Promise<void> | void,
-      afterWrite: (context: WriteContext) => void,
+      afterWrite: (context: WriteContext) => undefined,
       actionFallback?: string
     ) => {
       const forRecord = recordId
