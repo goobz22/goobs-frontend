@@ -67,15 +67,17 @@ export default defineConfig({
     sourcemap: true,
     target: 'esnext',
     // The stylesheet gets an explicit browser floor; the JS stays esnext.
-    // Vite 8 minifies CSS with lightningcss, which at the default
-    // `cssTarget` (= `target`, esnext) REWRITES the authored
-    // `@media (max-width: 768px)` into the range form `(width<=768px)`.
-    // Safari < 16.4 (iOS 15, 16.0-16.3) cannot parse that form and drops the
-    // whole block, so dist/goobs-frontend.css shipped none of its breakpoints
-    // there. At this floor (spring-2022 releases; Chrome < 104 lacks the range
-    // form too) lightningcss keeps the prefix form and adds the -webkit-
-    // prefixes those Safaris need (backdrop-filter, user-select).
-    cssTarget: ['chrome100', 'edge100', 'firefox100', 'safari15', 'ios15'],
+    // The floor is the newest CSS the stylesheet relies on: color-mix()
+    // (Chrome/Edge 111, Firefox 113, Safari 16.2) and @container (Safari 16).
+    // Naming an older floor would claim support the stylesheet cannot give.
+    // It also keeps every breakpoint parseable: Vite 8 minifies CSS with
+    // lightningcss, which at the default `cssTarget` (= `target`, esnext)
+    // REWRITES the authored `@media (max-width: 768px)` into the range form
+    // `(width<=768px)`, and Safari < 16.4 cannot parse that and drops the
+    // whole block. Below 16.4 lightningcss keeps the prefix form, and it adds
+    // the -webkit- prefixes Safari still needs (backdrop-filter until 18,
+    // user-select). README "Browser support" states the same floor.
+    cssTarget: ['chrome111', 'edge111', 'firefox113', 'safari16.2', 'ios16.2'],
   },
   optimizeDeps: {
     include: ['react', 'react-dom'],
