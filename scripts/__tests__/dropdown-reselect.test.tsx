@@ -301,3 +301,56 @@ test('an AutoFields numeric enum stores the picked number', async () => {
   )
   expect(submitted).toEqual([{ level: 2 }])
 })
+
+// Code review round 25 of goobs-frontend#87: the held option is the `value`
+// prop, which lags behind a parent that applies a change asynchronously.
+// Picking Open, then Closed again before the parent applied Open, dropped the
+// Closed pick as no change, and the parent then applied Open: the user's last
+// pick was lost. A pick back to the held option is reported while a
+// different pick against that same held value is pending; a parent that
+// refused a pick (it kept the value) still gets a retry of it.
+test('a pick back to the held option while another pick is pending is reported', async () => {
+  const changes: string[] = []
+  await renderDropdown(
+    <Dropdown
+      label="Status"
+      options={options}
+      value="closed"
+      onChange={value => changes.push(value)}
+    />
+  )
+  await pick('Open')
+  await pick('Closed')
+  expect(changes).toEqual(['open', 'closed'])
+  // A pick against an applied value is as before: the held one is no change.
+  await act(async () =>
+    root!.render(
+      <Dropdown
+        label="Status"
+        options={options}
+        value="open"
+        onChange={value => changes.push(value)}
+      />
+    )
+  )
+  await pick('Open')
+  expect(changes).toEqual(['open', 'closed'])
+})
+
+test('the searchable dropdown reports a pick back while another is pending', async () => {
+  const { default: SearchableSimple } = await import(
+    '../../src/components/Field/Dropdown/SearchableSimple'
+  )
+  const changes: (string | undefined)[] = []
+  await renderDropdown(
+    <SearchableSimple
+      label="Status"
+      options={options}
+      value="closed"
+      onChange={option => changes.push(option?._id ?? undefined)}
+    />
+  )
+  await pick('Open')
+  await pick('Closed')
+  expect(changes).toEqual(['open', 'closed'])
+})

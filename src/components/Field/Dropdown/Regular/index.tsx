@@ -14,6 +14,7 @@ import {
   resolveOptionId,
   resolveOptionValue,
 } from '../optionId'
+import { useHeldPick } from '../useHeldPick'
 
 export interface DropdownOption {
   value: string | number
@@ -167,6 +168,7 @@ const Dropdown: React.FC<DropdownProps> = ({
     buttonRef.current?.focus()
   })
 
+  const heldPick = useHeldPick(heldOptionId(options, value))
   const handleSelect = (option: DropdownOption) => {
     // Form-binding convention: prefer `_id` when present, otherwise
     // emit the option's own `value`, as a string — the one home that
@@ -177,13 +179,17 @@ const Dropdown: React.FC<DropdownProps> = ({
     // consumer that derives state from a change (a new parent clearing its
     // child) would otherwise act on a change nobody made (code review round
     // 17 of goobs-frontend#87).
-    const unchanged = selected === heldOptionId(options, value)
+    // (useHeldPick: a pick back while another is pending is a change.)
+    const unchanged = heldPick.isNoChange(selected)
     if (!isControlled) setInternalValue(option.value)
     setIsOpen(false)
     // The form stores the option's value with its type (a number stays a
     // number, round 20 of goobs-frontend#87: it stored '2' for 2); the
     // consumer's onChange still receives its string, `selected`.
-    if (!unchanged) onChange?.(resolveOptionValue(option))
+    if (!unchanged) {
+      heldPick.reported(selected)
+      onChange?.(resolveOptionValue(option))
+    }
     buttonRef.current?.focus()
   }
 
