@@ -393,7 +393,7 @@ test('a repaint still decoding when a stroke starts lands under the stroke, and 
   expectStateMatchesCanvas()
 })
 
-test('a stored signature that cannot be decoded is kept and flagged, and never blocks capture', async () => {
+test('a stored signature that cannot be decoded is kept and flagged; only Clear replaces it', async () => {
   const emitted: string[] = []
   const onChange = (value: string) => emitted.push(value)
   await render({ label: 'Signature', value: 'data:image/png;base64,BROKEN', onChange })
@@ -404,8 +404,17 @@ test('a stored signature that cannot be decoded is kept and flagged, and never b
   expect(emitted).toEqual([])
   expect(signed()).toBe(true)
   expect(host!.textContent).toContain('could not be shown')
+  // A stroke does not replace a signature the pad cannot show: one stray tap
+  // would save a dot over it (code review round 16 of goobs-frontend#87). The
+  // note says to clear it first, and the pad holds to that.
   await drawStroke()
-  expect(emitted).toEqual([STROKE_PNG])
+  expect(emitted).toEqual([])
+  expect(signed()).toBe(true)
+  expect(host!.textContent).toContain('could not be shown')
+  // Clear, then sign: captured as usual.
+  await clickClear()
+  await drawStroke()
+  expect(emitted).toEqual(['', STROKE_PNG])
   expect(host!.textContent).not.toContain('could not be shown')
   expectStateMatchesCanvas()
 })

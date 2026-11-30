@@ -269,9 +269,11 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
   // reset that lands mid-stroke is applied when the stroke ends).
   const [drawing, setDrawing] = useState(false)
   const signedNow = hasInk || drawing
-  // The stored value could not be decoded (see paintBase). Cleared by a new
-  // capture, a clear, or a new value. Shown as a note under the pad, never
-  // as an error: the field is still signed and valid.
+  // The stored value could not be decoded (see paintBase). Cleared by a
+  // clear or a new value. Shown as a note under the pad, never as an error:
+  // the field is still signed and valid. While it is set the pad takes no
+  // ink: a stroke would replace a signature the user cannot see, so a stray
+  // tap would save a dot over it. The note says to clear it first.
   const [baseUnreadable, setBaseUnreadable] = useState(false)
   const noticeId = useId()
   // External value changes (initial edit value, programmatic reset) decide the
@@ -511,8 +513,9 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
       // page's img-src policy) cannot be shown. The stored value is KEPT, never
       // erased on the pad's own initiative: a strict img-src would otherwise
       // wipe every stored signature the moment it is edited. The field says it
-      // cannot show it (it still counts as signed), the pad continues from the
-      // background and the ink, and the next capture or clear replaces it.
+      // cannot show it (it still counts as signed), and the pad takes no ink
+      // until the user clears it (handlePointerDown), so only that explicit
+      // choice replaces it.
       img.onerror = () => {
         if (generation !== canvasGenerationRef.current) return
         lastEmittedRef.current = ''
@@ -661,7 +664,8 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
 
   const handlePointerDown = useCallback(
     (e: React.PointerEvent<HTMLCanvasElement>) => {
-      if (disabled) return
+      // A stored signature the pad cannot show is replaced only by Clear.
+      if (disabled || baseUnreadable) return
       if (drawingRef.current) {
         // A second pointer (a palm, another finger) while one is drawing is
         // ignored: it would split the stroke or end it early.
@@ -698,7 +702,7 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
       ctx.beginPath()
       ctx.moveTo(point.x, point.y)
     },
-    [disabled, endStroke]
+    [disabled, baseUnreadable, endStroke]
   )
 
   const handleClear = useCallback(() => {
