@@ -90,7 +90,11 @@ library tests.
   Assigned To whose label names several rows, or none (a member since
   removed), holds the label itself, offered under that name: the editor
   shows what the sidebar shows, picking any row or none is a change, and an
-  untouched Save writes nothing.
+  untouched Save writes nothing. Such a host names a pick between same-named
+  rows by that same label before and after the write, so the label is all it
+  can show: the write counts as shown (`useEditableField`'s `shows`), a
+  later Save leaves the field out, and the editor holds the label again, so
+  picking the same row once more is a change.
 - A task switch forgets the messages the user already saw for the task it
   leaves (its editors and drafts are reset); a refusal that lands after the
   switch is kept and shown on return. A refused comment post or comment edit

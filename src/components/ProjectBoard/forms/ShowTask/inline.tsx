@@ -701,8 +701,25 @@ const withStoredChoice = (
  * clearing it was dropped (code review round 30 of goobs-frontend#87). The
  * held label is never written: only a value that differs from it is.
  */
+const HELD_LABEL = 'held-label:'
 const labelHeld = (ids: readonly string[], label: string) =>
-  ids.length === 1 ? ids[0]! : label ? `held-label:${label}` : ''
+  ids.length === 1 ? ids[0]! : label ? `${HELD_LABEL}${label}` : ''
+
+/**
+ * Whether the host's value `host` shows the written id `written`: it is that
+ * id, or it holds a label (labelHeld) that is the written row's name. A
+ * label-only host names a pick between same-named rows by that same label
+ * before and after the write, so the label is all it can show: the write
+ * counts as shown, and a later Save never re-sends it over a change made
+ * elsewhere that the label cannot show either (code review round 32 of
+ * goobs-frontend#87).
+ */
+const showsByLabel =
+  (nameOf: (id: string) => string | undefined) =>
+  (host: string, written: string) =>
+    host === written ||
+    (host.startsWith(HELD_LABEL) &&
+      nameOf(written) === host.slice(HELD_LABEL.length))
 
 /**
  * A saved resolution answer by its option's name. A value that is no option's
@@ -1046,6 +1063,19 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     (a, b) => a.statusId === b.statusId && a.substatusId === b.substatusId,
     JSON.stringify([storedStatusId, storedSubstatusId, status, subStatus])
   )
+  // Each catalog row's name, by id.
+  const statusLabel = (id: string) =>
+    statusOptions.find(s => s._id === id)?.status
+  const subStatusLabel = (id: string) =>
+    subStatusOptions.find(s => s._id === id)?.subStatus
+  const queueLabel = (id: string) =>
+    schedulingQueueOptions.find(q => q._id === id)?.queueName
+  const regionLabel = (id: string) =>
+    regionOptions.find(r => r._id === id)?.regionName
+  const teamMemberLabel = (id: string) => {
+    const member = teamMemberOptions.find(m => m._id === id)
+    return member ? memberName(member) : undefined
+  }
   // Stored ids first; labels only for a host that does not pass them.
   const queueField = useEditableField(
     storedQueueId ||
@@ -1057,7 +1087,8 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
       ),
     taskId,
     Object.is,
-    JSON.stringify([storedQueueId, schedulingQueue])
+    JSON.stringify([storedQueueId, schedulingQueue]),
+    showsByLabel(queueLabel)
   )
   const regionField = useEditableField(
     storedRegionId ||
@@ -1067,7 +1098,8 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
       ),
     taskId,
     Object.is,
-    JSON.stringify([storedRegionId, region])
+    JSON.stringify([storedRegionId, region]),
+    showsByLabel(regionLabel)
   )
   // The member's id, never the name: two members can share one.
   const teamMemberField = useEditableField(
@@ -1076,11 +1108,12 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
         teamMemberOptions
           .filter(m => memberName(m) === sameSpacing(teamMemberAssigned))
           .map(m => m._id),
-        teamMemberAssigned
+        sameSpacing(teamMemberAssigned)
       ),
     taskId,
     Object.is,
-    JSON.stringify([storedTeamMemberId, teamMemberAssigned])
+    JSON.stringify([storedTeamMemberId, teamMemberAssigned]),
+    showsByLabel(teamMemberLabel)
   )
   const nextActionDateField = useEditableField(nextActionDate, taskId)
   // An empty id list is not set, like an empty id: Task documents the labels
@@ -1112,18 +1145,6 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     topicsField,
     articlesField,
   ]
-  const statusLabel = (id: string) =>
-    statusOptions.find(s => s._id === id)?.status
-  const subStatusLabel = (id: string) =>
-    subStatusOptions.find(s => s._id === id)?.subStatus
-  const queueLabel = (id: string) =>
-    schedulingQueueOptions.find(q => q._id === id)?.queueName
-  const regionLabel = (id: string) =>
-    regionOptions.find(r => r._id === id)?.regionName
-  const teamMemberLabel = (id: string) => {
-    const member = teamMemberOptions.find(m => m._id === id)
-    return member ? memberName(member) : undefined
-  }
   const memberNameForWrite = (id: string): { teamMember?: string } => {
     if (!id) return { teamMember: '' }
     const name = teamMemberLabel(id)

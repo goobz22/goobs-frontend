@@ -119,7 +119,17 @@ export function useEditableField<T>(
    * change, so a pending save's commit was dropped and the sidebar went back
    * to the host's old label (code review round 28 of goobs-frontend#87).
    */
-  source?: string
+  source?: string,
+  /**
+   * Whether the host's value shows a write (default `same`): the host has
+   * caught up on it, it is not pending, and it is never re-sent as this
+   * form's own. A host that can only name a value coarsely (a label that
+   * several rows share) shows a write by that name: by `same` it never
+   * caught up, and every later Save re-sent the write over any change made
+   * elsewhere (code review round 32 of goobs-frontend#87). `dirty` still
+   * compares by `same`: picking one of the rows is a change.
+   */
+  shows: (host: T, written: T) => boolean = same
 ): EditableField<T> {
   const fresh = (visit: number): FieldState<T> => ({
     recordId,
@@ -146,7 +156,7 @@ export function useEditableField<T>(
     // The newest of this form's writes that the host now shows, if any.
     let caughtUp = -1
     current.unechoed.forEach((written, index) => {
-      if (same(written, propsValue)) caughtUp = index
+      if (shows(propsValue, written)) caughtUp = index
     })
     const later = current.unechoed.slice(caughtUp + 1)
     current =
@@ -191,7 +201,7 @@ export function useEditableField<T>(
           : {
               ...s,
               ...(s.foreignValues === since.foreignValues &&
-                (same(value, s.basis) && s.unechoed.length === 0
+                (shows(s.basis, value) && s.unechoed.length === 0
                   ? // The host already shows what was written and nothing of
                     // this form's is waiting for it: nothing is pending.
                     { committed: null, unechoed: [] }
@@ -207,7 +217,7 @@ export function useEditableField<T>(
                   : null,
             }
       ),
-    [same]
+    [shows]
   )
   // The basis, not the raw props value: a host that rebuilds an equal value
   // every render (an id list) keeps one identity, so memos keyed on it hold.
@@ -221,7 +231,7 @@ export function useEditableField<T>(
     // never re-sent as this form's own.
     ownWrite:
       current.committed !== null &&
-      !same(current.committed.value, current.basis),
+      !shows(current.basis, current.committed.value),
     writeStart: {
       recordId: current.recordId,
       visit: current.visit,

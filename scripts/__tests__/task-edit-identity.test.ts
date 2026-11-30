@@ -1,5 +1,6 @@
 import { afterAll, afterEach, expect, test } from 'bun:test'
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
+import { unregisterDom } from './dom'
 GlobalRegistrator.register()
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 const { act, createElement } = await import('react')
@@ -15,7 +16,7 @@ afterEach(() => {
   root = undefined
   host = undefined
 })
-afterAll(async () => GlobalRegistrator.unregister())
+afterAll(unregisterDom)
 const statuses = [
   { _id: 'open', status: 'Open' },
   { _id: 'closed', status: 'Closed' },
@@ -2745,4 +2746,149 @@ test('a posted internal note clears though the public draft changed meanwhile', 
   expect(host!.querySelector<HTMLTextAreaElement>('textarea[placeholder^="Add a"]')?.value).toBe('Public draft')
   await click('Internal Comments (0)')
   expect(host!.querySelector<HTMLTextAreaElement>('textarea[placeholder^="Add a"]')?.value).toBe('')
+})
+
+// Code review round 32 of goobs-frontend#87: a label-only host names a pick
+// between two same-named rows by that same label before and after the write,
+// so it could never show the write. The form kept it as its own pending write
+// and re-sent it with every later Save, undoing a change made elsewhere that
+// the label cannot show either. The label is all such a host can show: a
+// write it names counts as shown, and a later Save leaves the field out.
+test('a saved pick between same-named queues is not re-sent by a later Save', async () => {
+  const calls: Record<string, unknown>[] = []
+  await mount({
+    ...props(value => {
+      calls.push(value as Record<string, unknown>)
+    }),
+    schedulingQueue: 'Support',
+    schedulingQueueOptions: [
+      { _id: 'q1', queueName: 'Support' },
+      { _id: 'q2', queueName: 'Support' },
+    ],
+  })
+  await click('Edit')
+  await chooseId('Queue', 'q2')
+  await click('Save')
+  await click('Edit')
+  await changeStatus()
+  await click('Save')
+  expect(calls[0]).toEqual({ schedulingQueueId: 'q2' })
+  expect(calls[1]).toBeDefined()
+  expect(Object.keys(calls[1]!)).not.toContain('schedulingQueueId')
+})
+
+test('a saved pick between same-named members is not re-sent by a later Save', async () => {
+  const calls: Record<string, unknown>[] = []
+  await mount({
+    ...props(value => {
+      calls.push(value as Record<string, unknown>)
+    }),
+    teamMemberOptions: [
+      { _id: 'emp-1', firstName: 'Sam', lastName: 'Lee' },
+      { _id: 'emp-2', firstName: 'Sam', lastName: 'Lee' },
+    ],
+    // Spaced as a host that joins the parts may send it.
+    teamMemberAssigned: 'Sam  Lee ',
+  })
+  await click('Edit')
+  await chooseId('Assigned To', 'emp-2')
+  await click('Save')
+  await click('Edit')
+  await changeStatus()
+  await click('Save')
+  expect(calls[0]).toEqual({ teamMember: 'Sam Lee', teamMemberId: 'emp-2' })
+  expect(calls[1]).toBeDefined()
+  expect(Object.keys(calls[1]!)).not.toContain('teamMemberId')
+  expect(Object.keys(calls[1]!)).not.toContain('teamMember')
+})
+
+// The host catching up on a write by its label is the host catching up, not
+// someone else's change: a later write of the field that lands after that
+// refresh still shows as saved (it was dropped as older than the host's
+// value, and the sidebar showed the host's previous label).
+test('a host that shows a write by its shared label has caught up on it', async () => {
+  const calls: Record<string, unknown>[] = []
+  let finish: (() => void) | undefined
+  const base: InlineShowTaskProps = {
+    ...props(value => {
+      calls.push(value as Record<string, unknown>)
+      return calls.length === 1
+        ? undefined
+        : new Promise<void>(resolve => (finish = resolve))
+    }),
+    schedulingQueue: 'Billing',
+    schedulingQueueOptions: [
+      { _id: 'q1', queueName: 'Support' },
+      { _id: 'q2', queueName: 'Support' },
+      { _id: 'b1', queueName: 'Billing' },
+    ],
+  }
+  await mount(base)
+  await click('Edit')
+  await chooseId('Queue', 'q2')
+  await click('Save')
+  await click('Edit')
+  await chooseId('Queue', 'b1')
+  await click('Save')
+  // The host shows the first write, by the label both Support queues share,
+  // while the second is pending; then the second lands.
+  await rerender({ ...base, schedulingQueue: 'Support' })
+  await act(async () => finish!())
+  expect(calls).toEqual([{ schedulingQueueId: 'q2' }, { schedulingQueueId: 'b1' }])
+  expect(sidebarValue('Queue')).toBe('Billing')
+})
+
+// After a pick between same-named queues is saved, the label still cannot say
+// which one the task is on (someone may have moved it to the other since): the
+// editor holds the label, so picking that queue again is a change, never
+// dropped as "already held".
+test('a saved pick between same-named queues can be picked again', async () => {
+  const calls: Record<string, unknown>[] = []
+  await mount({
+    ...props(value => {
+      calls.push(value as Record<string, unknown>)
+    }),
+    schedulingQueue: 'Support',
+    schedulingQueueOptions: [
+      { _id: 'q1', queueName: 'Support' },
+      { _id: 'q2', queueName: 'Support' },
+    ],
+  })
+  await click('Edit')
+  await chooseId('Queue', 'q2')
+  await click('Save')
+  await click('Edit')
+  await chooseId('Queue', 'q2')
+  await click('Save')
+  expect(calls).toEqual([{ schedulingQueueId: 'q2' }, { schedulingQueueId: 'q2' }])
+})
+
+// With an earlier write still waiting for the host, a later pick the host's
+// label already shows is kept, but never re-sent as this form's own.
+test('a pick the label shows is not re-sent while an earlier write is unshown', async () => {
+  const calls: Record<string, unknown>[] = []
+  await mount({
+    ...props(value => {
+      calls.push(value as Record<string, unknown>)
+    }),
+    schedulingQueue: 'Support',
+    schedulingQueueOptions: [
+      { _id: 'q1', queueName: 'Support' },
+      { _id: 'q2', queueName: 'Support' },
+      { _id: 'b1', queueName: 'Billing' },
+    ],
+  })
+  await click('Edit')
+  await chooseId('Queue', 'b1')
+  await click('Save')
+  await click('Edit')
+  await chooseId('Queue', 'q2')
+  await click('Save')
+  await click('Edit')
+  await changeStatus()
+  await click('Save')
+  expect(calls[0]).toEqual({ schedulingQueueId: 'b1' })
+  expect(calls[1]).toEqual({ schedulingQueueId: 'q2' })
+  expect(calls[2]).toBeDefined()
+  expect(Object.keys(calls[2]!)).not.toContain('schedulingQueueId')
 })
