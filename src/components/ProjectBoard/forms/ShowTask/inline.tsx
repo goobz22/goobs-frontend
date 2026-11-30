@@ -805,9 +805,12 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
   const [isEditMode, setIsEditMode] = useState(false)
   // Task writes (edit Save, KB link, resolution Save) are keyed to the task
   // (a host may switch tasks while a write is in flight) and share one lock:
-  // a write from any of them blocks the others, because a KB link sends the
-  // task's stored fields and must not race an edit Save. Each surface keeps
-  // its own refusal, so closing one editor never hides another's.
+  // a write from any of them blocks the others. Each is partial, but they
+  // overlap (a KB link and an edit Save both write `articleIds`) and each
+  // builds its payload from the stored values another may be about to
+  // change, so one at a time keeps every write starting from settled values.
+  // Each surface keeps its own refusal, so closing one editor never hides
+  // another's.
   const taskLock = useWriteLock()
   const editWrite = useWriteBoundary(
     'Unable to save task changes. Please retry.',
