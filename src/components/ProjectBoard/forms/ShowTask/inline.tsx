@@ -702,11 +702,6 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     taskId,
     taskLock
   )
-  const taskSurfaces = [
-    { surface: 'edit', write: editWrite },
-    { surface: 'knowledge-base', write: kbWrite },
-    { surface: 'resolution', write: resolutionWrite },
-  ]
 
   /**
    * The company's side of the ticket — status workflow, sub-status, assigned
@@ -1347,6 +1342,24 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     [teamMemberOptions]
   )
 
+  // One history entry per article linked or unlinked, the same from the
+  // Knowledgebase tab and from a sidebar Save.
+  const logArticleLink = (
+    report: (message: string) => void,
+    linked: boolean,
+    title: string
+  ) =>
+    logCaseUpdate(
+      report,
+      linked ? 'knowledgebase_attached' : 'knowledgebase_removed',
+      (linked
+        ? 'Attached knowledge base article: '
+        : 'Removed knowledge base article: ') + title,
+      'knowledgebaseArticles',
+      linked ? undefined : title,
+      linked ? title : undefined
+    )
+
   const handleEditClick = () => {
     // A pending write (a KB link, a resolution save) must settle first, or
     // the editor would open on values that write is about to change.
@@ -1393,6 +1406,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
       regionId: regionField.stored,
       teamMember: teamMemberField.stored,
       topicIds: topicsField.stored,
+      articleIds: articlesField.stored,
     }
     // Whether each previous value is this form's own write: then it is exact
     // (a value it cleared is "None"), while the host's label may lag.
@@ -1574,6 +1588,21 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
             oldTopics,
             newTopics
           )
+        }
+
+        // Articles, as the Knowledgebase tab records them: one entry per
+        // article unlinked or linked. (The next-action date has no editor
+        // here, so a Save never changes it.)
+        if (!sameIds(sent.articleIds, was.articleIds)) {
+          const articleTitle = (id: string) =>
+            knowledgebaseArticleOptions.find(a => a._id === id)?.articleTitle ||
+            'Unknown'
+          for (const id of was.articleIds)
+            if (!sent.articleIds.includes(id))
+              logArticleLink(context.report, false, articleTitle(id))
+          for (const id of sent.articleIds)
+            if (!was.articleIds.includes(id))
+              logArticleLink(context.report, true, articleTitle(id))
         }
       }
     )
@@ -3869,44 +3898,22 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
           kbWrite.setError(AMBIGUOUS_ARTICLE_LINKS)
           return
         }
-        // Only the article list changes: every other field is sent as STORED,
-        // so an unsaved edit-mode draft is never saved by a KB link.
+        // A link writes the article list and nothing else: no other field
+        // (stored or an unsaved edit-mode draft) rides along, so props the
+        // host has not refreshed are never written back over a change made
+        // elsewhere. A host keeps every key the payload leaves out.
         await kbWrite.run(
-          () =>
-            onEdit({
-              title: taskTitle,
-              description: description,
-              ...fieldsForWrite(
-                {
-                  status: statusField.stored,
-                  queueId: queueField.stored,
-                  regionId: regionField.stored,
-                  teamMember: teamMemberField.stored,
-                  nextActionDate: nextActionDateField.stored,
-                  topicIds: topicsField.stored,
-                  articleIds: newArticleIds,
-                },
-                { articleIds: true }
-              ),
-            }),
+          () => onEdit({ articleIds: newArticleIds }),
           context => {
             // An article selection the user has open in the editor keeps
             // their choice and gains the same link (or loses the same
             // unlinked article), so their next Save neither drops it nor
             // undoes this link.
             articlesField.commit(newArticleIds, { since, rebaseDraft: toggle })
-            logCaseUpdate(
+            logArticleLink(
               context.report,
-              isLinkedToCase
-                ? 'knowledgebase_removed'
-                : 'knowledgebase_attached',
-              (isLinkedToCase
-                ? 'Removed knowledge base article: '
-                : 'Attached knowledge base article: ') +
-                selectedArticleForView.articleTitle,
-              'knowledgebaseArticles',
-              isLinkedToCase ? selectedArticleForView.articleTitle : undefined,
-              isLinkedToCase ? undefined : selectedArticleForView.articleTitle
+              !isLinkedToCase,
+              selectedArticleForView.articleTitle
             )
           }
         )
@@ -3923,6 +3930,11 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
             >
               <span aria-hidden="true">←</span> Back to Articles
             </button>
+            {kbWrite.error && (
+              <div role="alert" className={cssStyles.errorBanner}>
+                {kbWrite.error}
+              </div>
+            )}
             {canEditCompanyFields && (
               <button
                 type="button"
@@ -4183,6 +4195,11 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
               >
                 Resolution Information
               </div>
+              {resolutionWrite.error && (
+                <div role="alert" className={cssStyles.errorBanner}>
+                  {resolutionWrite.error}
+                </div>
+              )}
               {!isEditingResolution && canEditCompanyFields && (
                 <button
                   data-action="edit"
@@ -4435,16 +4452,14 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
       {renderSidebar()}
 
       <div className={cssStyles.mainContent}>
-        {/* Every task write (sidebar Save, KB link, resolution Save) reports
-            here: always mounted, so a refusal is announced and visible even
-            while the sidebar is collapsed. Each surface keeps its own
-            message: closing one editor never hides another's refusal. */}
-        {taskSurfaces.map(({ surface, write }) =>
-          write.error ? (
-            <div key={surface} role="alert" className={cssStyles.errorBanner}>
-              {write.error}
-            </div>
-          ) : null
+        {/* The sidebar Save reports here: always mounted, so its refusal is
+            announced and visible even while the sidebar is collapsed. The KB
+            link and the resolution report inside their own views, so a
+            message never shows over another tab without its context. */}
+        {editWrite.error && (
+          <div role="alert" className={cssStyles.errorBanner}>
+            {editWrite.error}
+          </div>
         )}
         {/* Tabs — real WAI-ARIA tablist: native <button role="tab">s with
             aria-selected, roving tabindex, and arrow/Home/End keyboard nav.

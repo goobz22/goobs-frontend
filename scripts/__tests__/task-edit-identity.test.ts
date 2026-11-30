@@ -1363,3 +1363,86 @@ test('reopening the resolution editor clears the last save message', async () =>
   await click('Edit Resolution')
   expect(allAlerts()).toBe('')
 })
+
+// ---------------------------------------------------------------------------
+// Code review round 10 of goobs-frontend#87.
+// ---------------------------------------------------------------------------
+test('a knowledge-base link sends only the article list, never stale task fields', async () => {
+  const calls: Record<string, unknown>[] = []
+  await mount({
+    ...withKnowledgebase(
+      props(value => {
+        calls.push(value as Record<string, unknown>)
+      })
+    ),
+    // Props the host may not have refreshed: a link must not write them back.
+    teamMemberAssigned: 'Former Owner',
+    nextActionDate: '2026-10-30',
+  })
+  await linkArticleFromKnowledgebaseTab()
+  expect(calls).toEqual([{ articleIds: ['kb-reset'] }])
+})
+
+test('a sidebar Save that links and unlinks articles records each one in the case history', async () => {
+  const history: HistoryEntry[] = []
+  const rotate = { _id: 'kb-rotate', articleTitle: 'Rotate keys' }
+  await mount(
+    withHistory(
+      {
+        ...props(() => {}),
+        knowledgebaseArticleOptions: [article, rotate],
+        knowledgebaseArticles: ['Reset password'],
+        articleIds: ['kb-reset'],
+      },
+      history
+    )
+  )
+  await click('Edit')
+  await choose('KB Articles', 'Rotate keys')
+  await click('Save')
+  expect(history.map(entry => entry.description)).toContain(
+    'Attached knowledge base article: Rotate keys'
+  )
+  await click('Edit')
+  await choose('KB Articles', 'Reset password')
+  await click('Save')
+  expect(history.map(entry => entry.description)).toContain(
+    'Removed knowledge base article: Reset password'
+  )
+  // The same entries the Knowledgebase tab writes for the same change.
+  expect(history.map(entry => entry.updateType)).toEqual(
+    expect.arrayContaining(['knowledgebase_attached', 'knowledgebase_removed'])
+  )
+})
+
+test('a refused article link is shown with its article, never over another tab', async () => {
+  await mount(
+    withKnowledgebase(
+      props(async () => {
+        throw new Error('Link refused')
+      })
+    )
+  )
+  await linkArticleFromKnowledgebaseTab()
+  expect(allAlerts()).toContain('Link refused')
+  await click('Comments')
+  expect(allAlerts()).not.toContain('Link refused')
+  await click('Knowledgebase')
+  expect(allAlerts()).toContain('Link refused')
+})
+
+test('a refused resolution save is shown with the resolution, never over another tab', async () => {
+  await mount(
+    props(async () => {
+      throw new Error('Resolution refused')
+    })
+  )
+  await click('Resolution')
+  await click('+ Add Resolution')
+  await click('Save Resolution')
+  expect(allAlerts()).toContain('Resolution refused')
+  await click('Comments')
+  expect(allAlerts()).not.toContain('Resolution refused')
+  await click('Resolution')
+  expect(allAlerts()).toContain('Resolution refused')
+})

@@ -19,7 +19,10 @@ and authorization remain required and are not established by library tests.
   status/sub-status (`statusForWrite`) and queue, region, topics and articles
   (`fieldsForWrite`). A guess is shown but never saved. A knowledge-base link
   over an article list that is a guess is refused with a message, because
-  the link rewrites that list.
+  the link rewrites that list. A knowledge-base link sends only
+  `{ articleIds }`: no other field rides along, so props the host has not
+  refreshed are never written back over a change made elsewhere (a host
+  keeps every key a payload leaves out).
 - Only fields the user changed become the form's own writes
   (`useEditableField.commit`). An untouched field keeps following the host,
   so a value left out of a write is never displayed as saved.
@@ -35,7 +38,12 @@ and authorization remain required and are not established by library tests.
   their write is pending. Surfaces that write the same task (edit Save, KB
   link, resolution Save) share one `useWriteLock`, so a write from any of
   them blocks the others, but each keeps its own refusal: closing one editor
-  never hides another's. Comment posts and comment edits take a per-task
+  never hides another's. The sidebar Save's refusal is in the always-mounted
+  banner; the KB link's sits with its article and the resolution's with the
+  resolution, so neither shows over another tab without its context.
+- Case history records every field a sidebar Save changed, articles
+  included (one entry per article linked or unlinked, the same entries the
+  Knowledgebase tab writes). Comment posts and comment edits take a per-task
   lock too, so a comment still posting never blocks another task's.
 - A stored sub-status id counts only under its own parent; a stale pair
   falls back to the label, and is left out of a write when nothing
