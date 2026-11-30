@@ -351,6 +351,13 @@ interface ProjectBoardBaseProps {
   rawServices: RawService[]
   rawRegions: RawRegion[]
   rawSeverityLevels: RawSeverityLevel[]
+  /**
+   * Writes a change to the task the detail view shows: `{ _id, ...payload }`,
+   * where the payload is the detail view's PARTIAL update (see
+   * `InlineShowTask`'s `onEdit`). Keep the stored value of every key a
+   * payload leaves out. Without write access the board refuses instead of
+   * calling it.
+   */
   onEdit: (args: { _id: string }) => Promise<void> | void
   /**
    * OPTIONAL since 2026-09-03, matching `InlineShowTask.onDelete?`. A withheld

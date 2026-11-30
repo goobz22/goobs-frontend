@@ -1,7 +1,9 @@
 /**
  * ProjectBoard opens a task in the real InlineShowTask and must forward the
  * task's stored ids, not only its labels: two catalog rows can share a name
- * (code review round 2 of goobs-frontend#87).
+ * (code review round 2 of goobs-frontend#87). The ids show in what the
+ * editor holds, and in what a change writes (a Save leaves an untouched field
+ * out since round 12).
  */
 import { afterAll, afterEach, expect, test } from 'bun:test'
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
@@ -73,6 +75,27 @@ const buttonNamed = (label: string) =>
   Array.from(host!.querySelectorAll('button')).find(
     node => node.textContent?.trim() === label
   )
+const control = (label: string) =>
+  host!.querySelector(`[role="combobox"][aria-label="${label}"]`)
+/** The id the edit control `label` holds: its selected option's id. */
+async function heldId(label: string): Promise<string | null> {
+  await press(control(label))
+  const selected = document.querySelector(
+    '[role="option"][aria-selected="true"]'
+  )
+  const id = selected ? selected.getAttribute('data-option-id') : null
+  await press(control(label))
+  return id
+}
+async function choose(label: string, option: string) {
+  await press(control(label))
+  await press(
+    Array.from(document.querySelectorAll('[role="option"]')).find(
+      node => node.textContent?.trim() === option
+    )
+  )
+}
+const sortedIds = (value: unknown) => [...(value as string[])].sort()
 
 test('the board forwards stored ids, so Save keeps the right same-named rows', async () => {
   const calls: Record<string, unknown>[] = []
@@ -100,6 +123,7 @@ test('the board forwards stored ids, so Save keeps the right same-named rows', a
         rawTopics: [
           { _id: 'topic-1', topic: 'Billing' },
           { _id: 'topic-2', topic: 'Billing' },
+          { _id: 'topic-3', topic: 'Network' },
         ],
         rawQueues: [
           { _id: 'queue-1', queueName: 'Support' },
@@ -108,6 +132,7 @@ test('the board forwards stored ids, so Save keeps the right same-named rows', a
         rawArticles: [
           { _id: 'kb-1', articleTitle: 'Reset password' },
           { _id: 'kb-2', articleTitle: 'Reset password' },
+          { _id: 'kb-3', articleTitle: 'Rotate keys' },
         ],
         rawEmployees: [],
         rawServices: [],
@@ -138,15 +163,23 @@ test('the board forwards stored ids, so Save keeps the right same-named rows', a
   )
   await press(buttonNamed('Manage'))
   await press(buttonNamed('Edit'))
+  // The editor holds the stored rows, not the first same-named ones.
+  expect(await heldId('Status')).toBe('open-2')
+  expect(await heldId('Substatus')).toBe('open-2-ready')
+  expect(await heldId('Queue')).toBe('queue-2')
+  expect(await heldId('Region')).toBe('region-2')
+  // A change writes the stored rows it keeps, for the task the board opened.
+  await choose('Substatus', 'Ready')
+  await choose('Topics', 'Network')
+  await choose('KB Articles', 'Rotate keys')
   await press(buttonNamed('Save'))
   expect(calls[0]).toMatchObject({
+    _id: 'task-duplicates',
     statusId: 'open-2',
     substatusId: 'open-2-ready',
-    articleIds: ['kb-2'],
-    topicIds: ['topic-2'],
-    schedulingQueueId: 'queue-2',
-    regionId: 'region-2',
   })
+  expect(sortedIds(calls[0]?.topicIds)).toEqual(['topic-2', 'topic-3'])
+  expect(sortedIds(calls[0]?.articleIds)).toEqual(['kb-2', 'kb-3'])
   // The saved resolution reaches the Resolution tab.
   await press(buttonNamed('Resolution'))
   expect(host.textContent).toContain('Replaced the igniter')

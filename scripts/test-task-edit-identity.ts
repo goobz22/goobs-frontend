@@ -84,6 +84,12 @@ try {
       [
         'stored IDs, pending refusal and same-ID retry',
         async () => {
+          // A Save writes the fields the user changed (round 12 of #87): the
+          // user picks the sub-status, so the write carries the stored pair.
+          await page
+            .getByRole('combobox', { name: 'Substatus', exact: true })
+            .click()
+          await page.getByRole('option', { name: 'Ready', exact: true }).click()
           await save().click()
           assert.equal(await save().isDisabled(), true)
           assert.equal(await cancel().isDisabled(), true)
@@ -92,16 +98,8 @@ try {
           assert.equal(typeof recorded[0], 'object')
           assert.deepEqual(JSON.parse(JSON.stringify(recorded[0])), {
             ...(board ? { _id: 'task-identity' } : {}),
-            title: 'Identity regression task',
-            description: 'The two parents each have a child named Ready.',
             statusId: 'closed',
             substatusId: 'closed-ready',
-            schedulingQueueId: '',
-            regionId: '',
-            teamMember: '',
-            nextActionDate: '',
-            topicIds: [],
-            articleIds: [],
           })
           await page
             .getByRole('button', { name: 'Refresh task catalog', exact: true })
@@ -141,14 +139,26 @@ try {
         async () => {
           await cancel().click()
           await page.getByRole('button', { name: 'Edit', exact: true }).click()
+          // The reopened editor holds the stored child, not the first 'Ready'.
+          const substatus = page.getByRole('combobox', {
+            name: 'Substatus',
+            exact: true,
+          })
+          await substatus.click()
+          assert.equal(
+            await page
+              .locator('[role="option"][aria-selected="true"]')
+              .getAttribute('data-option-id'),
+            'closed-ready'
+          )
+          await substatus.click()
           await save().click()
           const recorded = await calls()
           assert.equal(recorded.length, 1)
           const payload = recorded[0]
-          assert(
-            payload && typeof payload === 'object' && 'substatusId' in payload
-          )
-          assert.equal(payload.substatusId, 'closed-ready')
+          // Untouched, the status is left out of the write: the host keeps it.
+          assert(payload && typeof payload === 'object')
+          assert.equal('substatusId' in payload, false)
           await page
             .getByRole('button', { name: 'Resolve task write', exact: true })
             .click()

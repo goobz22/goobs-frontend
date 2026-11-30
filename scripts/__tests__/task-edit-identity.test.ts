@@ -85,6 +85,17 @@ function button(label: string): HTMLButtonElement {
 async function click(label: string) {
   await act(async () => button(label).click())
 }
+/** The id the edit control `label` holds: its selected option's id. */
+async function heldId(label: string): Promise<string | null> {
+  await clickElement(editControl(label))
+  const selected = document.querySelector(
+    '[role="option"][aria-selected="true"]'
+  )
+  const id = selected ? selected.getAttribute('data-option-id') : null
+  await clickElement(editControl(label))
+  return id
+}
+const sortedIds = (value: unknown) => [...(value as string[])].sort()
 for (const reverse of [false, true]) {
   test(`real editor retains the stored child independently of catalog order ${reverse}`, async () => {
     const calls: unknown[] = []
@@ -94,10 +105,14 @@ for (const reverse of [false, true]) {
       }, reverse)
     )
     await click('Edit')
+    // The editor holds the stored pair, not the first same-named child.
+    expect(await heldId('Status')).toBe('closed')
+    expect(await heldId('Substatus')).toBe('closed-ready')
     await click('Save')
+    // An untouched status is left out of the write: the host keeps it.
     expect(calls).toHaveLength(1)
-    expect(calls[0]).toHaveProperty('statusId', 'closed')
-    expect(calls[0]).toHaveProperty('substatusId', 'closed-ready')
+    expect(calls[0]).not.toHaveProperty('statusId')
+    expect(calls[0]).not.toHaveProperty('substatusId')
   })
 }
 test('Cancel and reopening retains the actual child instead of the first same-named child', async () => {
@@ -110,8 +125,8 @@ test('Cancel and reopening retains the actual child instead of the first same-na
   await click('Edit')
   await click('Cancel')
   await click('Edit')
-  await click('Save')
-  expect(calls[0]).toHaveProperty('substatusId', 'closed-ready')
+  expect(await heldId('Substatus')).toBe('closed-ready')
+  expect(calls).toEqual([])
 })
 test('real editor stays pending, retains refusal and retries the same identity once', async () => {
   const calls: unknown[] = []
@@ -127,6 +142,7 @@ test('real editor stays pending, retains refusal and retries the same identity o
     })
   )
   await click('Edit')
+  await choose('Substatus', 'Ready')
   await click('Save')
   expect(button('Save').disabled).toBe(true)
   expect(button('Cancel').disabled).toBe(true)
@@ -157,6 +173,9 @@ test('legacy label-only consumers resolve the child within the stored parent', a
   })
   await mount(legacy)
   await click('Edit')
+  expect(await heldId('Status')).toBe('closed')
+  expect(await heldId('Substatus')).toBe('closed-ready')
+  await choose('Substatus', 'Ready')
   await click('Save')
   expect(calls[0]).toHaveProperty('statusId', 'closed')
   expect(calls[0]).toHaveProperty('substatusId', 'closed-ready')
@@ -172,6 +191,9 @@ test('stored raw IDs take precedence when presentation labels are stale', async 
     subStatus: 'Old child label',
   })
   await click('Edit')
+  expect(await heldId('Status')).toBe('closed')
+  expect(await heldId('Substatus')).toBe('closed-ready')
+  await choose('Substatus', 'Ready')
   await click('Save')
   expect(calls[0]).toHaveProperty('statusId', 'closed')
   expect(calls[0]).toHaveProperty('substatusId', 'closed-ready')
@@ -231,10 +253,14 @@ test('an untouched field follows a change made elsewhere while editing; Save nev
     statusId: 'open',
     substatusId: 'open-ready',
   })
+  // The editor follows the record ...
+  expect(await heldId('Substatus')).toBe('open-ready')
   await click('Save')
+  // ... and the untouched status is left out of the write: the old value is
+  // never written back, and the host keeps the new one.
   expect(calls).toHaveLength(1)
-  expect(calls[0]).toHaveProperty('statusId', 'open')
-  expect(calls[0]).toHaveProperty('substatusId', 'open-ready')
+  expect(calls[0]).not.toHaveProperty('statusId')
+  expect(calls[0]).not.toHaveProperty('substatusId')
   expect(caseUpdates.filter(u => u.updateType === 'status_change')).toEqual([])
 })
 
@@ -478,6 +504,9 @@ test('an empty stored status id falls back to the status label, like a missing o
     substatusId: '',
   })
   await click('Edit')
+  expect(await heldId('Status')).toBe('closed')
+  expect(await heldId('Substatus')).toBe('closed-ready')
+  await choose('Substatus', 'Ready')
   await click('Save')
   expect(calls[0]).toHaveProperty('statusId', 'closed')
   expect(calls[0]).toHaveProperty('substatusId', 'closed-ready')
@@ -492,12 +521,14 @@ test('stored ids decide which same-named article, topic, queue and region the ta
     knowledgebaseArticleOptions: [
       { _id: 'kb-1', articleTitle: 'Reset password' },
       { _id: 'kb-2', articleTitle: 'Reset password' },
+      { _id: 'kb-3', articleTitle: 'Rotate keys' },
     ],
     knowledgebaseArticles: ['Reset password'],
     articleIds: ['kb-2'],
     topicOptions: [
       { _id: 'topic-1', topic: 'Billing' },
       { _id: 'topic-2', topic: 'Billing' },
+      { _id: 'topic-3', topic: 'Network' },
     ],
     topics: ['Billing'],
     topicIds: ['topic-2'],
@@ -515,13 +546,14 @@ test('stored ids decide which same-named article, topic, queue and region the ta
     regionId: 'region-2',
   })
   await click('Edit')
+  expect(await heldId('Queue')).toBe('queue-2')
+  expect(await heldId('Region')).toBe('region-2')
+  // A change to a list keeps the stored row, not the first same-named one.
+  await choose('Topics', 'Network')
+  await choose('KB Articles', 'Rotate keys')
   await click('Save')
-  expect(calls[0]).toMatchObject({
-    articleIds: ['kb-2'],
-    topicIds: ['topic-2'],
-    schedulingQueueId: 'queue-2',
-    regionId: 'region-2',
-  })
+  expect(sortedIds(calls[0]?.topicIds)).toEqual(['topic-2', 'topic-3'])
+  expect(sortedIds(calls[0]?.articleIds)).toEqual(['kb-2', 'kb-3'])
 })
 
 // Code review round 3 of goobs-frontend#87.
@@ -531,16 +563,25 @@ test('empty stored topic and article id lists fall back to the labels', async ()
     ...props(value => {
       calls.push(value as Record<string, unknown>)
     }),
-    topicOptions: [{ _id: 'topic-1', topic: 'Billing' }],
+    topicOptions: [
+      { _id: 'topic-1', topic: 'Billing' },
+      { _id: 'topic-3', topic: 'Network' },
+    ],
     topics: ['Billing'],
     topicIds: [],
-    knowledgebaseArticleOptions: [article],
+    knowledgebaseArticleOptions: [
+      article,
+      { _id: 'kb-rotate', articleTitle: 'Rotate keys' },
+    ],
     knowledgebaseArticles: ['Reset password'],
     articleIds: [],
   })
   await click('Edit')
+  await choose('Topics', 'Network')
+  await choose('KB Articles', 'Rotate keys')
   await click('Save')
-  expect(calls[0]).toMatchObject({ topicIds: ['topic-1'], articleIds: ['kb-reset'] })
+  expect(sortedIds(calls[0]?.topicIds)).toEqual(['topic-1', 'topic-3'])
+  expect(sortedIds(calls[0]?.articleIds)).toEqual(['kb-reset', 'kb-rotate'])
 })
 
 test('a label-only status that names two parents is never cleared by an unrelated save', async () => {
@@ -583,13 +624,17 @@ test('a host refresh that lands while a save is pending wins over the value the 
   }
   await mount(base)
   await click('Edit')
+  await choose('Region', 'East')
   await click('Save')
+  expect(calls[0]).toHaveProperty('regionId', 'region-1')
   // Another user moves the task to West; the host refreshes mid-write.
   await rerender({ ...base, region: 'West', regionId: 'region-2' })
   await act(async () => finish!())
   await click('Edit')
+  expect(await heldId('Region')).toBe('region-2')
   await click('Save')
-  expect(calls[1]).toHaveProperty('regionId', 'region-2')
+  // The form's write lost to the newer value: it is not re-sent as its own.
+  expect(calls[1]).not.toHaveProperty('regionId')
 })
 
 // ---------------------------------------------------------------------------
@@ -629,9 +674,12 @@ test('a write that settles after the form moved to another task never lands on t
   await rerender({ ...first, taskId: 'ticket-other', taskTitle: 'Other task' })
   expect(button('Edit').disabled).toBe(false)
   await act(async () => finish!())
+  // The other task's link never becomes this task's own write: not shown,
+  // and not re-sent with this task's next Save.
+  expect(sidebarValue('KB Articles')).not.toBe('Reset password')
   await click('Edit')
   await click('Save')
-  expect(calls[1]).toHaveProperty('articleIds', [])
+  expect(calls[1]).not.toHaveProperty('articleIds')
 })
 
 test('a refusal that settles after the form moved to another task is not shown on that task', async () => {
@@ -1122,9 +1170,13 @@ test('a stored sub-status of another parent is never written back beside this pa
     substatusId: 'closed-ready',
   })
   await click('Edit')
+  // The editor holds no sub-status under Open: the stale child is not
+  // offered as this parent's, and a status write never carries it.
+  expect(await heldId('Substatus')).not.toBe('closed-ready')
+  await choose('Status', 'Open')
   await click('Save')
   expect(calls[0]).toHaveProperty('statusId', 'open')
-  expect(calls[0]).not.toHaveProperty('substatusId')
+  expect(calls[0]?.substatusId).not.toBe('closed-ready')
 })
 
 test('storedTaskStatusPair accepts a stored sub-status only under its own parent', async () => {
@@ -1135,15 +1187,32 @@ test('storedTaskStatusPair accepts a stored sub-status only under its own parent
   // Mismatched id, a label that resolves under the parent: the label wins.
   expect(
     storedTaskStatusPair({ ...base, statusId: 'open', substatusId: 'closed-ready' })
-  ).toMatchObject({ statusId: 'open', substatusId: 'open-ready', substatusUnresolved: false })
-  // Mismatched id, no label: named but unidentified, so left out of writes.
+  ).toEqual({ statusId: 'open', substatusId: 'open-ready' })
+  // Mismatched id, no label: nothing identifies it.
   expect(
     storedTaskStatusPair({ ...base, subStatus: '', statusId: 'open', substatusId: 'closed-ready' })
-  ).toMatchObject({ substatusId: '', substatusUnresolved: true })
+  ).toEqual({ statusId: 'open', substatusId: '' })
   // A matching id is kept.
   expect(
     storedTaskStatusPair({ ...base, statusId: 'closed', substatusId: 'closed-ready' })
-  ).toMatchObject({ substatusId: 'closed-ready', substatusUnresolved: false })
+  ).toEqual({ statusId: 'closed', substatusId: 'closed-ready' })
+})
+
+// Code review round 12 of goobs-frontend#87: a stored status id the catalog
+// does not have counts as no id, like a stale sub-status id.
+test('storedTaskStatusPair falls back to the label for a status id the catalog does not have', async () => {
+  const { storedTaskStatusPair } = await import(
+    '../../src/components/ProjectBoard/utils/storedTaskStatusPair'
+  )
+  expect(
+    storedTaskStatusPair({
+      statuses,
+      subStatuses: children,
+      status: 'Open',
+      subStatus: 'Ready',
+      statusId: 'deleted-id',
+    })
+  ).toEqual({ statusId: 'open', substatusId: 'open-ready' })
 })
 
 test("history names a value this form cleared as None, not the host's stale label", async () => {
@@ -1513,4 +1582,65 @@ test('a Save that leaves an ambiguous topic list alone still saves the rest', as
   expect(calls).toHaveLength(1)
   expect(calls[0]).toHaveProperty('regionId', 'region-west')
   expect(calls[0]).not.toHaveProperty('topicIds')
+})
+
+// ---------------------------------------------------------------------------
+// Code review round 12 of goobs-frontend#87: a sidebar Save writes what the
+// user changed (and the form's own writes the host has not shown yet), never
+// an untouched field: the props may lag a change made elsewhere, which a
+// stored value sent back would undo. Title and description have no editor
+// here, so they are never written by it.
+// ---------------------------------------------------------------------------
+test('a Save that changes only the region writes only the region, never a stale assignee or title', async () => {
+  const calls: Record<string, unknown>[] = []
+  await mount({
+    ...props(value => {
+      calls.push(value as Record<string, unknown>)
+    }),
+    // What this form was handed. Elsewhere the task has been reassigned and
+    // renamed since; the props have not caught up.
+    teamMemberAssigned: 'Ann',
+    nextActionDate: '2026-11-01',
+    regionOptions: [{ _id: 'region-west', regionName: 'West' }],
+  })
+  await click('Edit')
+  await choose('Region', 'West')
+  await click('Save')
+  expect(calls).toEqual([{ regionId: 'region-west' }])
+})
+
+test("a Save re-sends the form's own earlier write the host has not shown yet", async () => {
+  const calls: Record<string, unknown>[] = []
+  await mount({
+    ...props(value => {
+      calls.push(value as Record<string, unknown>)
+    }),
+    regionOptions: [
+      { _id: 'region-east', regionName: 'East' },
+      { _id: 'region-west', regionName: 'West' },
+    ],
+    schedulingQueueOptions: [{ _id: 'queue-1', queueName: 'Support' }],
+  })
+  await click('Edit')
+  await choose('Region', 'West')
+  await click('Save')
+  // The host has not refreshed. A host that fills a left-out key from its
+  // own (lagging) copy would undo the region, so the next Save carries it.
+  await click('Edit')
+  await choose('Queue', 'Support')
+  await click('Save')
+  expect(calls[1]).toEqual({ regionId: 'region-west', schedulingQueueId: 'queue-1' })
+})
+
+test('a customer Save writes nothing: a customer has no editor here', async () => {
+  const calls: Record<string, unknown>[] = []
+  await mount({
+    ...props(value => {
+      calls.push(value as Record<string, unknown>)
+    }),
+    variant: 'customer',
+  })
+  await click('Edit')
+  await click('Save')
+  expect(calls).toEqual([{}])
 })

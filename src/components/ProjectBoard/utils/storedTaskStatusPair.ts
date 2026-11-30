@@ -2,17 +2,16 @@
  * Stored IDs take precedence. Legacy labels resolve only within one parent.
  * An empty stored id is no id: hosts send '' for "not set" (a customer-created
  * task starts with statusId ''), so it falls back to the label like a missing
- * one.
+ * one. So does a stored status id the catalog does not have (a deleted
+ * status): the editor could not show it.
  *
  * A stored sub-status id counts only under its own parent: a stale pair (the
  * id belongs to another status) is never shown or written back beside this
  * parent. It falls back to the label, like a missing id.
  *
- * `statusUnresolved` / `substatusUnresolved` say the host NAMED a status (or
- * sub-status, by label or by a stale id) that no stored id or unique label
- * identifies, for example two parents share the label. The task has one, but
- * this form cannot say which: a write must leave that field out rather than
- * send '' and clear it.
+ * A label no stored id backs and that names no row, or several, resolves to
+ * '': nothing identifies it. The form writes a status only when the user
+ * chose one, so an unresolved status is never cleared by an unrelated save.
  */
 export function storedTaskStatusPair(args: {
   statusId?: string
@@ -24,12 +23,13 @@ export function storedTaskStatusPair(args: {
 }): {
   statusId: string
   substatusId: string
-  statusUnresolved: boolean
-  substatusUnresolved: boolean
 } {
   const parents = args.statuses.filter(row => row.status === args.status)
+  const storedParent = args.statusId
+    ? args.statuses.find(row => row._id === args.statusId)
+    : undefined
   const statusId =
-    args.statusId || (parents.length === 1 ? parents[0]!._id : '')
+    storedParent?._id ?? (parents.length === 1 ? parents[0]!._id : '')
   const storedChild = args.substatusId
     ? args.subStatuses.find(
         row => row._id === args.substatusId && row.statusId === statusId
@@ -40,11 +40,5 @@ export function storedTaskStatusPair(args: {
   )
   const substatusId =
     storedChild?._id ?? (children.length === 1 ? children[0]!._id : '')
-  return {
-    statusId,
-    substatusId,
-    statusUnresolved: !statusId && Boolean(args.status),
-    substatusUnresolved:
-      !substatusId && (Boolean(args.subStatus) || Boolean(args.substatusId)),
-  }
+  return { statusId, substatusId }
 }

@@ -14,10 +14,14 @@ and authorization remain required and are not established by library tests.
 
 ## Writes never guess, and a save shows only what it wrote
 
-- A field the host passed as labels only (no id) is written only when each
-  label names exactly one catalog row, or when the user changed that field:
-  status/sub-status (`statusForWrite`) and queue, region, topics and articles
-  (`fieldsForWrite`). A guess is shown but never saved. A knowledge-base link
+- Every `onEdit` payload is a partial update; the host keeps every key it
+  leaves out. A sidebar Save sends only the fields the user changed, plus
+  each one holding the form's own write the host has not shown yet (a host
+  that fills a left-out key from a lagging copy would undo it)
+  (`fieldsForWrite`). An untouched field is never written: neither a value
+  the props have not refreshed, which would undo a change made elsewhere, nor
+  a guess from labels. Title and description have no editor here and are
+  never sent; a customer's Save sends `{}`. A knowledge-base link
   over an article list that is a guess is refused with a message, because
   the link rewrites that list. A topic or article list built from a label
   that names several catalog rows holds every such row, so a sidebar Save

@@ -115,6 +115,19 @@ export interface InlineShowTaskProps {
   serviceId: string
   /** Task-record permission. Independent note/meeting capabilities stay handler-gated. */
   taskAccess: 'read' | 'write'
+  /**
+   * Writes a change to the task. Every payload is a PARTIAL update: it holds
+   * only the keys this write is about, and the host must keep the stored
+   * value of every key it leaves out (never blank it). A sidebar Save sends
+   * the fields the user changed, plus each one holding this form's own write
+   * the host has not shown yet (`statusId`/`substatusId`,
+   * `schedulingQueueId`, `regionId`, `teamMember`, `nextActionDate`,
+   * `topicIds`, `articleIds`); a knowledge-base link sends `{ articleIds }`;
+   * the resolution save sends the four `resolution*` fields. Title and
+   * description have no editor here and are never sent. Resolve when the
+   * write is saved; reject (or throw) to refuse it, and the form keeps the
+   * draft and shows the error.
+   */
   onEdit: (updatedData: any) => Promise<void> | void
   /**
    * OPTIONAL since 2026-09-03. A withheld handler renders NO Delete control —
