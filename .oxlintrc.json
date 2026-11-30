@@ -93,12 +93,7 @@
     "out/**",
     "build/**",
     "next-env.d.ts",
-    "src/**/*.d.ts",
-    "src/**/*.d.ts.map",
-    "public/**",
-    "src/data/**/*",
-    "fix-explicit-any.ts",
-    "scripts/**"
+    "public/**"
   ],
   "rules": {
     "no-array-constructor": "error",
