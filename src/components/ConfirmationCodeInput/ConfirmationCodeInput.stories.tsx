@@ -570,9 +570,13 @@ export const FormBoundValidationError: Story = {
     const firstCell = canvas.getByRole('textbox', { name: /digit 1 of 6/i })
     const lastCell = canvas.getByRole('textbox', { name: /digit 6 of 6/i })
 
-    // Pre-submit: no engine error yet, so no invalid state is exposed.
+    // Pre-submit: no engine error yet, so no invalid state and no error
+    // message. (The Form's own status region is an empty role="alert", mounted
+    // ahead of time so a later message is announced: no alert carries text.)
     await expect(firstCell).not.toHaveAttribute('aria-invalid', 'true')
-    await expect(canvas.queryByRole('alert')).toBeNull()
+    await expect(
+      canvas.queryAllByRole('alert').filter(node => node.textContent?.trim())
+    ).toHaveLength(0)
 
     // Submit the empty form → the engine validates and reports the error.
     await userEvent.click(canvas.getByRole('button', { name: /verify code/i }))
@@ -582,7 +586,14 @@ export const FormBoundValidationError: Story = {
     await expect(lastCell).toHaveAttribute('aria-invalid', 'true')
 
     // A visible, linked error message identifies WHAT is wrong (WCAG 3.3.1)…
-    const alert = await canvas.findByRole('alert')
+    // (the field's alert, beside the Form's status region)
+    const alert = await waitFor(() => {
+      const found = canvas
+        .getAllByRole('alert')
+        .find(node => node.textContent?.includes('Enter all 6 digits'))
+      if (!found) throw new Error('the field error alert is not shown yet')
+      return found
+    })
     await expect(alert).toHaveTextContent(
       'Enter all 6 digits of the confirmation code.'
     )

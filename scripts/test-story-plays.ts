@@ -10,7 +10,8 @@
  * part of a check; only a handful of severity, attribution and contrast
  * stories ran, through their own scripts. A play that went stale or caught a
  * regression failed silently. This runs every one, and reds on any failure,
- * a page error, or a play that hangs (30 s).
+ * a page error, or a play that hangs (30 s). A story that declares a viewport
+ * (globals.viewport) runs at that size, as the Storybook toolbar applies it.
  *
  * Usage: bun scripts/test-story-plays.ts [path filter]
  *   e.g. bun scripts/test-story-plays.ts Popover
@@ -21,6 +22,8 @@ import { browserFixture, fixtureImport } from './browser-fixture'
 
 const ROOT = resolve(import.meta.dir, '..')
 const HANG_MS = 30_000
+/** The canvas size for a story that declares no viewport. */
+const DEFAULT_VIEWPORT = { width: 1280, height: 900 }
 const filter = process.argv[2]
 
 function listStories(dir: string): string[] {
@@ -42,6 +45,7 @@ const fixture = await browserFixture(
   [
     `import { composeStories, setProjectAnnotations } from ${fixtureImport('node_modules/@storybook/react/dist/index.js')}`,
     `import preview from ${fixtureImport('.storybook/preview.tsx')}`,
+    `import { MINIMAL_VIEWPORTS } from ${fixtureImport('node_modules/storybook/dist/viewport/index.js')}`,
     ...files.map(
       (file, index) => `import * as file${index} from ${fixtureImport(file)}`
     ),
@@ -52,13 +56,30 @@ const fixture = await browserFixture(
     `  .filter(([, story]) => typeof story.play === 'function')`,
     `  .map(([name, story]) => ({ id: files[fileIndex] + ':' + name, story })))`,
     `window.__stories = all.map(entry => entry.id)`,
+    // A story's declared viewport (globals.viewport, Storybook 9+), resolved
+    // against its viewport options over Storybook's defaults, the way the
+    // Storybook toolbar applies it: a key, or '{width}-{height}' in px.
+    `const pixels = size => /^\\d+(px)?$/.test(String(size)) ? parseInt(size, 10) : null`,
+    `window.__viewports = all.map(({ id, story }) => {`,
+    `  const global = story.globals?.viewport`,
+    `  const state = typeof global === 'string' ? { value: global } : global`,
+    `  if (!state?.value) return null`,
+    `  const options = { ...MINIMAL_VIEWPORTS, ...story.parameters?.viewport?.options }`,
+    `  const [w, h] = options[state.value]`,
+    `    ? [options[state.value].styles.width, options[state.value].styles.height]`,
+    `    : state.value.split('-')`,
+    `  const size = [pixels(w), pixels(h)]`,
+    `  if (size.includes(null)) throw new Error(id + ': viewport ' + JSON.stringify(state.value) + ' does not resolve to pixel sizes')`,
+    `  const [width, height] = state.isRotated ? [size[1], size[0]] : size`,
+    `  return { width, height }`,
+    `})`,
     `const pick = all[Number(new URLSearchParams(location.search).get('story') ?? -1)]`,
     `if (pick) window.__run = () => Promise.race([`,
     `  pick.story.run({ canvasElement: document.getElementById('root') }).then(() => 'ok'),`,
     `  new Promise(done => setTimeout(() => done('hung for ${HANG_MS / 1000} s'), ${HANG_MS})),`,
     `]).catch(error => 'play rejected: ' + String((error && error.message) || error).slice(0, 1500))`,
   ].join('\n'),
-  { viewport: { width: 1280, height: 900 } }
+  { viewport: DEFAULT_VIEWPORT }
 )
 
 const failures: string[] = []
@@ -67,10 +88,15 @@ let finished = false
 try {
   await fixture.page.goto(fixture.url + '/')
   ids = (await fixture.page.evaluate('window.__stories')) as string[]
+  const viewports = (await fixture.page.evaluate('window.__viewports')) as ({
+    width: number
+    height: number
+  } | null)[]
   for (const [index, id] of ids.entries()) {
     const before = fixture.errors.length
     let outcome: string
     try {
+      await fixture.page.setViewportSize(viewports[index] ?? DEFAULT_VIEWPORT)
       await fixture.page.goto(`${fixture.url}/?story=${index}`)
       outcome = String(await fixture.page.evaluate('window.__run()'))
     } catch (error) {

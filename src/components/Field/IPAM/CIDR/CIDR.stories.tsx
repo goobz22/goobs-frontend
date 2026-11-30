@@ -352,7 +352,8 @@ export const KeyboardSteppersAndLiveReadout: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
-    const input = canvas.getByRole('textbox', { name: 'CIDR' })
+    // A stepped numeric input: role="spinbutton" with its value and bounds.
+    const input = canvas.getByRole('spinbutton', { name: 'CIDR' })
     const increase = canvas.getByRole('button', { name: 'Increase CIDR' })
 
     // The recomputing readout is a polite status live region.

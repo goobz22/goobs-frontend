@@ -410,6 +410,12 @@ export const ReducedMotionAnimations: Story = {
     }
     expect(reducedMotionRules.length).toBeGreaterThan(0)
 
+    // Read the parsed declarations, not cssText: browsers serialize the
+    // `animation: none` shorthand as its full longhand, so a cssText match on
+    // "animation: none" never sees it.
+    const animationOff = (rule: CSSStyleRule): boolean =>
+      rule.style.animationName === 'none'
+
     // Every movement variant (slides + fadeIn) must be neutralised to
     // `animation: none` under reduced motion so no transform entrance runs.
     for (const cls of movementClasses) {
@@ -417,7 +423,7 @@ export const ReducedMotionAnimations: Story = {
         rule =>
           typeof rule.selectorText === 'string' &&
           rule.selectorText.includes(cls) &&
-          /animation:\s*none/i.test(rule.cssText)
+          animationOff(rule)
       )
       expect(guarded).toBe(true)
     }
@@ -428,8 +434,8 @@ export const ReducedMotionAnimations: Story = {
       rule =>
         typeof rule.selectorText === 'string' &&
         rule.selectorText.includes(fadeOutClass) &&
-        /animation:\s*none/i.test(rule.cssText) &&
-        /opacity:\s*0/i.test(rule.cssText)
+        animationOff(rule) &&
+        rule.style.opacity === '0'
     )
     expect(fadeOutGuarded).toBe(true)
 

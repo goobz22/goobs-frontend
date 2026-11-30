@@ -267,7 +267,8 @@ export const LightTheme: Story = {
     const canvas = within(canvasElement)
 
     // Switch: bound boolean starts false, click flips it through the engine.
-    const switchInput = canvas.getByRole('checkbox', {
+    // A switch exposes role="switch" (on its native checkbox input).
+    const switchInput = canvas.getByRole('switch', {
       name: /enable notifications/i,
     })
     await expect(switchInput).not.toBeChecked()

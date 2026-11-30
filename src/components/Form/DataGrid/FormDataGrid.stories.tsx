@@ -296,7 +296,8 @@ export const DismissibleErrorAlert: Story = {
         'Failed to sync 1 employee record — retry or dismiss'
       )
     ).toBeVisible()
-    await userEvent.click(canvas.getByRole('button', { name: '✕' }))
+    // The ✕ glyph is decorative: the button's accessible name is "Close".
+    await userEvent.click(canvas.getByRole('button', { name: 'Close' }))
     // The Alert defers onClose by 200ms (fade-out) before invoking it.
     await waitFor(() => expect(args.alert?.onClose).toHaveBeenCalled())
   },

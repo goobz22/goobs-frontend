@@ -786,7 +786,9 @@ export const AddTaskSanitizesArticleFields: Story = {
       })
     )
     // The dSIH'd field value is sanitized: formatting kept, script vectors gone.
-    const bold = canvas.getByText('KBKEEPBOLD')
+    // (The value renders through the lazily loaded RichHtmlPreview, so wait
+    // for it past the "Loading preview…" fallback.)
+    const bold = await canvas.findByText('KBKEEPBOLD')
     await expect(bold.tagName).toBe('B')
     const field = bold.parentElement as HTMLElement
     await expect(field.querySelector('script')).toBeNull()

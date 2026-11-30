@@ -50,7 +50,7 @@ jobs:
       - name: Install browser for runtime regressions
         run: bunx playwright install --with-deps chromium
 
-      - name: Component browser regressions and severity Storybook interactions
+      - name: Component browser regressions and every story play function
         run: bun run test:browser
 
       - name: Build Storybook
