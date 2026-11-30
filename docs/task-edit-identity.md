@@ -16,7 +16,8 @@ library tests.
 ## Writes never guess, and a save shows only what it wrote
 
 - Every `onEdit` payload is a partial update; the host keeps every key it
-  leaves out. A sidebar Save sends only the fields the user changed, plus
+  leaves out. A sidebar Save sends only the fields the user changed (a field
+  put back to its stored value is not changed), plus
   each one holding the form's own write the host has not shown yet (a host
   that fills a left-out key from a lagging copy would undo it)
   (`fieldsForWrite`). An untouched field is never written: neither a value
@@ -65,7 +66,9 @@ library tests.
   lock too, so a comment still posting never blocks another task's.
 - A stored sub-status id counts only under its own parent; a stale pair
   falls back to the label, and is left out of a write when nothing
-  identifies it.
+  identifies it. A stored queue or region id the catalog no longer has is
+  offered in the editor under the host's name, so the editor shows what the
+  sidebar shows; the id stays the field's value.
 - Per-task UI state follows the task: a host that keeps the form mounted and
   switches records gets every editor closed and the last task's drafts,
   selections and searches dropped. The resolution is a record field too:
