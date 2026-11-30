@@ -4103,9 +4103,10 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
               </p>
             ) : (
               filteredKbArticles.map(article => {
-                const isLinked = knowledgebaseArticles.includes(
-                  article.articleTitle
-                )
+                // By id, like the Linked section and the Link button: a
+                // title can name two articles, and this form's own link
+                // shows before the host's labels refresh.
+                const isLinked = linkedArticleIds.includes(article._id)
                 return (
                   <div
                     key={article._id}
@@ -4186,7 +4187,9 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 <button
                   data-action="edit"
                   onClick={() => {
-                    // The editor opens on the saved resolution.
+                    // The editor opens on the saved resolution, with no
+                    // message left from the last save (like every editor).
+                    resolutionWrite.setError(null)
                     resolutionField.reset()
                     setIsEditingResolution(true)
                   }}

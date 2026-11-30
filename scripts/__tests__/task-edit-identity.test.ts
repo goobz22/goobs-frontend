@@ -1310,3 +1310,56 @@ test('a comment edit still saving on one task never blocks an edit on another', 
   await click('Save')
   expect(edited).toEqual(['comment-1', 'comment-2'])
 })
+
+// ---------------------------------------------------------------------------
+// Code review round 9 of goobs-frontend#87.
+// ---------------------------------------------------------------------------
+/** The All Articles grid cards marked linked (the Linked section carries no data-linked). */
+const linkedGridCards = (title: string) =>
+  Array.from(
+    host!.querySelectorAll(`[data-linked="true"][aria-label^="View article: ${title}"]`)
+  )
+
+test('the article grid shows a link the form just saved, before the host refreshes', async () => {
+  await mount(withKnowledgebase(props(() => {})))
+  await linkArticleFromKnowledgebaseTab()
+  await act(async () => buttonContaining('Back to Articles').click())
+  // The Linked section and the grid agree: the article is linked.
+  expect(host!.textContent).toContain('Linked Articles (1)')
+  expect(linkedGridCards('Reset password')).toHaveLength(1)
+})
+
+test('the article grid marks only the linked one of two same-titled articles', async () => {
+  await mount({
+    ...props(() => {}),
+    knowledgebaseArticleOptions: [
+      { _id: 'kb-1', articleTitle: 'Setup' },
+      { _id: 'kb-2', articleTitle: 'Setup' },
+    ],
+    knowledgebaseArticles: ['Setup'],
+    articleIds: ['kb-2'],
+  })
+  await click('Knowledgebase (1)')
+  const cards = linkedGridCards('Setup')
+  expect(cards).toHaveLength(1)
+  // The marked card is the linked one: opening it offers Unlink.
+  await clickElement(cards[0] ?? null)
+  expect(buttonContaining('Unlink from Case')).toBeTruthy()
+})
+
+test('reopening the resolution editor clears the last save message', async () => {
+  await mount({
+    ...props(() => {}),
+    onCaseUpdate: () => {
+      throw new Error('history service down')
+    },
+  })
+  await click('Resolution')
+  await click('+ Add Resolution')
+  typeInto('#resolution-writeup', 'Restarted service')
+  await act(async () => {})
+  await click('Save Resolution')
+  expect(allAlerts()).toContain('history service down')
+  await click('Edit Resolution')
+  expect(allAlerts()).toBe('')
+})

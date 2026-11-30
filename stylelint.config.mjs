@@ -18,8 +18,9 @@
  *   - severity hex #ef4444 / #f59e0b / #22c55e    -> var(--goobs-danger) /
  *     var(--goobs-warn) / var(--goobs-success) (+ their -bg / -border tokens).
  *
- * src/styles/global.css is EXEMPT below because it is the single source of
- * truth that defines every one of these literals.
+ * Only this token-literal rule is turned off for src/styles/global.css (the
+ * override below), because it is the single source of truth that defines
+ * every one of these literals. Every other rule still lints global.css.
  */
 
 const disallowedValuePatterns = [
