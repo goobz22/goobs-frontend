@@ -17,7 +17,7 @@ import { chromium, type Browser, type Page } from 'playwright'
 import type axe from 'axe-core'
 import type { AxeResults } from 'axe-core'
 import { readFileSync, writeFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import http from 'node:http'
 
@@ -88,9 +88,15 @@ const MIME: Record<string, string> = {
 function serveStatic(): Promise<{ server: http.Server; port: number }> {
   const server = http.createServer((req, res) => {
     const [rawPath = '/'] = (req.url ?? '/').split('?')
-    const urlPath = decodeURIComponent(rawPath)
-    const filePath = join(STATIC_DIR, urlPath === '/' ? 'index.html' : urlPath)
     try {
+      const urlPath = decodeURIComponent(rawPath)
+      // A request names a file of the static build only: a `..` that
+      // climbs out of it is not found (CodeQL js/path-injection on PR #87).
+      const filePath = resolve(
+        STATIC_DIR,
+        `.${urlPath === '/' ? '/index.html' : urlPath}`
+      )
+      if (!filePath.startsWith(STATIC_DIR + sep)) throw new Error('outside')
       const body = readFileSync(filePath)
       const ext = filePath.slice(filePath.lastIndexOf('.'))
       // The static build is immutable for the lifetime of a sweep — let the

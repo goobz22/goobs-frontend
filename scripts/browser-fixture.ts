@@ -5,8 +5,26 @@ import { chromium } from 'playwright'
 import { scratchDir } from './scratch'
 
 const root = resolve(import.meta.dir, '..')
+// JSON quoting alone leaves `<`, `>` and the line separators U+2028 and U+2029
+// raw in generated code; they are escaped too, so no file name can end the
+// string or the script it sits in (CodeQL js/bad-code-sanitization, PR #87).
+const UNSAFE_IN_CODE: Record<string, string> = {
+  '<': '\\u003C',
+  '>': '\\u003E',
+  '\b': '\\b',
+  '\f': '\\f',
+  '\n': '\\n',
+  '\r': '\\r',
+  '\t': '\\t',
+  '\0': '\\0',
+  '\u2028': '\\u2028',
+  '\u2029': '\\u2029',
+}
 export const fixtureImport = (path: string) =>
-  JSON.stringify(resolve(root, path).replaceAll('\\', '/'))
+  JSON.stringify(resolve(root, path).replaceAll('\\', '/')).replace(
+    /[<>\b\f\n\r\t\0\u2028\u2029]/g,
+    char => UNSAFE_IN_CODE[char] ?? char
+  )
 
 export interface BrowserFixtureOptions {
   /** The page's viewport; Playwright's default (1280x720) when omitted. */
