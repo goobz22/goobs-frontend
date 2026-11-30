@@ -52,8 +52,8 @@ function RichTextEditor({
   // value) reset `innerHTML` and dropped the caret at the start, so each
   // character typed after the first landed there (code review round 21 of
   // goobs-frontend#87). Later values reach it through the effect below, which
-  // keeps the caret.
-  const [initialHtml] = useState(() => sanitizeHtml(value))
+  // keeps the caret. Sanitized at the sink below, like every rendered value.
+  const [initialValue] = useState(value)
   useEffect(() => {
     // The value is HTML by design (contentEditable output), so it must be
     // rendered as HTML — but it is sanitized at this seam so a loaded/pasted
@@ -178,7 +178,7 @@ function RichTextEditor({
           // value is rendered as HTML (rich-text by design) but sanitized here
           // so injected script can never execute from a loaded editor value.
           // Only the first value: later ones go through the effect above.
-          dangerouslySetInnerHTML={{ __html: initialHtml }}
+          dangerouslySetInnerHTML={{ __html: sanitizeHtml(initialValue) }}
         />
       </div>
     </div>
