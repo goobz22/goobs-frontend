@@ -19,13 +19,22 @@ and authorization remain required and are not established by library tests.
   status/sub-status (`statusForWrite`) and queue, region, topics and articles
   (`fieldsForWrite`). A guess is shown but never saved. A knowledge-base link
   over an article list that is a guess is refused with a message, because
-  the link rewrites that list. A knowledge-base link sends only
+  the link rewrites that list. A topic or article list built from a label
+  that names several catalog rows holds every such row, so a sidebar Save
+  that changed it is refused too, with its draft kept: saving it would add
+  rows the task may not have. (A label that names no row is left out of the
+  list; the editor shows the list a change writes, and history records the
+  label's removal.) A knowledge-base link sends only
   `{ articleIds }`: no other field rides along, so props the host has not
   refreshed are never written back over a change made elsewhere (a host
   keeps every key a payload leaves out).
 - Only fields the user changed become the form's own writes
   (`useEditableField.commit`). An untouched field keeps following the host,
-  so a value left out of a write is never displayed as saved.
+  so a value left out of a write is never displayed as saved. A host value
+  that is one of the form's own writes coming back is the host catching up:
+  writes made after it stay shown and stored. Only a value that is not one of
+  them (someone else's edit, an optimistic or normalised value) is newer: it
+  replaces the form's write and wins over a write still pending.
 - An own write that cleared a field shows as cleared ("Not set"), never the
   host's previous label. Case history names a cleared value "None" and an id
   the catalog cannot name "Unknown"; a previous value from the host that the
