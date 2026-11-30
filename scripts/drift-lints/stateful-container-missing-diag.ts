@@ -25,11 +25,17 @@ import type { DriftFile, DriftInstance, DriftLint } from '../lint-drift'
  * index.tsx = an exported top-level anchor):
  *   - stateHooks = useState + useReducer summed across the WHOLE dir subtree.
  *   - hasEmitDiag = `emitDiag` called ANYWHERE in the dir subtree.
- *   - pureInput  = the component's OWN index.tsx emits `data-field-name` (it IS
- *                  a field — instrumented via the field-binding / FieldShell
- *                  diag beacon, NOT via component.state). A container that merely
- *                  EMBEDS fields (DataGrid's editable cells emit data-field-name
- *                  only in subfiles) is NOT a pure input.
+ *   - pureInput  = the component's OWN index.tsx gives itself a field identity
+ *                  (it IS a field — instrumented via the field-binding /
+ *                  FieldShell diag beacon, NOT via component.state): a call to
+ *                  the identity home (`fieldIdentity(` / `innerControlIdentity(`,
+ *                  Field/Shell/identity.ts, the only place a root's identity
+ *                  may come from since code review round 14 of
+ *                  goobs-frontend#87) or, in selftest snippets, a literal
+ *                  `data-field-name`. A container that merely EMBEDS fields
+ *                  (DataGrid's editable cells, only in subfiles) is NOT a pure
+ *                  input. (Reading only the literal reclassified ComplexTextEditor
+ *                  and TransferList as containers the day they moved to the home.)
  * INSTANCE iff: stateHooks >= 4 AND !hasEmitDiag AND !pureInput.
  *
  * Deliberately CONSERVATIVE (false positives are poison): the `pureInput` filter
@@ -91,7 +97,8 @@ function blankComments(text: string): string {
 
 const STATE_HOOK = /\buseState\s*[<(]|\buseReducer\s*[<(]/g
 const EMIT_DIAG = /\bemitDiag\b/
-const FIELD_NAME = /data-field-name/
+const FIELD_IDENTITY =
+  /data-field-name|\b(?:fieldIdentity|innerControlIdentity)\s*\(/
 /** immediate child of src/components — the top-level component boundary */
 const COMPONENT = /^src\/components\/([^/]+)\//
 
@@ -159,7 +166,7 @@ const lint: DriftLint = {
       if (g.indexText === undefined) continue // no exported top-level anchor
       if (g.stateHooks < 4) continue // not a container
       if (g.hasEmitDiag) continue // already instrumented
-      if (FIELD_NAME.test(g.indexText)) continue // pure input (field-bound) — out of scope
+      if (FIELD_IDENTITY.test(g.indexText)) continue // pure input (field-bound) — out of scope
       const name = key.startsWith('src/components/')
         ? key.slice('src/components/'.length)
         : key
@@ -212,6 +219,16 @@ const lint: DriftLint = {
         '  const [d, setD] = useState(null)\n' +
         '  const [e, setE] = useState(0)\n' +
         '  return <div data-field-name={name}>{a}{b}{String(c)}{d}{e}{setA}{setB}{setC}{setD}{setE}</div>\n' +
+        '}',
+      // Pure input through the identity home (Field/Shell/identity.ts, the only
+      // place a field root's identity may come from since code review round 14
+      // of goobs-frontend#87): the spread call IS the field binding.
+      'function Picker({ name, dataFieldName }: { name: string; dataFieldName?: string }) {\n' +
+        "  const [a, setA] = useState('')\n" +
+        '  const [b, setB] = useState(0)\n' +
+        '  const [c, setC] = useState(false)\n' +
+        '  const [d, setD] = useState(null)\n' +
+        '  return <div {...fieldIdentity(name, dataFieldName)}>{a}{b}{String(c)}{d}{setA}{setB}{setC}{setD}</div>\n' +
         '}',
       // Below the container threshold: only 3 hooks.
       'function Small() {\n' +
