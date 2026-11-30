@@ -18,11 +18,12 @@
  *   - severity hex #ef4444 / #f59e0b / #22c55e    -> var(--goobs-danger) /
  *     var(--goobs-warn) / var(--goobs-success) (+ their -bg / -border tokens).
  *
- * The token-literal rule's scope (the override below) is every stylesheet
- * EXCEPT src/styles/global.css, because that file is the single source of
- * truth that defines every one of these literals. That is scope, not a
- * disable: no override turns a rule off (scripts/lint-no-suppressions.ts reds
- * on a file-scoped null), and every other rule still lints global.css.
+ * The token-literal rule (the override below) covers every stylesheet,
+ * src/styles/global.css included: that file defines each literal as a
+ * --goobs-* custom property, which the rule does not guard, so the token
+ * definitions pass and a raw literal in a guarded property there still reds.
+ * No file is exempt from any rule: no override turns a rule off
+ * (scripts/lint-no-suppressions.ts reds on a file-scoped null or false).
  */
 
 const disallowedValuePatterns = [
@@ -62,15 +63,17 @@ const config = {
     'storybook-static/**',
     // Build output only. Every authored stylesheet is linted: no file or
     // directory is exempt (the old "in-flight" directory list was removed
-    // once its tokenization landed, and global.css is scoped below).
+    // once its tokenization landed; global.css gets every rule too).
   ],
   overrides: [
     {
-      // The token CONSUMERS: every stylesheet except global.css, which is the
-      // single source of truth that DEFINES each forbidden literal (the
-      // --goobs-* token declarations). The negated glob is the rule's scope,
-      // not a disable; every other rule still lints global.css.
-      files: ['src/**/*.css', '!src/styles/global.css'],
+      // Every stylesheet, global.css included. global.css DEFINES each literal
+      // as a --goobs-* custom property, and a custom property is not one of
+      // the guarded properties, so the definitions pass while a raw literal in
+      // a real `color:` / `box-shadow:` there still reds. (A negated glob
+      // cannot carve a file out here: stylelint ORs the `files` list, so
+      // '!x' matches every OTHER file and x still matches 'src/**/*.css'.)
+      files: ['src/**/*.css'],
       rules: {
         'declaration-property-value-disallowed-list': [
           guardedProperties.reduce((acc, property) => {

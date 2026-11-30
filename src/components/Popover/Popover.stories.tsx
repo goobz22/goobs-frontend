@@ -996,7 +996,7 @@ export const ContainerFocusTrap: Story = {
  *
  * The fix writes the override as the `--popover-transition` CUSTOM PROPERTY;
  * `Popover.module.css` reads `transition: var(--popover-transition)`, so the
- * @media `transition: none` rule can still win. This play step asserts the DOM
+ * `@media` `transition: none` rule can still win. This play step asserts the DOM
  * consequence a media query cannot be asserted from directly: the open surface
  * carries NO inline `transition` property (so the @media rule is free to win)
  * and the override lives on the custom property. Fails first if the override

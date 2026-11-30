@@ -1,7 +1,7 @@
 /**
  * @fileoverview Storybook stories for the ConfirmationCodeInput component.
  */
-import { useState } from 'react'
+import { useState, type ComponentProps } from 'react'
 import type { Meta, StoryObj } from '@storybook/nextjs'
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test'
 import { z } from 'zod'
@@ -594,6 +594,47 @@ export const FormBoundValidationError: Story = {
 }
 
 /**
+ * Stateful wrapper so Verify drives a real input→success transition
+ * (Storybook args are static, so the flip must live in component state).
+ */
+function SuccessTransitionRender(
+  args: ComponentProps<typeof ConfirmationCodeInput>
+) {
+  const [verified, setVerified] = useState(false)
+  return (
+    <div
+      style={{
+        backgroundColor: '#f8fafc',
+        minHeight: '100vh',
+        padding: '2rem',
+        margin: 0,
+        boxSizing: 'border-box',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+    >
+      <div style={{ maxWidth: '400px', width: '100%' }}>
+        <div
+          style={{ marginBottom: '1rem', fontSize: '14px', color: '#475569' }}
+        >
+          <strong>Success Transition:</strong> Clicking Verify flips the view
+          from the code inputs to the success confirmation — the live region
+          announces &quot;Verification Successful&quot; and focus moves to the
+          remaining control rather than dropping to the page body.
+        </div>
+        <ConfirmationCodeInput
+          {...args}
+          value="123456"
+          showSuccessState={verified}
+          onVerify={() => setVerified(true)}
+        />
+      </div>
+    </div>
+  )
+}
+
+/**
  * Input → success TRANSITION (WCAG 4.1.3 Status Messages, 2.4.3 Focus Order).
  * Every other success story mounts directly with `showSuccessState: true`, so
  * the actual transition code path is never exercised. Here a stateful wrapper
@@ -614,42 +655,7 @@ export const FormBoundValidationError: Story = {
  * focus-order fix — a future edit that reverts either fails this story first.
  */
 export const SuccessTransition: Story = {
-  render: args => {
-    // Stateful wrapper so Verify drives a real input→success transition
-    // (Storybook args are static, so the flip must live in component state).
-    const [verified, setVerified] = useState(false)
-    return (
-      <div
-        style={{
-          backgroundColor: '#f8fafc',
-          minHeight: '100vh',
-          padding: '2rem',
-          margin: 0,
-          boxSizing: 'border-box',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        <div style={{ maxWidth: '400px', width: '100%' }}>
-          <div
-            style={{ marginBottom: '1rem', fontSize: '14px', color: '#475569' }}
-          >
-            <strong>Success Transition:</strong> Clicking Verify flips the view
-            from the code inputs to the success confirmation — the live region
-            announces &quot;Verification Successful&quot; and focus moves to the
-            remaining control rather than dropping to the page body.
-          </div>
-          <ConfirmationCodeInput
-            {...args}
-            value="123456"
-            showSuccessState={verified}
-            onVerify={() => setVerified(true)}
-          />
-        </div>
-      </div>
-    )
-  },
+  render: args => <SuccessTransitionRender {...args} />,
   args: {
     ...commonArgs,
     isValid: true,
