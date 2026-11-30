@@ -531,6 +531,12 @@ const sameResolution = (a: ResolutionValues, b: ResolutionValues) =>
 
 const AMBIGUOUS_ARTICLE_LINKS =
   "This task's knowledge-base articles are named by titles that match no article or more than one article, so its links cannot be changed here."
+// The sidebar Save's refusals for a list built from a label that names
+// several catalog rows (see listNamedAmbiguously).
+const AMBIGUOUS_TOPICS =
+  "This task's topics are named by a label that matches more than one topic, so they cannot be changed here."
+const AMBIGUOUS_ARTICLES =
+  "This task's knowledge-base articles are named by a title that matches more than one article, so they cannot be changed here."
 
 export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
   taskId,
@@ -969,6 +975,29 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
       knowledgebaseArticles,
       knowledgebaseArticleOptions.map(a => a.articleTitle)
     )
+  // A list built from a label that names several catalog rows holds every
+  // such row, and nothing says which one the task has: a change to that list
+  // would save the rows it does not have, so it cannot be changed here. (A
+  // label that names no row is left out of the list: the editor shows the list
+  // a change writes, and the case history records the label's removal.)
+  const listNamedAmbiguously = (
+    labels: readonly string[],
+    names: readonly string[]
+  ) => labels.some(label => names.filter(name => name === label).length > 1)
+  const topicsAmbiguous =
+    !storedTopicIds?.length &&
+    !topicsField.ownWrite &&
+    listNamedAmbiguously(
+      topics,
+      topicOptions.map(t => t.topic)
+    )
+  const articlesAmbiguous =
+    !storedArticleIds?.length &&
+    !articlesField.ownWrite &&
+    listNamedAmbiguously(
+      knowledgebaseArticles,
+      knowledgebaseArticleOptions.map(a => a.articleTitle)
+    )
   type TaskFieldValues = {
     status: { statusId: string; substatusId: string }
     queueId: string
@@ -1395,6 +1424,16 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
       nextActionDate: nextActionDateField.dirty,
       topicIds: topicsField.dirty,
       articleIds: articlesField.dirty,
+    }
+    // A changed list that holds rows guessed from a shared name is refused,
+    // and the draft is kept (see listNamedAmbiguously).
+    if (fieldsSent && changed.topicIds && topicsAmbiguous) {
+      editWrite.setError(AMBIGUOUS_TOPICS)
+      return
+    }
+    if (fieldsSent && changed.articleIds && articlesAmbiguous) {
+      editWrite.setError(AMBIGUOUS_ARTICLES)
+      return
     }
     // History compares what was sent with what was stored BEFORE this write
     // (the committed value, else the props), never with lagging props or a

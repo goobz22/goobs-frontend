@@ -1446,3 +1446,71 @@ test('a refused resolution save is shown with the resolution, never over another
   await click('Resolution')
   expect(allAlerts()).toContain('Resolution refused')
 })
+
+// ---------------------------------------------------------------------------
+// Code review round 11 of goobs-frontend#87: a list built from a label that
+// names several catalog rows holds every such row, and the form cannot tell
+// which one the task has. A change to it would save rows the task never had,
+// so it is refused, like the Knowledgebase tab's link over a guessed list.
+// ---------------------------------------------------------------------------
+test('a topic change over a label that names several topics is refused, not saved with the guess', async () => {
+  const calls: unknown[] = []
+  await mount({
+    ...props(value => {
+      calls.push(value)
+    }),
+    topicOptions: [
+      { _id: 'topic-1', topic: 'Billing' },
+      { _id: 'topic-2', topic: 'Billing' },
+      { _id: 'topic-3', topic: 'Network' },
+    ],
+    topics: ['Billing'],
+  })
+  await click('Edit')
+  await choose('Topics', 'Network')
+  await click('Save')
+  // Saved, it would tag the task with topic-2, a Billing topic it never had.
+  expect(calls).toEqual([])
+  expect(alertText()).toContain('more than one topic')
+})
+
+test('an article change over a title that names several articles is refused, not saved with the guess', async () => {
+  const calls: unknown[] = []
+  await mount({
+    ...props(value => {
+      calls.push(value)
+    }),
+    knowledgebaseArticleOptions: [
+      article,
+      { _id: 'kb-reset-2', articleTitle: 'Reset password' },
+      { _id: 'kb-rotate', articleTitle: 'Rotate keys' },
+    ],
+    knowledgebaseArticles: ['Reset password'],
+  })
+  await click('Edit')
+  await choose('KB Articles', 'Rotate keys')
+  await click('Save')
+  expect(calls).toEqual([])
+  expect(alertText()).toContain('more than one article')
+})
+
+test('a Save that leaves an ambiguous topic list alone still saves the rest', async () => {
+  const calls: Record<string, unknown>[] = []
+  await mount({
+    ...props(value => {
+      calls.push(value as Record<string, unknown>)
+    }),
+    topicOptions: [
+      { _id: 'topic-1', topic: 'Billing' },
+      { _id: 'topic-2', topic: 'Billing' },
+    ],
+    topics: ['Billing'],
+    regionOptions: [{ _id: 'region-west', regionName: 'West' }],
+  })
+  await click('Edit')
+  await choose('Region', 'West')
+  await click('Save')
+  expect(calls).toHaveLength(1)
+  expect(calls[0]).toHaveProperty('regionId', 'region-west')
+  expect(calls[0]).not.toHaveProperty('topicIds')
+})
