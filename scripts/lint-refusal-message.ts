@@ -22,6 +22,10 @@
  *   `raised`, `failure`, `exception`, `loadError`, `saveError`), whose typing
  *   may live elsewhere (a prop typed `Error`, as DataGrid's was).
  *
+ * The name heuristic is deliberate: a value named like an error is presumed
+ * raised, and its words reach the user through refusalMessage. Comment lines
+ * (trimmed text starting with `//`, `/*` or `*`) are prose and never count.
+ *
  * Usage: bun scripts/lint-refusal-message.ts [--selftest]
  */
 import assert from 'node:assert/strict'
@@ -60,8 +64,14 @@ const raisedToText = (name: string) =>
     String.raw`\b${name}${MESSAGE_READ}|\bString\(\s*${name}\s*\)|\$\{\s*${name}\s*\}`
   )
 
+/** A comment line: its trimmed text starts with `//`, `/*` or `*`. */
+const COMMENT_LINE = /^\s*(?:\/\/|\/\*|\*)/
+
 export function findHandRolledMessages(source: string): number[] {
-  const lines = source.split(/\r?\n/)
+  // Comment lines are blanked, not dropped, so every hit keeps its line.
+  const lines = source
+    .split(/\r?\n/)
+    .map(line => (COMMENT_LINE.test(line) ? '' : line))
   const hits = new Set<number>()
   lines.forEach((line, index) => {
     const window = lines.slice(index, index + WINDOW + 1).join('\n')
@@ -125,8 +135,19 @@ function selftest(): void {
     "save().catch(err => report(refusalMessage(err, 'Try again.')))",
     'message: alert.message,',
     'errors[path] = issue.message',
+    // Comment lines are prose, not reads.
+    '/**\n * Never render `error.message` raw: an empty one says nothing.\n * The same goes for err.message and e?.message.\n */',
+    "  // error.message can be '' — hence refusalMessage",
+    '/* raised.message is never read here */',
   ].join('\n')
   assert.deepEqual(findHandRolledMessages(clean), [])
+  // A comment line keeps its line number, and the code after it still counts.
+  assert.deepEqual(
+    findHandRolledMessages(
+      '// error.message in a comment\n * err.message in a JSDoc\nsetError(error.message)'
+    ),
+    [3]
+  )
   console.log(
     `lint-refusal-message selftest: ${planted.length} planted hand-rolled reads detected; clean input passes`
   )
