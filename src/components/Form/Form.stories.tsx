@@ -589,6 +589,27 @@ const CcSchema = z.object({ name: z.string().min(1) })
 const onCcSubmit = fn()
 
 /**
+ * Resolves once the Form's native check has reported `control` invalid (its
+ * `invalid` event): the positive signal that a submit was blocked. The block
+ * is decided synchronously, before the engine runs, so asserting "not
+ * submitted" after it never races a late submit (code review round 18 of
+ * goobs-frontend#87: the stories waited a fixed 50 ms instead).
+ */
+const reportedInvalid = async (
+  control: HTMLElement,
+  act: () => Promise<void>
+) => {
+  const reported = fn()
+  control.addEventListener('invalid', reported)
+  try {
+    await act()
+    await waitFor(() => expect(reported).toHaveBeenCalled())
+  } finally {
+    control.removeEventListener('invalid', reported)
+  }
+}
+
+/**
  * The engine validates the schema's fields; a native control the schema does
  * not own keeps the browser's constraint validation. `<form noValidate>` hands
  * bound fields to the engine (code review round 10), so the Form checks the
@@ -624,20 +645,17 @@ export const UnboundNativeConstraint: Story = {
     const canvas = within(canvasElement)
     const send = canvas.getByRole('button', { name: /send/i })
     const cc = canvas.getByRole('textbox', { name: /cc email/i })
-    const settle = () => new Promise(resolve => setTimeout(resolve, 50))
     await userEvent.type(canvas.getByRole('textbox', { name: /^name/i }), 'Ada')
 
     // The schema is satisfied, but the unbound required email is empty: the
     // browser's check reports it (focusing it) and nothing is submitted.
-    await userEvent.click(send)
-    await settle()
+    await reportedInvalid(cc, () => userEvent.click(send))
     await expect(onCcSubmit).not.toHaveBeenCalled()
     await expect(cc).toHaveFocus()
 
     // Not an email: still blocked.
     await userEvent.type(cc, 'not-an-email')
-    await userEvent.click(send)
-    await settle()
+    await reportedInvalid(cc, () => userEvent.click(send))
     await expect(onCcSubmit).not.toHaveBeenCalled()
 
     // A valid email: the engine runs and submits the schema's values.
@@ -801,13 +819,11 @@ export const UnboundGoobsField: Story = {
     const canvas = within(canvasElement)
     const save = canvas.getByRole('button', { name: /save/i })
     const nickname = canvas.getByRole('textbox', { name: /nickname/i })
-    const settle = () => new Promise(resolve => setTimeout(resolve, 50))
     await userEvent.type(canvas.getByRole('textbox', { name: /^name/i }), 'Ada')
 
     // The schema is satisfied, but the required nickname is empty: the
     // browser's check reports it (focusing it) and nothing is submitted.
-    await userEvent.click(save)
-    await settle()
+    await reportedInvalid(nickname, () => userEvent.click(save))
     await expect(onNicknameSubmit).not.toHaveBeenCalled()
     await expect(nickname).toHaveFocus()
 
@@ -873,11 +889,9 @@ export const BoundNativeConstraint: Story = {
     const canvas = within(canvasElement)
     const send = canvas.getByRole('button', { name: /send/i })
     const email = canvas.getByRole('textbox', { name: /email/i })
-    const settle = () => new Promise(resolve => setTimeout(resolve, 50))
     await userEvent.type(email, 'abc')
-    await userEvent.click(send)
-    await settle()
     // The schema accepts any string; the browser's email check still blocks.
+    await reportedInvalid(email, () => userEvent.click(send))
     await expect(onBoundEmailSubmit).not.toHaveBeenCalled()
     await expect(email).toHaveFocus()
     await userEvent.clear(email)
@@ -888,6 +902,8 @@ export const BoundNativeConstraint: Story = {
         expect.objectContaining({ email: 'ada@example.com' })
       )
     )
+    // The blocked attempt never submitted, late or not.
+    await expect(onBoundEmailSubmit).toHaveBeenCalledTimes(1)
   },
 }
 
@@ -922,10 +938,11 @@ export const DraftSkipsNativeConstraints: Story = {
   play: async ({ canvasElement }) => {
     onDraftSubmit.mockClear()
     const canvas = within(canvasElement)
-    const settle = () => new Promise(resolve => setTimeout(resolve, 50))
+    const replyTo = canvas.getByRole('textbox', { name: /reply-to email/i })
     // Send: the empty required email blocks the submit.
-    await userEvent.click(canvas.getByRole('button', { name: 'Send' }))
-    await settle()
+    await reportedInvalid(replyTo, () =>
+      userEvent.click(canvas.getByRole('button', { name: 'Send' }))
+    )
     await expect(onDraftSubmit).not.toHaveBeenCalled()
     // Save draft: formNoValidate skips the native check; the schema passes.
     await userEvent.click(canvas.getByRole('button', { name: 'Save draft' }))
