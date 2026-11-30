@@ -41,12 +41,11 @@ import {
   readdirSync,
   writeFileSync,
 } from 'node:fs'
-import { join, relative, resolve } from 'node:path'
+import { join, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { scratchDir } from './scratch'
 
 const ROOT = resolve(import.meta.dir, '..')
-const SCAN_ROOTS = ['src', 'scripts', '.storybook', '.design-sync', 'fonts']
 const SKIP_DIRS = new Set(['node_modules', 'dist', 'storybook-static', '.next'])
 const EXTENSIONS = /\.(?:tsx?|jsx?|mjs|cjs|css)$/
 export const BULK_SUPPRESSION_FILES = ['oxlint', 'stylelint', 'eslint'].map(
@@ -86,19 +85,21 @@ export function findSuppressions(source: string): Finding[] {
   return findings
 }
 
-function listFiles(dir: string): string[] {
-  let entries
-  try {
-    entries = readdirSync(dir, { withFileTypes: true })
-  } catch {
-    return []
-  }
-  return entries.flatMap(entry => {
-    const path = join(dir, entry.name)
-    if (entry.isDirectory())
-      return SKIP_DIRS.has(entry.name) ? [] : listFiles(path)
-    return EXTENSIONS.test(entry.name) ? [path] : []
-  })
+/**
+ * The files the directive scan reads: every tracked or new (untracked, not
+ * ignored) file with a scanned extension, outside generated directories. From
+ * git, never a hand-kept folder list, which missed any new top-level folder
+ * (code review round 23 of goobs-frontend#87).
+ */
+export function scannedFiles(root: string): string[] {
+  return trackedFiles(root, ['--cached', '--others', '--exclude-standard'])
+    .filter(
+      path =>
+        EXTENSIONS.test(path) &&
+        !path.split('/').some(part => SKIP_DIRS.has(part))
+    )
+    .map(path => join(root, path))
+    .filter(path => existsSync(path))
 }
 
 // ── Linter-config carve-outs ────────────────────────────────────────────────
@@ -805,8 +806,45 @@ async function selftest(): Promise<void> {
       unreadable.includes('fonts/f.css stylelint: no stylelint run in "lint:all"'),
     `a gate whose coverage cannot be read reds: ${unreadable.join(' | ')}`
   )
+  // The directive scan reads every tracked or new file outside generated
+  // directories, from git: a fixed folder list missed any new top-level
+  // folder (code review round 23 of goobs-frontend#87).
+  let scanned: string[]
+  {
+    using folder = scratchDir('lint-no-suppressions-scan-')
+    const dir = folder.path
+    const files: Record<string, string> = {
+      'tools/new.ts': 'export {}\n',
+      'src/a.ts': 'export {}\n',
+      'vite.config.ts': 'export default {}\n',
+      'notes.md': '# not code\n',
+      'storybook-static/bundle.js': 'export {}\n',
+      'dist/out.js': 'export {}\n',
+      'gen/made.ts': 'export {}\n',
+      '.gitignore': 'gen/\n',
+    }
+    for (const [name, body] of Object.entries(files)) {
+      mkdirSync(join(dir, name, '..'), { recursive: true })
+      writeFileSync(join(dir, name), body)
+    }
+    execFileSync('git', ['init', '-q'], { cwd: dir })
+    // vite.config.ts stays untracked: a new file is scanned before its commit.
+    execFileSync(
+      'git',
+      ['add', 'tools/new.ts', 'src/a.ts', 'storybook-static/bundle.js', 'dist/out.js', '.gitignore'],
+      { cwd: dir }
+    )
+    scanned = scannedFiles(dir)
+      .map(path => relative(dir, path).split(sep).join('/'))
+      .sort()
+  }
+  assert.deepEqual(
+    scanned,
+    ['src/a.ts', 'tools/new.ts', 'vite.config.ts'],
+    `the scan reads every authored file, new folders and new files included, and no generated or ignored one: ${scanned.join(', ')}`
+  )
   console.log(
-    `lint-no-suppressions selftest: ${planted.length} planted directives, ${BULK_SUPPRESSION_FILES.length} planted bulk-suppression files, ${oxlintHits.length} oxlint + ${stylelintHits.length} stylelint override disables, ${onDisk.findings.length} on-disk config hits across ${onDisk.configs.length} planted configs, and ${narrow.length} narrow-target + ${ignored.length} ignored + ${unreadable.length} unreadable lint-coverage gaps detected; clean input passes`
+    `lint-no-suppressions selftest: ${planted.length} planted directives, ${BULK_SUPPRESSION_FILES.length} planted bulk-suppression files, ${oxlintHits.length} oxlint + ${stylelintHits.length} stylelint override disables, ${onDisk.findings.length} on-disk config hits across ${onDisk.configs.length} planted configs, and ${narrow.length} narrow-target + ${ignored.length} ignored + ${unreadable.length} unreadable lint-coverage gaps detected; the scan read ${scanned.length} authored files of 7 planted; clean input passes`
   )
 }
 
@@ -814,13 +852,7 @@ if (import.meta.main) {
   if (process.argv.includes('--selftest')) {
     await selftest()
   } else {
-    const rootFiles = readdirSync(ROOT, { withFileTypes: true })
-      .filter(entry => entry.isFile() && EXTENSIONS.test(entry.name))
-      .map(entry => join(ROOT, entry.name))
-    const files = [
-      ...rootFiles,
-      ...SCAN_ROOTS.flatMap(root => listFiles(join(ROOT, root))),
-    ]
+    const files = scannedFiles(ROOT)
     let count = 0
     for (const name of findBulkSuppressionFiles(ROOT)) {
       console.error(
@@ -854,7 +886,7 @@ if (import.meta.main) {
       count++
     }
     console.log(
-      `lint-no-suppressions: ${count} suppressions across ${files.length} files (repo root, ${SCAN_ROOTS.join(', ')}) + ${configs.length} linter configs (${configs.join(', ')}) + ${BULK_SUPPRESSION_FILES.length} bulk-suppression file names + lint coverage of ${Object.entries(coverage.checked).map(([tool, n]) => `${n} tracked ${tool} file(s)`).join(' and ')} through ${gate.runs.length} "${GATE_SCRIPT}" linter run(s)`
+      `lint-no-suppressions: ${count} suppressions across ${files.length} files (every tracked or new file outside generated directories) + ${configs.length} linter configs (${configs.join(', ')}) + ${BULK_SUPPRESSION_FILES.length} bulk-suppression file names + lint coverage of ${Object.entries(coverage.checked).map(([tool, n]) => `${n} tracked ${tool} file(s)`).join(' and ')} through ${gate.runs.length} "${GATE_SCRIPT}" linter run(s)`
     )
     process.exitCode = count ? 1 : 0
   }
