@@ -31,9 +31,11 @@
  * shows), and the stored image keeps its proportions on a pad of another
  * shape, with any ink waiting for it scaled the same way. A capture never
  * moves or shrinks the signature: when every new stroke lies on the stored
- * image, the capture is that image's placement at its own pixel size (no
- * letterbox bars baked in, and the next repaint puts it back exactly there);
- * ink beyond it makes the whole pad the new signature. A field disabled
+ * image, the capture is that image's placement in its own shape, at no less
+ * than the pad's resolution (no letterbox bars baked in, new ink never
+ * downsampled, and the next repaint puts it back exactly there); ink that
+ * reaches beyond it, a dot on its edge included, makes the whole pad the new
+ * signature. A field disabled
  * mid-stroke, or while a capture waits, captures nothing: the uncaptured ink
  * is dropped.
  */
@@ -283,30 +285,54 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
       base.top <= 1 &&
       base.right >= box.width - 1 &&
       base.bottom >= box.height - 1
+    // Ink is each point plus the pen's reach (half its width, the same at
+    // every pad size): a point on the stored image whose ink crosses its edge
+    // would be cut by a crop, so it counts as ink beyond the image.
+    const reach = PEN_WIDTH / 2
     let inkBeyondBase = false
     for (const stroke of strokesRef.current) {
       const fit = containFit(stroke.box, box)
       for (const point of stroke.points) {
         const x = fit.x + point.x * fit.scale
         const y = fit.y + point.y * fit.scale
-        if (x < base.left || x > base.right || y < base.top || y > base.bottom)
+        if (
+          x - reach < base.left ||
+          x + reach > base.right ||
+          y - reach < base.top ||
+          y + reach > base.bottom
+        )
           inkBeyondBase = true
       }
     }
     let dataUrl = ''
     if (!fillsPad && !inkBeyondBase) {
-      // Every new stroke lies on the stored image: keep exactly its placement,
-      // at its own pixel size, so the letterbox bars are never baked in and a
-      // repaint puts it back where it was (it keeps its shape, so contain-fit
-      // places it identically).
+      // Every new stroke's ink lies on the stored image: keep exactly its
+      // placement, so the letterbox bars are never baked in and a repaint
+      // puts it back where it was. The crop is a whole multiple of the
+      // stored image's own pixel size, so it keeps that shape exactly
+      // (contain-fit places it identically), and the smallest multiple that
+      // holds every device pixel of the region, so new ink is never
+      // downsampled into a small stored image.
       const scale = canvas.width / box.width
       const sx = base.left * scale
       const sy = base.top * scale
       const sw = (base.right - base.left) * scale
       const sh = (base.bottom - base.top) * scale
       const crop = document.createElement('canvas')
-      crop.width = Math.max(1, Math.round(base.natural?.width ?? sw))
-      crop.height = Math.max(1, Math.round(base.natural?.height ?? sh))
+      const natural = base.natural
+      if (natural) {
+        // The epsilon keeps float noise (4.0000000001) from adding a step.
+        const multiple = Math.max(
+          1,
+          Math.ceil(sw / natural.width - 1e-9),
+          Math.ceil(sh / natural.height - 1e-9)
+        )
+        crop.width = natural.width * multiple
+        crop.height = natural.height * multiple
+      } else {
+        crop.width = Math.max(1, Math.round(sw))
+        crop.height = Math.max(1, Math.round(sh))
+      }
       const cropCtx = crop.getContext('2d')
       if (cropCtx) {
         cropCtx.drawImage(canvas, sx, sy, sw, sh, 0, 0, crop.width, crop.height)

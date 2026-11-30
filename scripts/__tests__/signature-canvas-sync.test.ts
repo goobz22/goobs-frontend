@@ -731,3 +731,48 @@ test('a capture waiting for a decoding image never fires once the field is disab
   expect(emitted).toEqual([])
   expect(canvasContext().layers).toEqual([SAVED])
 })
+
+// ---------------------------------------------------------------------------
+// Code review round 8 of goobs-frontend#87.
+// ---------------------------------------------------------------------------
+test('ink at the edge of the stored signature is never cut off by the capture', async () => {
+  await wideSignatureOnPad(noop)
+  // The stored image spans y 25..75. A tap one pixel inside its top edge
+  // leaves a dot whose ink reaches past that edge, so cropping to the image
+  // would cut it: the whole pad is captured instead.
+  await pointer('pointerdown', 100, 26)
+  await pointer('pointerup', 100, 26)
+  expect(captureSizes.at(-1)).toEqual([200, 100])
+})
+
+test('ink drawn on a small stored signature keeps the pad resolution', async () => {
+  const own = Object.getOwnPropertyDescriptor(window, 'devicePixelRatio')
+  Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 2 })
+  try {
+    box.width = 200
+    box.height = 100
+    await render({ label: 'Signature', value: SAVED, onChange: noop })
+    for (const image of pendingImages) {
+      image.naturalWidth = 100
+      image.naturalHeight = 25
+    }
+    await flushImages()
+    await pointer('pointerdown', 50, 40)
+    await pointer('pointermove', 60, 45)
+    await pointer('pointerup', 60, 45)
+    // The image sits at 200x50 CSS px, 400x100 device px: the capture keeps
+    // every device pixel of the new ink, in the stored image's shape ...
+    expect(captureSizes.at(-1)).toEqual([400, 100])
+    // ... so a repaint still puts it back where it was drawn.
+    await resize()
+    for (const image of pendingImages) {
+      image.naturalWidth = 400
+      image.naturalHeight = 100
+    }
+    await flushImages()
+    expect(canvasContext().drawn.at(-1)).toEqual({ x: 0, y: 25, width: 200, height: 50 })
+  } finally {
+    if (own) Object.defineProperty(window, 'devicePixelRatio', own)
+    else Reflect.deleteProperty(window, 'devicePixelRatio')
+  }
+})
