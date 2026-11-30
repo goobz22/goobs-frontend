@@ -1,0 +1,98 @@
+/**
+ * A host value that is this form's own earlier write coming back is the host
+ * catching up, not a newer value (code review round 11 of goobs-frontend#87).
+ *
+ * The user saves queue A, then queue B. While B is pending, the host's
+ * refresh after A lands. useEditableField took any host change as newer than
+ * a pending write, so B's commit was dropped: the form showed A although B
+ * was saved, and the next unrelated Save wrote A back over B. A value that is
+ * not one of this form's writes (someone else's edit) still wins.
+ */
+import { afterAll, afterEach, expect, test } from 'bun:test'
+import { GlobalRegistrator } from '@happy-dom/global-registrator'
+GlobalRegistrator.register()
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+const { act, createElement } = await import('react')
+const { createRoot } = await import('react-dom/client')
+const { useEditableField } =
+  await import('../../src/components/ProjectBoard/forms/ShowTask/useEditableField')
+type Field = ReturnType<typeof useEditableField<string>>
+
+let host: HTMLDivElement | undefined
+let root: ReturnType<typeof createRoot> | undefined
+let field: Field | undefined
+afterEach(() => {
+  if (root) act(() => root!.unmount())
+  host?.remove()
+  root = undefined
+  host = undefined
+  field = undefined
+})
+afterAll(async () => GlobalRegistrator.unregister())
+
+function Probe({ stored }: { stored: string }) {
+  field = useEditableField(stored, 'task-1')
+  return null
+}
+/** Render with the host's value for the field. */
+async function hostHas(stored: string) {
+  if (!host) {
+    host = document.createElement('div')
+    document.body.appendChild(host)
+    root = createRoot(host)
+  }
+  await act(async () => root!.render(createElement(Probe, { stored })))
+}
+/** A write of `value` that started at `since` succeeded. */
+async function committed(value: string, since: Field['writeStart']) {
+  await act(async () => field!.commit(value, { since }))
+}
+
+test("the host catching up on the form's first save does not undo its second", async () => {
+  await hostHas('queue-x')
+  const startA = field!.writeStart
+  await committed('queue-a', startA)
+  const startB = field!.writeStart
+  // B is pending when the host's refresh after A lands.
+  await hostHas('queue-a')
+  expect(field!.stored).toBe('queue-a')
+  await committed('queue-b', startB)
+  expect(field!.stored).toBe('queue-b')
+  expect(field!.ownWrite).toBe(true)
+  // Then the host catches up on B.
+  await hostHas('queue-b')
+  expect(field!.stored).toBe('queue-b')
+  expect(field!.ownWrite).toBe(false)
+})
+
+test("an older own write coming back never hides the form's newer one", async () => {
+  await hostHas('queue-x')
+  await committed('queue-a', field!.writeStart)
+  await committed('queue-b', field!.writeStart)
+  await hostHas('queue-a')
+  expect(field!.stored).toBe('queue-b')
+  expect(field!.ownWrite).toBe(true)
+})
+
+test("someone else's value that lands while a write is pending still wins", async () => {
+  await hostHas('queue-x')
+  await committed('queue-a', field!.writeStart)
+  const startB = field!.writeStart
+  // Another user moves the task to queue Y while B is pending.
+  await hostHas('queue-y')
+  await committed('queue-b', startB)
+  expect(field!.stored).toBe('queue-y')
+  expect(field!.ownWrite).toBe(false)
+})
+
+test('a value that is not one of the form’s writes ends the catch-up: a later echo is newer', async () => {
+  await hostHas('queue-x')
+  await committed('queue-a', field!.writeStart)
+  const startB = field!.writeStart
+  // Someone else's edit lands, then the host shows A again (their edit was
+  // reverted, or A was set again elsewhere): neither is this form's catch-up.
+  await hostHas('queue-y')
+  await hostHas('queue-a')
+  await committed('queue-b', startB)
+  expect(field!.stored).toBe('queue-a')
+})

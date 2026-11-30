@@ -17,8 +17,10 @@ import { useCallback, useState } from 'react'
  * - `dirty`: whether the user has an unsaved draft.
  *
  * A new record (`recordId`) drops both the draft and the committed value. A
- * prop change keeps the user's draft (their explicit intent), and drops a
- * committed value.
+ * prop change keeps the user's draft (their explicit intent). A props value
+ * that is one of this form's own writes coming back is the host catching up:
+ * writes made after it stay committed. Any other props value is newer than
+ * this form's writes and drops the committed value.
  *
  * `same` compares two props values. Derived values that are rebuilt on every
  * render (an id list) need a content comparison, or every render would look
@@ -27,10 +29,13 @@ import { useCallback, useState } from 'react'
  * The prop-change adjustment runs during render (React's "adjusting state when
  * a prop changes" pattern), so a stale value is never painted.
  */
-/** Where a write started: the record, and the host's value for the field then. */
-export interface WriteStart<T> {
+/**
+ * Where a write started: the record, and how many times the host had shown a
+ * value that was not one of this form's writes.
+ */
+export interface WriteStart {
   recordId: string
-  basis: T
+  foreignValues: number
 }
 
 export interface EditableField<T> {
@@ -46,7 +51,7 @@ export interface EditableField<T> {
    * Where a write starting now starts from. A write captures it when it
    * starts and passes it to `commit` as `since`.
    */
-  writeStart: WriteStart<T>
+  writeStart: WriteStart
   /** The user changed the field in the editor. */
   set: (value: T) => void
   /** Drop the user's draft: the field shows `stored` again. */
@@ -56,10 +61,10 @@ export interface EditableField<T> {
    *
    * `since` is the `writeStart` captured when the write started. A write for
    * another record (the host switched records while it was pending) changes
-   * nothing here. If the host's value has moved since then (it refreshed
-   * while the write was pending: an optimistic update, a server-normalised
-   * value, someone else's edit), the host's value is newer and stays the
-   * stored value.
+   * nothing here. If the host has shown a value since then that is not one of
+   * this form's writes (an optimistic update, a server-normalised value,
+   * someone else's edit), the host's value is newer and stays the stored
+   * value. The host catching up on an earlier write of this form is not newer.
    *
    * The draft is dropped, unless `rebaseDraft` is given: then a draft the user
    * has open is kept, with the same change applied to it (a knowledge-base
@@ -68,7 +73,7 @@ export interface EditableField<T> {
    */
   commit: (
     value: T,
-    options: { since: WriteStart<T>; rebaseDraft?: (draft: T) => T }
+    options: { since: WriteStart; rebaseDraft?: (draft: T) => T }
   ) => void
 }
 
@@ -77,6 +82,10 @@ type FieldState<T> = {
   basis: T
   committed: { value: T } | null
   draft: { value: T } | null
+  /** This form's successful writes the host has not shown yet, oldest first. */
+  unechoed: readonly T[]
+  /** How many props values so far were not one of this form's writes. */
+  foreignValues: number
 }
 
 export function useEditableField<T>(
@@ -84,17 +93,41 @@ export function useEditableField<T>(
   recordId: string,
   same: (a: T, b: T) => boolean = Object.is
 ): EditableField<T> {
-  const [state, setState] = useState<FieldState<T>>(() => ({
+  const fresh = (): FieldState<T> => ({
     recordId,
     basis: propsValue,
     committed: null,
     draft: null,
-  }))
+    unechoed: [],
+    foreignValues: 0,
+  })
+  const [state, setState] = useState<FieldState<T>>(fresh)
   let current = state
   if (current.recordId !== recordId) {
-    current = { recordId, basis: propsValue, committed: null, draft: null }
+    current = fresh()
   } else if (!same(current.basis, propsValue)) {
-    current = { ...current, basis: propsValue, committed: null }
+    // The newest of this form's writes that the host now shows, if any.
+    let caughtUp = -1
+    current.unechoed.forEach((written, index) => {
+      if (same(written, propsValue)) caughtUp = index
+    })
+    const later = current.unechoed.slice(caughtUp + 1)
+    current =
+      caughtUp >= 0
+        ? {
+            ...current,
+            basis: propsValue,
+            unechoed: later,
+            // A write made after the one the host caught up on stays stored.
+            committed: later.length > 0 ? current.committed : null,
+          }
+        : {
+            ...current,
+            basis: propsValue,
+            committed: null,
+            unechoed: [],
+            foreignValues: current.foreignValues + 1,
+          }
   }
   if (current !== state) setState(current)
 
@@ -112,21 +145,24 @@ export function useEditableField<T>(
       {
         since,
         rebaseDraft,
-      }: { since: WriteStart<T>; rebaseDraft?: (draft: T) => T }
+      }: { since: WriteStart; rebaseDraft?: (draft: T) => T }
     ) =>
       setState(s =>
         s.recordId !== since.recordId
           ? s
           : {
               ...s,
-              committed: same(s.basis, since.basis) ? { value } : s.committed,
+              ...(s.foreignValues === since.foreignValues && {
+                committed: { value },
+                unechoed: [...s.unechoed, value],
+              }),
               draft:
                 s.draft && rebaseDraft
                   ? { value: rebaseDraft(s.draft.value) }
                   : null,
             }
       ),
-    [same]
+    []
   )
   // The basis, not the raw props value: a host that rebuilds an equal value
   // every render (an id list) keeps one identity, so memos keyed on it hold.
@@ -136,7 +172,10 @@ export function useEditableField<T>(
     value: current.draft ? current.draft.value : stored,
     dirty: current.draft !== null,
     ownWrite: current.committed !== null,
-    writeStart: { recordId: current.recordId, basis: current.basis },
+    writeStart: {
+      recordId: current.recordId,
+      foreignValues: current.foreignValues,
+    },
     set,
     reset,
     commit,
