@@ -699,10 +699,11 @@ const RenamedEmailField: React.FC = () => {
 
 /**
  * A bound field keeps engine validation when its test selector is renamed
- * (`dataFieldName`): which controls the engine owns is decided by the field
- * being a goobs field, never by the selector's spelling (code review round 13
- * of goobs-frontend#87: a renamed required field got the browser's bubble
- * instead of its engine error and the status announcement).
+ * (`dataFieldName`): which controls the engine owns is decided by the field's
+ * binding (its `name`), never by the selector's spelling (code review round
+ * 13 of goobs-frontend#87: a renamed required field got the browser's bubble
+ * instead of its engine error and the status announcement). The date range's
+ * two inputs carry no `name` and inherit their field's binding.
  */
 export const RenamedFieldSelector: Story = {
   name: 'Validation/Renamed field selector keeps engine validation',
@@ -743,5 +744,81 @@ export const RenamedFieldSelector: Story = {
       canvas.getByRole('textbox', { name: /email/i })
     ).toHaveAttribute('aria-invalid', 'true')
     await expect(onRenamedSubmit).not.toHaveBeenCalled()
+  },
+}
+
+const onNicknameSubmit = fn()
+
+/**
+ * A goobs field bound by `name` to a field the schema does not have, holding
+ * its own value: the engine never validates `nickname`.
+ */
+const NicknameField: React.FC = () => {
+  const [nickname, setNickname] = useState('')
+  return (
+    <TextField
+      name="nickname"
+      label="Nickname"
+      required
+      value={nickname}
+      onChange={next => setNickname(next)}
+      styles={{ theme: 'light' }}
+    />
+  )
+}
+
+/**
+ * A goobs field whose binding is not a schema field keeps the browser's
+ * constraint check: the engine never validates it, so an empty required
+ * nickname blocks the submit with the browser's own message, as it did
+ * before the Form turned the browser's check off (`noValidate`). Code review
+ * round 14 of goobs-frontend#87: round 13 took every goobs field as the
+ * engine's, so this field submitted empty. Which controls the engine owns is
+ * decided by a field's binding (its `name`) being a schema field.
+ */
+export const UnboundGoobsField: Story = {
+  name: 'Validation/Goobs field outside the schema keeps the browser check',
+  render: () => (
+    <Form
+      schema={CcSchema}
+      initialValues={{ name: '' }}
+      subject="profile"
+      onSubmit={onNicknameSubmit}
+    >
+      <Form.AutoFields theme="light" />
+      <NicknameField />
+      <Button
+        type="submit"
+        action="submit"
+        text="Save"
+        styles={{ theme: 'light' }}
+      />
+    </Form>
+  ),
+  globals: { backgrounds: { value: 'light' } },
+  play: async ({ canvasElement }) => {
+    onNicknameSubmit.mockClear()
+    const canvas = within(canvasElement)
+    const save = canvas.getByRole('button', { name: /save/i })
+    const nickname = canvas.getByRole('textbox', { name: /nickname/i })
+    const settle = () => new Promise(resolve => setTimeout(resolve, 50))
+    await userEvent.type(canvas.getByRole('textbox', { name: /^name/i }), 'Ada')
+
+    // The schema is satisfied, but the required nickname is empty: the
+    // browser's check reports it (focusing it) and nothing is submitted.
+    await userEvent.click(save)
+    await settle()
+    await expect(onNicknameSubmit).not.toHaveBeenCalled()
+    await expect(nickname).toHaveFocus()
+
+    // Filled: the engine runs and submits the schema's values.
+    await userEvent.type(nickname, 'Ace')
+    await userEvent.click(save)
+    await waitFor(() =>
+      expect(onNicknameSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'Ada' })
+      )
+    )
+    await expect(onNicknameSubmit).toHaveBeenCalledTimes(1)
   },
 }
