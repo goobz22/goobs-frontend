@@ -109,3 +109,45 @@ test('a surface that remounts shows the current value, not the first', async () 
   await render('<p>Edited</p>', true)
   expect(surface()?.textContent).toBe('Edited')
 })
+
+// A caret is kept as the text before it in its block, and a line break has no
+// text: a caret on a line Shift+Enter started came back at the end of the line
+// above, and the next character went there (code review round 31 of
+// goobs-frontend#87). A <br> counts as one place, kept and restored alike.
+// Each case types an X where the caret came back.
+function typeAtCaret(): void {
+  window.getSelection()!.getRangeAt(0).insertNode(document.createTextNode('X'))
+}
+
+for (const [name, html, at, expected] of [
+  ['after a line break', '<p>abc<br><br></p>', (p: Node) => [p, 2], '<p>abc<br>X<br></p>'],
+  ['after the last line break', '<p>abc<br><br></p>', (p: Node) => [p, 3], '<p>abc<br><br>X</p>'],
+  ['at the end of the line above', '<p>abc<br><br></p>', (p: Node) => [p.firstChild!, 3], '<p>abcX<br><br></p>'],
+  ['in text after a line break', '<p>abc<br>def</p>', (p: Node) => [p.lastChild!, 1], '<p>abc<br>dXef</p>'],
+  ['at the start of text after a line break', '<p>abc<br>def</p>', (p: Node) => [p.lastChild!, 0], '<p>abc<br>Xdef</p>'],
+  ['in a later block after a line break', '<p>x</p><p><b>a</b><br>b</p>', (p: Node) => [p.parentNode!.childNodes[1]!.lastChild!, 0], '<p>x</p><p><b>a</b><br>Xb</p>'],
+] as const) {
+  test(`a caret ${name} comes back on its own line`, () => {
+    const surface = surfaceWith(html)
+    select(at(surface.firstChild!) as [Node, number])
+    replaceKeepingCaret(surface, html)
+    typeAtCaret()
+    expect(surface.innerHTML).toBe(expected)
+  })
+}
+
+test('a caret before a block-opening line break stays before it', () => {
+  const surface = surfaceWith('<p><br>abc</p>')
+  select([surface.firstChild!, 0])
+  replaceKeepingCaret(surface, '<p><br>abc</p>')
+  typeAtCaret()
+  expect(surface.innerHTML).toBe('<p>X<br>abc</p>')
+})
+
+test('a point after the last block ends after its last line break', () => {
+  const surface = surfaceWith('<p>abc<br><br></p>')
+  select([surface, 1])
+  replaceKeepingCaret(surface, '<p>abc<br><br></p>')
+  typeAtCaret()
+  expect(surface.innerHTML).toBe('<p>abc<br><br>X</p>')
+})

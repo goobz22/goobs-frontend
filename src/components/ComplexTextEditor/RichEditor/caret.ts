@@ -16,9 +16,14 @@
  * the last block is the end of that block (a select-all ends there), and a
  * rewrite that changed the number of blocks puts the caret at the end, never
  * in a block it was not in (code review round 22 of goobs-frontend#87).
+ *
+ * A line break (`<br>`) counts as one place in that count, like a character:
+ * it has no text, so a caret on a line Shift+Enter started had the count of
+ * the end of the line above, came back there, and the next character went on
+ * the wrong line (code review round 31 of goobs-frontend#87).
  */
 
-/** A caret point: the top-level block, and the text before the point in it. */
+/** A caret point: the top-level block, and the places before the point in it. */
 interface CaretPoint {
   block: number
   offset: number
@@ -30,6 +35,24 @@ export interface Caret {
   /** How many top-level blocks the editor had: the points index into them. */
   blocks: number
 }
+
+/** The places in `block`, in order: its text nodes and its line breaks. */
+function placesIn(block: Node): TreeWalker {
+  return document.createTreeWalker(
+    block,
+    NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT,
+    {
+      acceptNode: node =>
+        node.nodeType === Node.TEXT_NODE || node.nodeName === 'BR'
+          ? NodeFilter.FILTER_ACCEPT
+          : NodeFilter.FILTER_SKIP,
+    }
+  )
+}
+
+/** How many places `node` holds: its characters, or one for a line break. */
+const placesOf = (node: Node) =>
+  node.nodeType === Node.TEXT_NODE ? (node.textContent?.length ?? 0) : 1
 
 function pointIn(root: HTMLElement, container: Node, at: number): CaretPoint {
   if (container === root) {
@@ -44,9 +67,14 @@ function pointIn(root: HTMLElement, container: Node, at: number): CaretPoint {
   const before = document.createRange()
   before.selectNodeContents(block)
   before.setEnd(container, at)
+  // The text before the point, and each line break before it.
+  let breaks = 0
+  const walker = placesIn(block)
+  for (let node = walker.nextNode(); node; node = walker.nextNode())
+    if (node.nodeName === 'BR' && before.intersectsNode(node)) breaks++
   return {
     block: Array.prototype.indexOf.call(root.childNodes, block),
-    offset: before.toString().length,
+    offset: before.toString().length + breaks,
   }
 }
 
@@ -64,6 +92,12 @@ export function readCaret(root: HTMLElement): Caret | null {
   }
 }
 
+/** `node`'s index among its parent's children. */
+const indexIn = (node: Node) =>
+  node.parentNode
+    ? Array.prototype.indexOf.call(node.parentNode.childNodes, node)
+    : 0
+
 function nodeAt(root: HTMLElement, point: CaretPoint): [Node, number] {
   const blocks = root.childNodes
   if (blocks.length === 0) return [root, 0]
@@ -71,16 +105,28 @@ function nodeAt(root: HTMLElement, point: CaretPoint): [Node, number] {
   if (!block) return [root, 0]
   if (block.nodeType === Node.TEXT_NODE)
     return [block, Math.min(point.offset, block.textContent?.length ?? 0)]
-  const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT)
+  // A point is in the text node that reaches it, or right after the line
+  // break that does. A line break is never part of its own line's end: the
+  // point at the end of a line is in the text before it.
+  const after = (node: Node): [Node, number] =>
+    node.nodeType === Node.TEXT_NODE
+      ? [node, node.textContent?.length ?? 0]
+      : [node.parentNode ?? block, indexIn(node) + 1]
+  const walker = placesIn(block)
   let seen = 0
   let last: Node | null = null
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    const length = node.textContent?.length ?? 0
-    if (seen + length >= point.offset) return [node, point.offset - seen]
-    seen += length
+    const places = placesOf(node)
+    if (seen + places >= point.offset)
+      return node.nodeType === Node.TEXT_NODE
+        ? [node, point.offset - seen]
+        : seen === point.offset
+          ? [node.parentNode ?? block, indexIn(node)]
+          : after(node)
+    seen += places
     last = node
   }
-  return last ? [last, last.textContent?.length ?? 0] : [block, 0]
+  return last ? after(last) : [block, 0]
 }
 
 /** Put the caret back at the same points of the rewritten `root`. */
