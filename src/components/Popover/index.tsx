@@ -8,6 +8,7 @@ import React, {
   useCallback,
   type CSSProperties,
 } from 'react'
+import { useLatestRef } from '../../utils/useLatestRef'
 import { createPortal } from 'react-dom'
 import { emitDiag } from '../../utils/diag'
 import cssStyles from './Popover.module.css'
@@ -142,11 +143,8 @@ const Popover: React.FC<PopoverProps> = ({
   // Track if a click started inside the popover
   const clickStartedInsideRef = useRef(false)
 
-  // Stable onClose reference - update in effect to avoid render-time ref mutation
-  const onCloseRef = useRef(onClose)
-  useEffect(() => {
-    onCloseRef.current = onClose
-  }, [onClose])
+  // The latest onClose, for the document listeners below.
+  const onCloseRef = useLatestRef(onClose)
 
   const handleClickOutside = useCallback(
     (event: MouseEvent) => {
@@ -165,7 +163,7 @@ const Popover: React.FC<PopoverProps> = ({
 
       onCloseRef.current()
     },
-    [anchorEl]
+    [anchorEl, onCloseRef]
   )
 
   const handleMouseDownInside = useCallback(() => {
@@ -176,7 +174,7 @@ const Popover: React.FC<PopoverProps> = ({
     if (event.key === 'Escape') {
       onCloseRef.current()
     }
-  }, [])
+  }, [onCloseRef])
 
   useEffect(() => {
     if (!open) return

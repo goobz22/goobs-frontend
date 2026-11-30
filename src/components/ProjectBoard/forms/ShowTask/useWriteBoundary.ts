@@ -1,6 +1,7 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
+import { useLatestRef } from '../../../../utils/useLatestRef'
 import { refusalMessage } from '../../../../utils/refusalMessage'
 
 /**
@@ -122,10 +123,7 @@ export function useWriteBoundary(
   // The newest write per record, so a late report from an older one is dropped.
   const latestWriteRef = useRef(new Map<string, number>())
   // The record the form shows now, for writes that settle after a switch.
-  const shownRecordRef = useRef(recordId)
-  useEffect(() => {
-    shownRecordRef.current = recordId
-  })
+  const shownRecordRef = useLatestRef(recordId)
   // One message per record: a late message for one never replaces another's.
   const [errors, setErrors] = useState<Readonly<Record<string, string>>>({})
 
@@ -191,7 +189,7 @@ export function useWriteBoundary(
         )
       }
     },
-    [recordId, fallbackMessage, showFor, acquire, release]
+    [recordId, fallbackMessage, showFor, acquire, release, shownRecordRef]
   )
   return {
     pending: lock.pending.includes(recordId),

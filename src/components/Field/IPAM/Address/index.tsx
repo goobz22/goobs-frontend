@@ -309,20 +309,6 @@ const IPAddressField: React.FC<IPAddressFieldProps> = ({
   const lastInputTypeWasDelete = useRef(false)
   const inputRef = useRef<HTMLInputElement>(null)
 
-  const valueRef = useRef(value)
-  const subnetAddressRef = useRef(subnetAddress)
-  const subnetCIDRRef = useRef(subnetCIDR)
-  const startIPValueRef = useRef(startIPValue)
-  const endIPValueRef = useRef(endIPValue)
-
-  useEffect(() => {
-    valueRef.current = value
-    subnetAddressRef.current = subnetAddress
-    subnetCIDRRef.current = subnetCIDR
-    startIPValueRef.current = startIPValue
-    endIPValueRef.current = endIPValue
-  }, [value, subnetAddress, subnetCIDR, startIPValue, endIPValue])
-
   useEffect(() => {
     if (
       defaultNetwork &&

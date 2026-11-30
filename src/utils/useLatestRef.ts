@@ -14,7 +14,12 @@ import { useLayoutEffect, useRef, type RefObject } from 'react'
  * `onClose`, and a write that settled in it was told the form was still on the
  * record it had left (code review round 10 of goobs-frontend#87).
  *
- * The ref is read-only to callers: the value comes from the render.
+ * The ref is read-only to callers: the value comes from the render. Its
+ * identity never changes, so listing it in a hook's dependencies (as
+ * `react-hooks/exhaustive-deps` asks) never re-runs that hook.
+ *
+ * @param value - The value this render holds.
+ * @returns A stable ref whose `current` is the latest committed value.
  */
 export function useLatestRef<T>(value: T): Readonly<RefObject<T>> {
   const ref = useRef(value)

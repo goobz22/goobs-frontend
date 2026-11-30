@@ -41,6 +41,7 @@
  */
 
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useLatestRef } from '../../../utils/useLatestRef'
 import cssStyles from './SignatureField.module.css'
 import FieldShell, { type FieldStyleOverrides } from '../Shell'
 import { useFieldBinding } from '../Shell/useFieldBinding'
@@ -180,7 +181,7 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
   const baseRegionRef = useRef<Region>({ left: 0, top: 0, right: 1, bottom: 1 })
   // Read by handlers that run after a re-render (a stroke end, an image that
   // finishes decoding): a disabled field never captures.
-  const disabledRef = useRef(disabled)
+  const disabledRef = useLatestRef(disabled)
   // A canvas re-prepare (colour change, resize) requested mid-stroke.
   const prepareAfterStrokeRef = useRef(false)
   // An external value that arrived mid-stroke. It is applied when the stroke
@@ -204,11 +205,7 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
   // once the base has landed under the ink.
   const captureWhenPaintedRef = useRef(false)
   // The latest handlers, for a capture that completes when an image decodes.
-  const emitRef = useRef({ onChange, onBlur })
-  useEffect(() => {
-    emitRef.current = { onChange, onBlur }
-    disabledRef.current = disabled
-  })
+  const emitRef = useLatestRef({ onChange, onBlur })
   // The value PROP the canvas was last synced to (null = not yet), so the
   // value→canvas sync effect acts on a real value change only — never on a
   // pen/background colour change, which re-runs it with the same value. This
@@ -358,7 +355,7 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
     setAnnouncement('Signature captured.')
     emitRef.current.onChange?.(dataUrl)
     emitRef.current.onBlur?.()
-  }, [])
+  }, [emitRef])
 
   // Rebuild the canvas: background, the base image (lastEmittedRef), then the
   // ink the base does not contain yet. The image decodes asynchronously; if
@@ -470,7 +467,7 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
       }
       img.src = base
     },
-    [setupCanvas, capture]
+    [setupCanvas, capture, disabledRef]
   )
 
   // Prepare the canvas on mount, again whenever the pen/background colour
@@ -601,7 +598,7 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
         paintBase()
       }
     },
-    [capture, paintBase]
+    [capture, paintBase, disabledRef]
   )
 
   const handlePointerDown = useCallback(
