@@ -89,11 +89,9 @@
   },
   "ignorePatterns": [
     "node_modules/**",
-    ".next/**",
-    "out/**",
-    "build/**",
-    "next-env.d.ts",
-    "public/**"
+    "dist/**",
+    "storybook-static/**",
+    ".next/**"
   ],
   "rules": {
     "no-array-constructor": "error",
