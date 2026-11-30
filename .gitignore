@@ -70,3 +70,6 @@ ds-bundle/
 
 # Claude Code session hooks (save-work-checkpoint / worker-events) write a per-cwd ledger here — never repo content.
 .runner/
+
+# storybook build output: Vercel and CI build it (vercel.json buildCommand)
+/storybook-static
