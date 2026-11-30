@@ -1384,3 +1384,80 @@ export const MarkdownPreviewEscapesSource: Story = {
     await expect(link?.getAttribute('href')).not.toMatch(/javascript:/i)
   },
 }
+
+/**
+ * The Text Type and Alignment menus show the block the caret is in, and a
+ * pick applies to that block. Text Type showed the last type picked (local
+ * state), so after making one paragraph a heading it showed "h1" over a plain
+ * paragraph, and since round 17 of goobs-frontend#87 (a pick of the option a
+ * dropdown already holds is no change) picking h1 there did nothing (code
+ * review round 21). Alignment never applied at all: its pick only set the
+ * menu's own value. Both menus now follow the caret through selectionchange,
+ * and Alignment applies its pick.
+ */
+export const BlockMenusFollowTheCaret: Story = {
+  name: 'Rich text: block menus follow the caret',
+  render: () => (
+    <ComplexTextEditorWithState
+      label="Notes"
+      editorType="rich"
+      initialValue="<p>First</p><p>Second</p>"
+      styles={{ theme: 'light' }}
+    />
+  ),
+  globals: { backgrounds: { value: 'light' } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const surface = canvas.getByRole('textbox')
+    const blockOf = (text: string) =>
+      Array.from(surface.children).find(
+        node => node.textContent === text
+      ) as HTMLElement | undefined
+    // A caret placed in a block, as a click there would (programmatic, so no
+    // pointer event moves it again).
+    const caretIn = async (text: string) => {
+      const block = blockOf(text)
+      if (!block?.firstChild) throw new Error(`no block "${text}"`)
+      surface.focus()
+      const range = document.createRange()
+      range.setStart(block.firstChild, 1)
+      range.collapse(true)
+      const selection = window.getSelection()
+      if (!selection) throw new Error('no selection')
+      selection.removeAllRanges()
+      selection.addRange(range)
+    }
+    const menu = (name: RegExp) => canvas.getByRole('combobox', { name })
+    // Clicks without pointer events, which would move the selection out of
+    // the editor (a real click on a button leaves it where it is).
+    const pickFrom = async (name: RegExp, option: string) => {
+      menu(name).click()
+      const choice = await waitFor(() => {
+        const found = Array.from(
+          document.querySelectorAll<HTMLElement>('[role="option"]')
+        ).find(node => node.textContent?.trim() === option)
+        if (!found) throw new Error(`no option "${option}"`)
+        return found
+      })
+      choice.click()
+    }
+
+    await caretIn('First')
+    await pickFrom(/text type/i, 'h1')
+    await waitFor(() => expect(blockOf('First')?.tagName).toBe('H1'))
+    // The caret moves to the plain paragraph: the menu says so.
+    await caretIn('Second')
+    await waitFor(() => expect(menu(/text type/i)).toHaveTextContent('paragraph'))
+    await pickFrom(/text type/i, 'h1')
+    await waitFor(() => expect(blockOf('Second')?.tagName).toBe('H1'))
+    // The caret stays in the block it formatted. The editor replaces its HTML
+    // with the sanitized form when they differ, and that rewrite dropped the
+    // caret at the start: the next command formatted "First".
+    await expect(window.getSelection()?.anchorNode?.textContent).toBe('Second')
+    // Alignment applies to the caret's block, and the menu follows it.
+    await pickFrom(/alignment/i, 'center')
+    await waitFor(() => expect(blockOf('Second')?.style.textAlign).toBe('center'))
+    await caretIn('First')
+    await waitFor(() => expect(menu(/alignment/i)).toHaveTextContent('left'))
+  },
+}
