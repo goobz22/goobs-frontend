@@ -136,9 +136,11 @@ export interface FieldShellProps {
    * Form-engine binding key. When the shell is rendered inside a `<Form>` and
    * `name` is set, the shell auto-derives its `error` (from the engine) and
    * `required` (from the schema) for this field — unless the consumer passes
-   * an explicit `error`/`required`, which always win. Also emitted as
-   * `data-field-name` when `dataFieldName` is not set. Outside a `<Form>` this
-   * prop is inert and the shell behaves byte-for-byte as before.
+   * an explicit `error`/`required`, which always win. Emitted on the wrapper
+   * as `data-form-field` (the binding a `<Form>` reads to decide which
+   * controls its engine validates, see `./identity`) and as `data-field-name`
+   * when `dataFieldName` is not set. Outside a `<Form>` the shell derives
+   * nothing from it.
    */
   name?: string | undefined
 
