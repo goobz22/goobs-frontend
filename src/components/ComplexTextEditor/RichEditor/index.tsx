@@ -14,6 +14,7 @@ import {
 import cssStyles from '../ComplexTextEditor.module.css'
 import { sanitizeHtml } from '../utils/conversion'
 import { sanitizeUrl } from '../utils/markdown'
+import { replaceKeepingCaret } from './caret'
 
 export interface RichTextEditorProps {
   value: string
@@ -46,6 +47,13 @@ function RichTextEditor({
   const [expanded, setExpanded] = useState(defaultExpanded)
 
   const editorRef = useRef<HTMLDivElement>(null)
+  // The surface's first HTML, rendered once. React must never rewrite the
+  // surface after that: a re-render with a new `__html` (every echo of the
+  // value) reset `innerHTML` and dropped the caret at the start, so each
+  // character typed after the first landed there (code review round 21 of
+  // goobs-frontend#87). Later values reach it through the effect below, which
+  // keeps the caret.
+  const [initialHtml] = useState(() => sanitizeHtml(value))
   useEffect(() => {
     // The value is HTML by design (contentEditable output), so it must be
     // rendered as HTML — but it is sanitized at this seam so a loaded/pasted
@@ -53,13 +61,16 @@ function RichTextEditor({
     // stripped; formatting preserved). Mirrors the sanitized dSIH below.
     const safe = sanitizeHtml(value)
     if (editorRef.current && editorRef.current.innerHTML !== safe) {
-      editorRef.current.innerHTML = safe
+      replaceKeepingCaret(editorRef.current, safe)
     }
   }, [value])
   const handleInput = () => {
     if (!editorRef.current) return
     const safe = sanitizeHtml(editorRef.current.innerHTML)
-    if (editorRef.current.innerHTML !== safe) editorRef.current.innerHTML = safe
+    // The sanitized form replaces the browser's output when they differ;
+    // the caret stays where it was (it fell to the start of the editor).
+    if (editorRef.current.innerHTML !== safe)
+      replaceKeepingCaret(editorRef.current, safe)
     onChange(safe)
   }
   const execCmd = (cmd: string, val: string | undefined = undefined) => {
@@ -166,7 +177,8 @@ function RichTextEditor({
           style={surfaceStyle}
           // value is rendered as HTML (rich-text by design) but sanitized here
           // so injected script can never execute from a loaded editor value.
-          dangerouslySetInnerHTML={{ __html: sanitizeHtml(value) }}
+          // Only the first value: later ones go through the effect above.
+          dangerouslySetInnerHTML={{ __html: initialHtml }}
         />
       </div>
     </div>

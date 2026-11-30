@@ -105,8 +105,14 @@ const ToolbarMarkdown: React.FC<ToolbarMarkdownProps> = ({
   // Display additional tool options based on toolbar type
   const showExtendedOptions = toolbarType === 'richtext' && !markdownMode
 
+  // The Alignment menu applies its pick to the caret's block (it only set its
+  // own value before, so alignment never reached the text: code review round
+  // 21 of goobs-frontend#87).
   const handleAlignChange = (value: string) => {
     setAlignValue(value as AlignmentFormat)
+    if (handleAlign) {
+      handleAlign(value)
+    }
   }
 
   const handleTextTypeChange = (value: string) => {
@@ -367,16 +373,45 @@ const ToolbarMarkdown: React.FC<ToolbarMarkdownProps> = ({
       'numbered-list': 'insertOrderedList',
       'bulleted-list': 'insertUnorderedList',
     }
+    // The block menus follow the caret too: they show the block it is in,
+    // so a pick is a change exactly when it changes that block (a dropdown
+    // reports no pick of the option it already holds). Text Type showed the
+    // last type picked instead, so after one heading it showed "h1" over a
+    // plain paragraph and picking h1 there did nothing (code review round 21
+    // of goobs-frontend#87).
+    const queryState = (command: string) => {
+      try {
+        return document.queryCommandState(command)
+      } catch {
+        return false
+      }
+    }
+    const readBlockType = (): TextType => {
+      try {
+        const block = document
+          .queryCommandValue('formatBlock')
+          .toLowerCase()
+          .replace(/[<>]/g, '')
+        return block === 'h1' || block === 'h2' || block === 'h3'
+          ? block
+          : 'paragraph'
+      } catch {
+        return 'paragraph'
+      }
+    }
     const readState = () => {
       const next: Record<string, boolean> = {}
-      for (const [format, command] of Object.entries(queryCommandMap)) {
-        try {
-          next[format] = document.queryCommandState(command)
-        } catch {
-          next[format] = false
-        }
-      }
+      for (const [format, command] of Object.entries(queryCommandMap))
+        next[format] = queryState(command)
       setActiveFormats(next)
+      setTextType(readBlockType())
+      setAlignValue(
+        queryState('justifyCenter')
+          ? 'center'
+          : queryState('justifyRight')
+            ? 'right'
+            : 'left'
+      )
     }
     readState()
     document.addEventListener('selectionchange', readState)

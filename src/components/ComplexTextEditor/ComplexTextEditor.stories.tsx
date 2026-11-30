@@ -1457,7 +1457,15 @@ export const BlockMenusFollowTheCaret: Story = {
     // Alignment applies to the caret's block, and the menu follows it.
     await pickFrom(/alignment/i, 'center')
     await waitFor(() => expect(blockOf('Second')?.style.textAlign).toBe('center'))
+    // The sanitizer normalises the browser's alignment style, so the editor
+    // rewrote its HTML here too: the caret stays in the block.
+    await expect(window.getSelection()?.anchorNode?.textContent).toBe('Second')
     await caretIn('First')
     await waitFor(() => expect(menu(/alignment/i)).toHaveTextContent('left'))
+    // Typing keeps the caret too: every echo of the value re-rendered the
+    // surface's HTML, and each character after the first landed at the start.
+    await caretIn('Second')
+    await userEvent.keyboard('XY')
+    await waitFor(() => expect(surface.textContent).toBe('FirstSXYecond'))
   },
 }
