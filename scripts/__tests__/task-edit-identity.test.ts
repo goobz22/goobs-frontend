@@ -1145,3 +1145,19 @@ test('storedTaskStatusPair accepts a stored sub-status only under its own parent
     storedTaskStatusPair({ ...base, statusId: 'closed', substatusId: 'closed-ready' })
   ).toMatchObject({ substatusId: 'closed-ready', substatusUnresolved: false })
 })
+
+test("history names a value this form cleared as None, not the host's stale label", async () => {
+  const history: HistoryEntry[] = []
+  await mount(withHistory(props(() => {}), history))
+  // Save 1: a new status clears the sub-status; the host does not refresh.
+  await click('Edit')
+  await choose('Status', 'Open')
+  await click('Save')
+  // Save 2: a sub-status under the new status.
+  await click('Edit')
+  await choose('Substatus', 'Ready')
+  await click('Save')
+  expect(history.map(entry => entry.description).at(-1)).toBe(
+    'Changed sub-status from "None" to "Ready"'
+  )
+})

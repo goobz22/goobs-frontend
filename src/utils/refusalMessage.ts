@@ -7,6 +7,12 @@
  * save unannounced: the control re-enables and nothing says why. Anything
  * without readable text therefore falls back to the caller's sentence.
  *
+ * The message is read from anything that carries one, not only an
+ * `instanceof Error`: a GraphQL error object or an Error from another realm
+ * (an iframe) keeps its own words. A message that is not a string (some
+ * wrappers set it to undefined or an object) is no text: this runs inside
+ * catch blocks, so it must never throw.
+ *
  * Every error-to-text conversion in src goes through here, so the rule cannot
  * fork (scripts/lint-refusal-message.ts).
  *
@@ -15,7 +21,10 @@
  * @returns The refusal's own message, or `fallback`.
  */
 export function refusalMessage(raised: unknown, fallback: string): string {
-  if (raised instanceof Error && raised.message.trim()) return raised.message
-  if (typeof raised === 'string' && raised.trim()) return raised
+  if (typeof raised === 'string') return raised.trim() ? raised : fallback
+  if (typeof raised === 'object' && raised !== null && 'message' in raised) {
+    const { message } = raised
+    if (typeof message === 'string' && message.trim()) return message
+  }
   return fallback
 }

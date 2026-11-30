@@ -25,3 +25,20 @@ test('a rejected string is shown; anything else falls back', () => {
     expect(refusalMessage(raised, fallback)).toBe(fallback)
   }
 })
+
+test('an Error whose message is not a string falls back, never throws', () => {
+  const broken = [undefined, null, 42, { text: 'no' }]
+  for (const message of broken) {
+    const raised = Object.assign(new Error(), { message })
+    expect(() => refusalMessage(raised, fallback)).not.toThrow()
+    expect(refusalMessage(raised, fallback)).toBe(fallback)
+  }
+})
+
+test("an error-like object keeps its own message (a GraphQL error, another realm's Error)", () => {
+  expect(refusalMessage({ message: 'Permission denied' }, fallback)).toBe(
+    'Permission denied'
+  )
+  expect(refusalMessage({ message: '   ' }, fallback)).toBe(fallback)
+  expect(refusalMessage({ message: 403 }, fallback)).toBe(fallback)
+})

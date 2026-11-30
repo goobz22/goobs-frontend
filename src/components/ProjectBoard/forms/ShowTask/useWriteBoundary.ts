@@ -25,7 +25,9 @@ import { refusalMessage } from '../../../../utils/refusalMessage'
  * - A problem that surfaces after the write succeeded (its case history
  *   failed) is reported through `afterWrite`'s `report`, which shows it only
  *   while that write is still the latest for its record: a late failure from
- *   an earlier write never covers a newer one.
+ *   an earlier write never covers a newer one. Anything `afterWrite` itself
+ *   throws is reported the same way ("Changes saved, but ..."), and `run()`
+ *   still resolves.
  */
 export interface WriteContext {
   /** The form is still on the record this write started on. */
@@ -141,13 +143,26 @@ export function useWriteBoundary(
           pending: s.pending.filter(id => id !== forRecord),
         }))
       }
-      if (saved)
+      if (!saved) return
+      const report = (message: string) => {
+        if (isLatest()) showFor(forRecord, message)
+      }
+      try {
         afterWrite({
           current: shownRecordRef.current === forRecord,
-          report: message => {
-            if (isLatest()) showFor(forRecord, message)
-          },
+          report,
         })
+      } catch (problem) {
+        // The write is saved; only what follows it failed. Say so (never "the
+        // save failed", which would invite a duplicate retry), and never let it
+        // escape as an unhandled rejection from a click handler.
+        report(
+          `Changes saved, but the form could not finish updating: ${refusalMessage(
+            problem,
+            'an unexpected error'
+          )}`
+        )
+      }
     },
     [recordId, fallbackMessage, showFor]
   )

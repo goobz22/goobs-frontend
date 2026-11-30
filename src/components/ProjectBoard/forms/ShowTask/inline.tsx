@@ -1368,6 +1368,13 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
       teamMember: teamMemberField.stored,
       topicIds: topicsField.stored,
     }
+    // Whether each previous value is this form's own write: then it is exact
+    // (a value it cleared is "None"), while the host's label may lag.
+    const wasOwn = {
+      status: statusField.ownWrite,
+      queueId: queueField.ownWrite,
+      regionId: regionField.ownWrite,
+    }
     // The host's values as this write starts: a newer host value wins over
     // what this write sent (useEditableField's commit).
     const since = {
@@ -1416,18 +1423,31 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
         // History names a cleared field "None", and an id the catalog
         // cannot name "Unknown"; the previous value falls back to the host's
         // label when its id could not be identified.
-        const wasLabel = (
-          id: string,
-          label: (id: string) => string | undefined,
-          hostLabel: string
-        ) => (id ? (label(id) ?? hostLabel) : hostLabel || 'None')
         const nowLabel = (
           id: string,
           label: (id: string) => string | undefined
         ) => (id ? label(id) || 'Unknown' : 'None')
+        // A previous value from this form's own write is named like a new one;
+        // one from the host falls back to its label when its id is unknown.
+        const wasLabel = (
+          id: string,
+          label: (id: string) => string | undefined,
+          hostLabel: string,
+          own: boolean
+        ) =>
+          own
+            ? nowLabel(id, label)
+            : id
+              ? (label(id) ?? hostLabel)
+              : hostLabel || 'None'
 
         if (sent.status.statusId !== was.status.statusId) {
-          const oldStatus = wasLabel(was.status.statusId, statusLabel, status)
+          const oldStatus = wasLabel(
+            was.status.statusId,
+            statusLabel,
+            status,
+            wasOwn.status
+          )
           const newStatus = nowLabel(sent.status.statusId, statusLabel)
           logCaseUpdate(
             context.report,
@@ -1443,7 +1463,8 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
           const oldSubStatus = wasLabel(
             was.status.substatusId,
             subStatusLabel,
-            subStatus
+            subStatus,
+            wasOwn.status
           )
           const newSubStatus = nowLabel(sent.status.substatusId, subStatusLabel)
           logCaseUpdate(
@@ -1457,7 +1478,12 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
         }
 
         if (sent.queueId !== was.queueId) {
-          const oldQueue = wasLabel(was.queueId, queueLabel, schedulingQueue)
+          const oldQueue = wasLabel(
+            was.queueId,
+            queueLabel,
+            schedulingQueue,
+            wasOwn.queueId
+          )
           const newQueue = nowLabel(sent.queueId, queueLabel)
           logCaseUpdate(
             context.report,
@@ -1470,7 +1496,12 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
         }
 
         if (sent.regionId !== was.regionId) {
-          const oldRegion = wasLabel(was.regionId, regionLabel, region)
+          const oldRegion = wasLabel(
+            was.regionId,
+            regionLabel,
+            region,
+            wasOwn.regionId
+          )
           const newRegion = nowLabel(sent.regionId, regionLabel)
           logCaseUpdate(
             context.report,
