@@ -33,7 +33,14 @@
  * Usage: bun scripts/lint-no-suppressions.ts [--selftest]
  */
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  writeFileSync,
+} from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { scratchDir } from './scratch'
@@ -309,6 +316,225 @@ export function formatConfigFinding(f: ConfigFinding): string {
   return `${f.config}${f.line ? `:${f.line}` : ''}: override for ${f.files} turns ${f.rule} off (${JSON.stringify(f.value)}) — a file-scoped disable is a suppression: fix the code instead`
 }
 
+// ── Linter coverage: authored source the gate's linters never read ──────────
+
+/** What each linter lints, by extension. */
+const LINTED_BY: Array<{ tool: 'oxlint' | 'stylelint'; pattern: RegExp }> = [
+  { tool: 'oxlint', pattern: /\.[cm]?[jt]sx?$/ },
+  { tool: 'stylelint', pattern: /\.css$/ },
+]
+/** The gate: the script CI and prepublishOnly run for every linter. */
+const GATE_SCRIPT = 'lint:all'
+
+export type LinterRun = {
+  tool: 'oxlint' | 'stylelint'
+  script: string
+  targets: string[]
+  /** Glob-style ignores (stylelint ignoreFiles / --ignore-pattern). */
+  globIgnores: string[]
+  /** gitignore-style ignores (oxlint ignorePatterns / --ignore-pattern / ignore files). */
+  gitIgnores: string[]
+}
+export type CoverageGap = { file?: string; tool: string; why: string }
+
+/** Shell-style words of a command, quotes removed. */
+function words(command: string): string[] {
+  return [...command.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map(
+    m => m[1] ?? m[2] ?? m[3] ?? ''
+  )
+}
+const VALUE_FLAGS: Record<'oxlint' | 'stylelint', Set<string>> = {
+  oxlint: new Set(['-c', '--config', '--tsconfig', '--ignore-path', '--ignore-pattern', '-A', '--allow', '-W', '--warn', '-D', '--deny', '-f', '--format', '--max-warnings', '--threads']),
+  stylelint: new Set(['-c', '--config', '--config-basedir', '-i', '--ignore-path', '--ip', '--ignore-pattern', '-f', '--formatter', '--custom-syntax', '--max-warnings', '-o', '--output-file', '--cache-location']),
+}
+/** Non-comment lines of an ignore file, or [] when it does not exist. */
+function ignoreFileLines(path: string): string[] {
+  if (!existsSync(path)) return []
+  return readFileSync(path, 'utf8')
+    .split(/\r?\n/)
+    .map(line => line.trim())
+    .filter(line => line && !line.startsWith('#'))
+}
+const asList = (value: unknown): string[] =>
+  typeof value === 'string'
+    ? [value]
+    : Array.isArray(value)
+      ? value.filter((v): v is string => typeof v === 'string')
+      : []
+
+/**
+ * Every oxlint / stylelint run reachable from the gate script, with what it
+ * targets and what its config, flags and ignore files leave out. A gate this
+ * cannot read is a gap: unread coverage could hide anything.
+ */
+export async function readGateLinters(
+  root: string
+): Promise<{ runs: LinterRun[]; gaps: CoverageGap[] }> {
+  const runs: LinterRun[] = []
+  const gaps: CoverageGap[] = []
+  const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as {
+    scripts?: Record<string, string>
+  }
+  const scripts = pkg.scripts ?? {}
+  if (!scripts[GATE_SCRIPT]) {
+    gaps.push({ tool: 'gate', why: `package.json has no "${GATE_SCRIPT}" script: the lint coverage cannot be read` })
+    return { runs, gaps }
+  }
+  const seen = new Set<string>()
+  const visit = async (name: string): Promise<void> => {
+    if (seen.has(name)) return
+    seen.add(name)
+    const command = scripts[name]
+    if (command === undefined) return
+    for (const step of command.split(/&&|\|\||;/)) {
+      const nested = /^\s*(?:npm|bun|pnpm|yarn)\s+run\s+([\w:.-]+)/.exec(step)
+      if (nested?.[1]) {
+        await visit(nested[1])
+        continue
+      }
+      const argv = words(step)
+      while (argv[0] === 'bun' || argv[0] === 'bunx' || argv[0] === 'npx' || argv[0] === 'x')
+        argv.shift()
+      const tool = argv[0]
+      if (tool !== 'oxlint' && tool !== 'stylelint') continue
+      const run: LinterRun = { tool, script: name, targets: [], globIgnores: [], gitIgnores: [] }
+      let config: string | undefined
+      const ignorePaths: string[] = []
+      for (let i = 1; i < argv.length; i++) {
+        const word = argv[i] ?? ''
+        const [flag, inline] = word.startsWith('-') ? word.split(/=(.*)/s) : [word]
+        if (flag === undefined) continue
+        if (!word.startsWith('-')) {
+          run.targets.push(word)
+          continue
+        }
+        if (!VALUE_FLAGS[tool].has(flag)) continue
+        const value = inline ?? argv[++i] ?? ''
+        if (flag === '-c' || flag === '--config') config = value
+        else if (flag === '--ignore-pattern' || flag === '--ip')
+          (tool === 'oxlint' ? run.gitIgnores : run.globIgnores).push(value)
+        else if (flag === '--ignore-path' || flag === '-i') ignorePaths.push(value)
+      }
+      if (tool === 'oxlint') {
+        const path = join(root, config ?? '.oxlintrc.json')
+        if (existsSync(path)) {
+          const parsed = JSON.parse(stripJsonc(readFileSync(path, 'utf8'))) as { ignorePatterns?: unknown }
+          run.gitIgnores.push(...asList(parsed.ignorePatterns))
+        }
+        // oxlint's default ignore file; it also skips gitignored paths, which
+        // the coverage check asks git about directly.
+        for (const file of ignorePaths.length ? ignorePaths : ['.eslintignore'])
+          run.gitIgnores.push(...ignoreFileLines(join(root, file)))
+      } else {
+        const name = config ?? readdirSync(root).find(n => STYLELINT_MODULE.test(n) || STYLELINT_JSON.test(n))
+        if (name) {
+          const path = join(root, name)
+          const parsed = (STYLELINT_JSON.test(name)
+            ? JSON.parse(stripJsonc(readFileSync(path, 'utf8')))
+            : ((m: { default?: unknown }) => m.default ?? m)(
+                (await import(pathToFileURL(path).href)) as { default?: unknown }
+              )) as { ignoreFiles?: unknown }
+          run.globIgnores.push(...asList(parsed.ignoreFiles))
+        }
+        for (const file of ignorePaths.length ? ignorePaths : ['.stylelintignore'])
+          run.globIgnores.push(...ignoreFileLines(join(root, file)))
+      }
+      if (!run.targets.length)
+        gaps.push({ tool, why: `"${name}" runs ${tool} with no target: what it lints cannot be read` })
+      runs.push(run)
+    }
+  }
+  await visit(GATE_SCRIPT)
+  return { runs, gaps }
+}
+
+const isGlob = (text: string) => /[*?[\]{}]/.test(text)
+const normalTarget = (target: string) =>
+  target.replace(/^\.\//, '').replace(/\/+$/, '')
+function targets(run: LinterRun, file: string): boolean {
+  return run.targets.some(raw => {
+    const target = normalTarget(raw)
+    if (isGlob(target)) return new Bun.Glob(target).match(file)
+    return target === '.' || target === '' || file === target || file.startsWith(`${target}/`)
+  })
+}
+
+/**
+ * Tracked files (`git ls-files`, extra `args` appended). With
+ * `-ci --exclude=<p>` git itself applies gitignore matching, the syntax oxlint's
+ * ignorePatterns use; with `-ci --exclude-standard`, the repo's own gitignores.
+ */
+function trackedFiles(root: string, args: string[] = []): string[] {
+  return execFileSync('git', ['ls-files', '-z', ...args], {
+    cwd: root,
+    encoding: 'utf8',
+    maxBuffer: 1 << 28,
+  })
+    .split('\0')
+    .filter(Boolean)
+}
+
+/**
+ * Every tracked, authored file the gate's linters never read: no run of its
+ * linter targets it, or each run that does ignores it. Build output (the
+ * directories the directive scan skips) is not authored and is not counted.
+ */
+export function coverageGaps(
+  root: string,
+  runs: LinterRun[]
+): { gaps: CoverageGap[]; checked: Record<string, number> } {
+  const gaps: CoverageGap[] = []
+  const checked: Record<string, number> = {}
+  const authored = trackedFiles(root).filter(
+    file => !SKIP_DIRS.has(file.split('/')[0] ?? '')
+  )
+  // oxlint skips gitignored paths, tracked or not.
+  const gitignored = new Set(trackedFiles(root, ['-ci', '--exclude-standard']))
+  const matchedBy = new Map<string, Set<string>>()
+  const gitIgnoredBy = (run: LinterRun, file: string): string | undefined =>
+    run.gitIgnores.find(pattern => {
+      let files = matchedBy.get(pattern)
+      if (!files) {
+        files = new Set(trackedFiles(root, ['-ci', `--exclude=${pattern}`]))
+        matchedBy.set(pattern, files)
+      }
+      return files.has(file)
+    })
+  for (const { tool, pattern } of LINTED_BY) {
+    const files = authored.filter(file => pattern.test(file))
+    checked[tool] = files.length
+    const toolRuns = runs.filter(run => run.tool === tool)
+    for (const file of files) {
+      if (!toolRuns.length) {
+        gaps.push({ file, tool, why: `no ${tool} run in "${GATE_SCRIPT}"` })
+        continue
+      }
+      const targeting = toolRuns.filter(run => targets(run, file))
+      if (!targeting.length) {
+        gaps.push({ file, tool, why: `outside every ${tool} target (${toolRuns.map(r => `"${r.script}": ${r.targets.join(' ')}`).join('; ')})` })
+        continue
+      }
+      const reasons: string[] = []
+      const covered = targeting.some(run => {
+        const glob = run.globIgnores.find(p => new Bun.Glob(p).match(file))
+        const git = tool === 'oxlint' ? gitIgnoredBy(run, file) : undefined
+        const ignoredByGit = tool === 'oxlint' && gitignored.has(file)
+        if (glob) reasons.push(`"${run.script}" ignores it by ${glob}`)
+        else if (git) reasons.push(`"${run.script}" ignores it by ${git}`)
+        else if (ignoredByGit) reasons.push(`"${run.script}" skips it as gitignored`)
+        return !glob && !git && !ignoredByGit
+      })
+      if (!covered) gaps.push({ file, tool, why: reasons.join('; ') })
+    }
+  }
+  return { gaps, checked }
+}
+
+/** One printable line per coverage gap. */
+export function formatCoverageGap(g: CoverageGap): string {
+  return `${g.file ?? GATE_SCRIPT}: never linted by ${g.tool} — ${g.why}: an ignore or a missing target is a suppression of every rule; lint it and fix the findings`
+}
+
 async function selftest(): Promise<void> {
   const d = (tool: string, rest = '') => `${tool}-${'disable'}${rest}`
   const ts = (kind: string) => `@ts-${kind}`
@@ -491,8 +717,96 @@ async function selftest(): Promise<void> {
       'stylelint.config.mjs:color-no-hex:-',
     ]
   )
+  // Linter coverage, end to end in planted git repos: a target too narrow, an
+  // ignore pattern of each kind and a gitignored tracked file each hide
+  // authored source; build output never counts; a full-coverage repo is clean.
+  const SOURCES: Record<string, string> = {
+    'src/a.ts': 'export const a = 1\n',
+    'src/s.css': 'a {}\n',
+    'scripts/b.ts': 'export const b = 1\n',
+    'fonts/f.css': 'a {}\n',
+    'vite.config.ts': 'export default {}\n',
+    'dist/out.js': 'export {}\n',
+    'storybook-static/x.js': 'export {}\n',
+  }
+  const coverageOf = async (
+    files: Record<string, string>,
+    forceAdd: string[] = []
+  ): Promise<string[]> => {
+    using folder = scratchDir('lint-no-suppressions-coverage-')
+    const dir = folder.path
+    for (const [name, text] of Object.entries(files)) {
+      mkdirSync(join(dir, name, '..'), { recursive: true })
+      writeFileSync(join(dir, name), text)
+    }
+    execFileSync('git', ['init', '-q'], { cwd: dir })
+    execFileSync('git', ['add', '-A'], { cwd: dir })
+    if (forceAdd.length) execFileSync('git', ['add', '-f', ...forceAdd], { cwd: dir })
+    const read = await readGateLinters(dir)
+    const { gaps } = coverageGaps(dir, read.runs)
+    return [...read.gaps, ...gaps]
+      .map(g => `${g.file ?? '-'} ${g.tool}: ${g.why.replace(/ \(.*\)$/, '')}`)
+      .sort()
+  }
+  const pkg = (scripts: Record<string, string>) => JSON.stringify({ scripts })
+  const narrow = await coverageOf({
+    ...SOURCES,
+    'package.json': pkg({
+      'lint:all': 'npm run lint && npm run lint:css && npm run test',
+      lint: 'oxlint --type-aware --deny-warnings src',
+      'lint:css': 'stylelint "src/**/*.css"',
+      test: 'bun test',
+    }),
+  })
+  assert.deepEqual(narrow, [
+    'fonts/f.css stylelint: outside every stylelint target',
+    'scripts/b.ts oxlint: outside every oxlint target',
+    'vite.config.ts oxlint: outside every oxlint target',
+  ])
+  const ignored = await coverageOf(
+    {
+      ...SOURCES,
+      'gen/made.ts': 'export {}\n',
+      '.gitignore': 'gen/\n',
+      'package.json': pkg({
+        'lint:all': 'npm run lint && bun run lint:css',
+        lint: 'oxlint --deny-warnings . --ignore-pattern=vite.config.ts',
+        'lint:css': 'stylelint "**/*.css"',
+      }),
+      '.oxlintrc.json':
+        '// house config\n{ "ignorePatterns": ["scripts/**", "dist/**", "storybook-static/**"] }\n',
+      'stylelint.config.mjs': "export default { ignoreFiles: ['fonts/**'] }\n",
+    },
+    ['gen/made.ts']
+  )
+  assert.deepEqual(ignored, [
+    'fonts/f.css stylelint: "lint:css" ignores it by fonts/**',
+    'gen/made.ts oxlint: "lint" skips it as gitignored',
+    'scripts/b.ts oxlint: "lint" ignores it by scripts/**',
+    'vite.config.ts oxlint: "lint" ignores it by vite.config.ts',
+  ])
+  const covered = await coverageOf({
+    ...SOURCES,
+    'package.json': pkg({
+      'lint:all': 'npm run lint && npm run lint:css',
+      lint: 'oxlint --type-aware --deny-warnings .',
+      'lint:css': 'stylelint "**/*.css"',
+    }),
+    '.oxlintrc.json': '{ "ignorePatterns": ["dist/**", "storybook-static/**"] }',
+    'stylelint.config.mjs': "export default { ignoreFiles: ['dist/**'] }\n",
+  })
+  assert.deepEqual(covered, [])
+  const unreadable = await coverageOf({
+    ...SOURCES,
+    'package.json': pkg({ 'lint:all': 'npm run lint', lint: 'oxlint --deny-warnings' }),
+  })
+  assert.ok(
+    unreadable.includes('- oxlint: "lint" runs oxlint with no target: what it lints cannot be read') &&
+      unreadable.includes('fonts/f.css stylelint: no stylelint run in "lint:all"'),
+    `a gate whose coverage cannot be read reds: ${unreadable.join(' | ')}`
+  )
   console.log(
-    `lint-no-suppressions selftest: ${planted.length} planted directives, ${BULK_SUPPRESSION_FILES.length} planted bulk-suppression files, ${oxlintHits.length} oxlint + ${stylelintHits.length} stylelint override disables, and ${onDisk.findings.length} on-disk config hits across ${onDisk.configs.length} planted configs detected; clean input passes`
+    `lint-no-suppressions selftest: ${planted.length} planted directives, ${BULK_SUPPRESSION_FILES.length} planted bulk-suppression files, ${oxlintHits.length} oxlint + ${stylelintHits.length} stylelint override disables, ${onDisk.findings.length} on-disk config hits across ${onDisk.configs.length} planted configs, and ${narrow.length} narrow-target + ${ignored.length} ignored + ${unreadable.length} unreadable lint-coverage gaps detected; clean input passes`
   )
 }
 
@@ -533,8 +847,14 @@ if (import.meta.main) {
       )
       count++
     }
+    const gate = await readGateLinters(ROOT)
+    const coverage = coverageGaps(ROOT, gate.runs)
+    for (const gap of [...gate.gaps, ...coverage.gaps]) {
+      console.error(formatCoverageGap(gap))
+      count++
+    }
     console.log(
-      `lint-no-suppressions: ${count} suppressions across ${files.length} files (repo root, ${SCAN_ROOTS.join(', ')}) + ${configs.length} linter configs (${configs.join(', ')}) + ${BULK_SUPPRESSION_FILES.length} bulk-suppression file names`
+      `lint-no-suppressions: ${count} suppressions across ${files.length} files (repo root, ${SCAN_ROOTS.join(', ')}) + ${configs.length} linter configs (${configs.join(', ')}) + ${BULK_SUPPRESSION_FILES.length} bulk-suppression file names + lint coverage of ${Object.entries(coverage.checked).map(([tool, n]) => `${n} tracked ${tool} file(s)`).join(' and ')} through ${gate.runs.length} "${GATE_SCRIPT}" linter run(s)`
     )
     process.exitCode = count ? 1 : 0
   }
