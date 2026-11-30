@@ -925,3 +925,28 @@ test('a stroke in progress when the stored signature fails to load is dropped', 
   expect(signed()).toBe(true)
   expect(canvasContext().content).not.toContain('ink')
 })
+
+// Post-commit review of 1cb64fc5 (round 18 of goobs-frontend#87): a value
+// that arrived mid-stroke waits for the stroke's end. When the old stored
+// image then failed to decode, the forced end of the stroke dropped that
+// newer value: the pad said "could not be shown" over a form holding a
+// readable signature. A waiting replacement makes the failure moot: it lands
+// under the stroke at its end, as when nothing fails.
+test('a value waiting for the stroke to end survives the old stored image failing to decode', async () => {
+  const NEWER = 'data:image/png;base64,NEWER'
+  const emitted: string[] = []
+  const onChange = (value: string) => emitted.push(value)
+  await render({ label: 'Signature', value: 'data:image/png;base64,BROKEN', onChange })
+  await pointer('pointerdown', 5, 5)
+  await render({ label: 'Signature', value: NEWER, onChange })
+  await pointer('pointermove', 20, 20)
+  await failImages()
+  expect(host!.textContent).not.toContain('could not be shown')
+  await pointer('pointerup', 20, 20)
+  await flushImages()
+  expect(canvasContext().layers).toEqual([NEWER, 'ink'])
+  expect(emitted).toEqual([STROKE_PNG])
+  expect(canvasContext().captures.at(-1)).toEqual([NEWER, 'ink'])
+  expect(host!.textContent).not.toContain('could not be shown')
+  expectStateMatchesCanvas()
+})

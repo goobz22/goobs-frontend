@@ -520,6 +520,15 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
         if (generation !== canvasGenerationRef.current) return
         lastEmittedRef.current = ''
         baseImageRef.current = null
+        // A newer value is waiting for the stroke in progress to end: the base
+        // that failed is already replaced, so its failure changes nothing.
+        // endStroke paints the newer value under the ink and captures both,
+        // as when nothing fails (post-commit review of 1cb64fc5: dropping
+        // the stroke here dropped that value too).
+        if (valueAfterStrokeRef.current !== null) {
+          land()
+          return
+        }
         // Ink drawn while the base was decoding (a waiting capture, or a
         // stroke still being drawn) would replace the stored signature with
         // that ink alone: it is dropped, and the pad repainted without it
