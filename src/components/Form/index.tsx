@@ -42,11 +42,6 @@ import { z } from 'zod'
 import { FormContext, type FormContextValue, type FormEngine } from './context'
 import { useZodFormEngine } from './engine/zod'
 import AutoFields from './AutoFields'
-import { schemaFieldNames } from './schema'
-import {
-  FIELD_BINDING_ATTRIBUTE,
-  FIELD_IDENTITY_SELECTOR,
-} from '../Field/Shell/identity'
 import cssStyles from './Form.module.css'
 
 /**
@@ -105,72 +100,16 @@ const isConstrainedControl = (
   'checkValidity' in element &&
   'reportValidity' in element
 
-/** The schema field a binding key names: its root (`tasks.0.label` → `tasks`). */
-const schemaKeyOf = (name: string): string => name.split(/[.[]/)[0] ?? name
-
-/** The control or its nearest ancestor matching `selector`, inside `form`. */
-function nearestInForm(
-  control: Element,
-  selector: string,
-  form: HTMLFormElement
-): Element | null {
-  const found = control.closest(selector)
-  return found && form.contains(found) ? found : null
-}
-
 /**
- * Whether the engine validates `control`, decided by what it is bound to:
- *
- *   - A control in a goobs field belongs to the nearest field, at or above it
- *     inside the form, that carries a binding (`data-form-field`, the field's
- *     `name` prop, emitted by Field/Shell/identity). Composite fields' inner
- *     controls (a date range's two unnamed inputs, digit cells) inherit their
- *     root's. The engine owns it iff that name's root is a schema field; when
- *     the schema is not object-shaped (no field names to check), iff it is
- *     bound at all.
- *   - A control with no bound field above it, but inside an element that
- *     carries only a test selector (a goobs field with no `name`, a DataGrid
- *     cell), is not the engine's.
- *   - A plain control outside both is the engine's iff its own `name`'s root
- *     is a field of an object-shaped schema.
- *
- * The selector's VALUE (`data-field-name`) never decides ownership, only its
- * presence does (the second case): a field can rename it (`dataFieldName`,
- * code review round 13 of goobs-frontend#87), and being a goobs field says
- * nothing about the schema having it (round 14: a required field bound to a
- * name the schema lacks submitted empty).
+ * The first control in `form` whose own constraints (`required`,
+ * `type="email"`, `pattern`, `min`/`max`, `maxLength`, …) fail, or null.
+ * The form is `noValidate` (the engine's errors come first), so this is how
+ * every native constraint still holds once the schema passes.
  */
-function engineOwns(
-  control: Element,
-  form: HTMLFormElement,
-  fieldNames: ReadonlySet<string> | undefined
-): boolean {
-  const bound = nearestInForm(control, `[${FIELD_BINDING_ATTRIBUTE}]`, form)
-  if (bound) {
-    const name = bound.getAttribute(FIELD_BINDING_ATTRIBUTE) ?? ''
-    return name !== '' && (!fieldNames || fieldNames.has(schemaKeyOf(name)))
-  }
-  if (nearestInForm(control, FIELD_IDENTITY_SELECTOR, form)) return false
-  const name = control.getAttribute('name') ?? ''
-  return (
-    name !== '' && fieldNames !== undefined && fieldNames.has(schemaKeyOf(name))
-  )
-}
-
-/**
- * The first control whose own constraints (`required`, `type="email"`,
- * `pattern`, `min`/`max`, …) fail and that the engine does not validate
- * (`engineOwns`), or null. The form is `noValidate`, so such a control gets
- * the browser's check only through this.
- */
-function firstInvalidUnownedControl(
-  form: HTMLFormElement,
-  fieldNames: ReadonlySet<string> | undefined
-): ConstrainedControl | null {
+function firstInvalidControl(form: HTMLFormElement): ConstrainedControl | null {
   for (const element of Array.from(form.elements)) {
     if (!isConstrainedControl(element)) continue
-    if (!element.willValidate || element.checkValidity()) continue
-    if (!engineOwns(element, form, fieldNames)) return element
+    if (element.willValidate && !element.checkValidity()) return element
   }
   return null
 }
@@ -257,22 +196,19 @@ function FormInner<TValues extends Record<string, unknown>>({
       // Capture the <form> element now — React nulls `event.currentTarget` after
       // the handler returns, and the focus move below runs on a later frame.
       const formElement = event.currentTarget
-      // A control the engine does not validate (engineOwns: its field is not
-      // bound to a schema field) keeps the browser's own constraint check
-      // (noValidate below turns the browser's off for the whole form): if one
-      // fails, the browser reports it and nothing runs.
-      const unowned = firstInvalidUnownedControl(
-        formElement,
-        schemaFieldNames(schema)
-      )
-      if (unowned) {
-        event.preventDefault()
-        unowned.reportValidity()
-        return
-      }
       const parsed = schema.safeParse(engine.values) as unknown as SafeParseLike
       if (parsed.success) {
         setSubmitStatus('')
+        // The schema passes; every native constraint must hold too, a bound
+        // field's included (a schema that accepts any string does not make
+        // `abc` an email). noValidate below turned the browser's own check
+        // off, so it runs here, with the browser's own message, and blocks.
+        const invalid = firstInvalidControl(formElement)
+        if (invalid) {
+          event.preventDefault()
+          invalid.reportValidity()
+          return
+        }
       } else {
         const invalidPaths = new Set(
           (parsed.error?.issues ?? []).map(issue =>
@@ -314,15 +250,15 @@ function FormInner<TValues extends Record<string, unknown>>({
   // plain, non-landmark `<form>`. Named forms (the common case) are unchanged.
   const accessibleName = subject ?? id
 
-  // noValidate: the engine validates (zod) the schema's fields, not the
-  // browser. Bound fields keep the native `required` attribute for its
-  // semantics, but without this a real browser runs its own constraint
-  // validation on submit, blocks the submit event with its own bubble, and the
-  // engine's per-field errors and the status announcement below never appear
-  // for an empty required field. A control the engine does not validate
-  // (its field is not bound to a schema field) still gets the browser's
-  // check, run by handleFormSubmit (firstInvalidUnownedControl) before the
-  // engine.
+  // noValidate: the engine validates (zod) first. Bound fields keep the
+  // native `required` attribute for its semantics, but without this a real
+  // browser runs its own constraint validation on submit, blocks the submit
+  // event with its own bubble, and the engine's per-field errors and the
+  // status announcement below never appear for an empty required field. The
+  // browser's check still runs, after the schema passes (handleFormSubmit,
+  // firstInvalidControl), over every control: no constraint is dropped, and
+  // which controls the engine "owns" is never decided (three review rounds
+  // of goobs-frontend#87 found a way that decision was wrong).
   return (
     <form
       noValidate

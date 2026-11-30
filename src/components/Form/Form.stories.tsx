@@ -822,3 +822,71 @@ export const UnboundGoobsField: Story = {
     await expect(onNicknameSubmit).toHaveBeenCalledTimes(1)
   },
 }
+
+const onBoundEmailSubmit = fn()
+
+/** A bound email field whose schema accepts any string. */
+const BoundEmailField: React.FC = () => {
+  const { name, value, onChange, onBlur, error } = useFormField('email')
+  return (
+    <TextField
+      name={name}
+      type="email"
+      label="Email"
+      value={typeof value === 'string' ? value : ''}
+      onChange={next => onChange(next)}
+      onBlur={onBlur}
+      error={error}
+      styles={{ theme: 'light' }}
+    />
+  )
+}
+
+/**
+ * The engine validates the schema first; once it passes, every native
+ * constraint must hold too, bound fields included (code review round 15 of
+ * goobs-frontend#87: with `noValidate`, a bound `type="email"` field whose
+ * schema is a plain `z.string()` submitted `abc`, which the browser blocked
+ * before the form took over validation).
+ */
+export const BoundNativeConstraint: Story = {
+  name: 'Validation/Bound field keeps its native constraints',
+  render: () => (
+    <Form
+      schema={z.object({ email: z.string() })}
+      initialValues={{ email: '' }}
+      subject="contact"
+      onSubmit={onBoundEmailSubmit}
+    >
+      <BoundEmailField />
+      <Button
+        type="submit"
+        action="submit"
+        text="Send"
+        styles={{ theme: 'light' }}
+      />
+    </Form>
+  ),
+  globals: { backgrounds: { value: 'light' } },
+  play: async ({ canvasElement }) => {
+    onBoundEmailSubmit.mockClear()
+    const canvas = within(canvasElement)
+    const send = canvas.getByRole('button', { name: /send/i })
+    const email = canvas.getByRole('textbox', { name: /email/i })
+    const settle = () => new Promise(resolve => setTimeout(resolve, 50))
+    await userEvent.type(email, 'abc')
+    await userEvent.click(send)
+    await settle()
+    // The schema accepts any string; the browser's email check still blocks.
+    await expect(onBoundEmailSubmit).not.toHaveBeenCalled()
+    await expect(email).toHaveFocus()
+    await userEvent.clear(email)
+    await userEvent.type(email, 'ada@example.com')
+    await userEvent.click(send)
+    await waitFor(() =>
+      expect(onBoundEmailSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({ email: 'ada@example.com' })
+      )
+    )
+  },
+}

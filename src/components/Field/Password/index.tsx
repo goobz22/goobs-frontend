@@ -222,7 +222,7 @@ const PasswordField: React.FC<PasswordFieldProps> = ({
             type={passwordVisible ? 'text' : 'password'}
             id={inputId}
             name={name}
-            {...innerControlIdentity(name, dataFieldName)}
+            {...innerControlIdentity(dataFieldName)}
             value={value}
             onChange={e => onChange?.(e.target.value)}
             onFocus={onFocus}

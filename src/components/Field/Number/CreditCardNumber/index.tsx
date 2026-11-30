@@ -360,7 +360,7 @@ const CreditCardNumber: React.FC<CreditCardNumberProps> = ({
             placeholder={placeholder}
             maxLength={23}
             autoComplete="cc-number"
-            {...innerControlIdentity(name, dataFieldName)}
+            {...innerControlIdentity(dataFieldName)}
             className={cssStyles.input}
             {...inputAriaProps}
           />

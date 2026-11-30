@@ -255,7 +255,7 @@ const AccountNumber: React.FC<AccountNumberProps> = ({
             disabled={disabled}
             placeholder={finalPlaceholder}
             maxLength={maxLength + 5}
-            {...innerControlIdentity(name, dataFieldName)}
+            {...innerControlIdentity(dataFieldName)}
             className={cssStyles.input}
             {...inputAriaProps}
           />

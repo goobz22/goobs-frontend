@@ -290,7 +290,7 @@ const InternalIncrementNumberField: React.FC<
             }}
             disabled={disabled}
             placeholder={placeholder}
-            {...innerControlIdentity(name, dataFieldName)}
+            {...innerControlIdentity(dataFieldName)}
             className={cssStyles.input}
             {...inputAriaProps}
           />

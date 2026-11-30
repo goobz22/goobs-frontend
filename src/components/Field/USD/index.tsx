@@ -383,7 +383,7 @@ const USDField: React.FC<USDFieldProps> = ({
               inputMode="decimal"
               id={inputId}
               name={name}
-              {...innerControlIdentity(name, dataFieldName)}
+              {...innerControlIdentity(dataFieldName)}
               value={internalValue}
               onChange={handleChange}
               onFocus={onFocus}

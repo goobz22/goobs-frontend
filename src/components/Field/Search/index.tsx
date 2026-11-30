@@ -218,7 +218,7 @@ const Searchbar: React.FC<SearchbarProps> = ({
           <input
             ref={inputRef}
             id={inputId}
-            {...innerControlIdentity(name, dataFieldName)}
+            {...innerControlIdentity(dataFieldName)}
             // Native search semantics: type="search" exposes role="searchbox"
             // for correct AT announcement (WCAG 1.3.1 / 4.1.2) — the
             // semantically correct element for a search field.

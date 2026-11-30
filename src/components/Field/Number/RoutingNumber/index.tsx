@@ -249,7 +249,7 @@ const RoutingNumber: React.FC<RoutingNumberProps> = ({
             disabled={disabled}
             placeholder={finalPlaceholder}
             maxLength={9}
-            {...innerControlIdentity(name, dataFieldName)}
+            {...innerControlIdentity(dataFieldName)}
             className={cssStyles.input}
             {...inputAriaProps}
           />

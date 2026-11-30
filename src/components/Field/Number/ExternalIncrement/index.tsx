@@ -238,7 +238,7 @@ const ExternalIncrementNumberField: React.FC<
             onBlur={onBlur}
             disabled={disabled}
             placeholder={placeholder}
-            {...innerControlIdentity(name, dataFieldName)}
+            {...innerControlIdentity(dataFieldName)}
             className={cssStyles.input}
             {...inputAriaProps}
           />

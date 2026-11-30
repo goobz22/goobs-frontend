@@ -486,7 +486,7 @@ const PercentageField: React.FC<PercentageFieldProps> = ({
             }
             id={inputId}
             name={name}
-            {...innerControlIdentity(name, dataFieldName)}
+            {...innerControlIdentity(dataFieldName)}
             value={displayValue}
             onChange={handleChange}
             onKeyDown={handleKeyDown}

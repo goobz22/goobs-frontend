@@ -152,7 +152,7 @@ const Slider: React.FC<SliderProps> = ({
           type="range"
           id={inputId}
           name={name}
-          {...innerControlIdentity(name, dataFieldName)}
+          {...innerControlIdentity(dataFieldName)}
           min={min}
           max={max}
           step={step}

@@ -233,7 +233,7 @@ const CVV: React.FC<CVVProps> = ({
             placeholder={placeholder}
             maxLength={maxLength}
             autoComplete="cc-csc"
-            {...innerControlIdentity(name, dataFieldName)}
+            {...innerControlIdentity(dataFieldName)}
             className={cssStyles.input}
             {...inputAriaProps}
           />

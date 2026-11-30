@@ -1,23 +1,20 @@
 /**
- * A form field's identity attributes have one home:
- * src/components/Field/Shell/identity.ts, which emits the test selector
- * (`data-field-name`, `dataFieldName ?? name`) together with the binding
- * (`data-form-field`, the field's `name`).
+ * A form field's test selector has one home:
+ * src/components/Field/Shell/identity.ts, which emits `data-field-name`
+ * (`dataFieldName ?? name`).
  *
  * The class (code review round 14 of goobs-frontend#87): about 40 field roots
- * hand-rolled `data-field-name={dataFieldName ?? name}` (or `{dataFieldName}`,
- * `{fieldName}`, `{rest.name}`, a conditional object key), so the DOM said
- * how a field was selected and never what it was bound to. The Form then had
- * nothing true to decide ownership from: it read the selector (round 12,
- * wrong once a field is renamed) and then "is a goobs field at all" (round
- * 13, wrong for a goobs field the schema does not have, which submitted
- * empty past its `required`).
+ * hand-rolled the selector (`data-field-name={dataFieldName ?? name}`, or
+ * `{dataFieldName}`, `{fieldName}`, `{rest.name}`, a conditional object
+ * key): one formula, many copies, free to diverge. The Form once read
+ * ownership from it (round 12, wrong once a field is renamed); it reads
+ * nothing from it now (round 15).
  *
  * This guard reds, in every src file except the home and story files,
- * printing file:line and always the files-scanned denominator, on either
+ * printing file:line and always the files-scanned denominator, on the
  * attribute emitted by hand: a JSX attribute, an object key (plain, quoted or
  * computed), a `setAttribute` / `toggleAttribute` call, a `dataset.fieldName`
- * / `dataset.formField` write, or HTML markup in a string. It reads the syntax
+ * write, or HTML markup in a string. It reads the syntax
  * tree, so a comment or a CSS selector (`[data-field-name="email"]`) is not
  * an emission. Spread the home's `fieldIdentity(name, dataFieldName)` (or its
  * `innerControlIdentity` / `columnCellIdentity`) instead.
@@ -37,11 +34,11 @@ const HOME_EXPORTS = new Set([
   'columnCellIdentity',
 ])
 
-const ATTRIBUTES = new Set(['data-field-name', 'data-form-field'])
-const DATASET_KEYS = new Set(['fieldName', 'formField'])
+const ATTRIBUTES = new Set(['data-field-name'])
+const DATASET_KEYS = new Set(['fieldName'])
 const ATTRIBUTE_CALLS = new Set(['setAttribute', 'toggleAttribute'])
 /** The attribute written as markup (`<div data-field-name="x">`), not read. */
-const MARKUP = /(?:^|[\s<'"`])data-(?:field-name|form-field)\s*=/
+const MARKUP = /(?:^|[\s<'"`])data-field-name\s*=/
 
 /** A literal string's text (quoted or a substitution-free template). */
 function literalText(node: ts.Node | undefined): string | undefined {
@@ -164,19 +161,18 @@ function selftest(): void {
     '<td data-field-name={column.field} role="gridcell" />',
     '<div data-field-name="email" />',
     "const p = { ...(resolved && { 'data-field-name': resolved }) }",
-    // The binding written by hand is the same fork.
-    '<div data-form-field={name} />',
-    'const p = { "data-form-field": name }',
+    '<div data-field-name={renamed ? dataFieldName : name} />',
+    'const p = { "data-field-name": name }',
     // Other ways to put the attribute on an element.
     "const p = { ['data-field-name']: name }",
     'const p = { [`data-field-name`]: name }',
     "element.setAttribute('data-field-name', name)",
-    "element.toggleAttribute('data-form-field', true)",
+    "element.toggleAttribute('data-field-name', true)",
     "element.setAttributeNS(null, 'data-field-name', name)",
     'element.dataset.fieldName = name',
-    "element.dataset['formField'] = name",
+    "element.dataset['fieldName'] = name",
     'host.innerHTML = `<div data-field-name="${name}"></div>`',
-    'host.innerHTML = \'<input data-form-field="email">\'',
+    'host.innerHTML = \'<input data-field-name="email">\'',
   ]
   for (const source of planted)
     assert.ok(
@@ -185,12 +181,12 @@ function selftest(): void {
     )
   const clean = [
     '<div {...fieldIdentity(name, dataFieldName)} />',
-    '<input {...innerControlIdentity(name, dataFieldName)} />',
+    '<input {...innerControlIdentity(dataFieldName)} />',
     '<td {...columnCellIdentity(column.field)} />',
     '<FieldShell dataFieldName={dataFieldName} name={name} />',
     "const root = element.closest('[data-field-name]')",
     'const sel = `[data-field-name="${field}"] input`',
-    'page.locator(\'[data-form-field="email"]\')',
+    'page.locator(\'[data-field-name="email"]\')',
     'const value = element.dataset.fieldName',
     "const value = element.getAttribute('data-field-name')",
     "element.removeAttribute('data-field-name')",
@@ -224,7 +220,7 @@ if (import.meta.main) {
       throughHome += scan.throughHome
       for (const line of scan.handRolled) {
         console.error(
-          `${path}:${line}: hand-rolled field identity attribute — spread fieldIdentity(name, dataFieldName) (or innerControlIdentity / columnCellIdentity) from ${HOME}, so the selector never ships without the binding`
+          `${path}:${line}: hand-rolled field identity attribute — spread fieldIdentity(name, dataFieldName) (or innerControlIdentity / columnCellIdentity) from ${HOME}, so the selector formula has one home`
         )
         count++
       }
