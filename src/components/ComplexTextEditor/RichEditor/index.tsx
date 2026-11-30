@@ -113,6 +113,23 @@ function RichTextEditor({
     document.addEventListener('selectionchange', remember)
     return () => document.removeEventListener('selectionchange', remember)
   }, [])
+  // Enter makes a <p> while this editor has focus, not the browser's
+  // default <div>, which the Text Type menu shows as none of its types (code
+  // review round 25 of goobs-frontend#87). The setting is the page's, so the
+  // one in place before is put back on blur.
+  const separatorBefore = useRef<string | null>(null)
+  const handleSurfaceFocus = () => {
+    if (separatorBefore.current === null)
+      separatorBefore.current = document.queryCommandValue(
+        'defaultParagraphSeparator'
+      )
+    document.execCommand('defaultParagraphSeparator', false, 'p')
+  }
+  const handleSurfaceBlur = () => {
+    const before = separatorBefore.current
+    separatorBefore.current = null
+    if (before) document.execCommand('defaultParagraphSeparator', false, before)
+  }
   const execCmd = (cmd: string, val: string | undefined = undefined) => {
     const surface = editorRef.current
     if (!surface) return
@@ -234,6 +251,8 @@ function RichTextEditor({
               : {})}
           onInput={handleInput}
           onPaste={handlePaste}
+          onFocus={handleSurfaceFocus}
+          onBlur={handleSurfaceBlur}
           className={cssStyles.richSurface}
           style={surfaceStyle}
           // value is rendered as HTML (rich-text by design) but sanitized here

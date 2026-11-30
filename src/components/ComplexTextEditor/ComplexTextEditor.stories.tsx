@@ -1682,3 +1682,122 @@ export const CommandsUseTheirEditorsCaret: Story = {
     await expect(details.querySelector('b, strong')).toBeNull()
   },
 }
+
+/**
+ * A selection across blocks of different types or alignments shows none in
+ * that menu, so any pick applies. The menus showed the block where the
+ * selection starts, and a pick of the option shown is no change: selecting
+ * from a heading into the paragraph below and picking h1 did nothing (code
+ * review round 25 of goobs-frontend#87). A <div> line or bare text is none
+ * of the menu's types either, so "paragraph" makes it a <p>; and Enter makes
+ * a <p>, not the browser's default <div>.
+ */
+export const MixedSelectionMenus: Story = {
+  name: 'Rich text: a mixed selection shows no type or alignment',
+  render: () => (
+    <ComplexTextEditorWithState
+      label="Notes"
+      editorType="rich"
+      initialValue='<h1>Head</h1><p style="text-align: center;">Body</p><div>Line</div>'
+      styles={{ theme: 'light' }}
+    />
+  ),
+  globals: { backgrounds: { value: 'light' } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const surface = canvas.getByRole('textbox')
+    const blockOf = (text: string) =>
+      Array.from(surface.children).find(
+        node => node.textContent === text
+      ) as HTMLElement | undefined
+    const select = async (from: string, to: string) => {
+      const start = blockOf(from)?.firstChild
+      const end = blockOf(to)?.firstChild
+      if (!start || !end) throw new Error(`no "${from}" or "${to}"`)
+      surface.focus()
+      const range = document.createRange()
+      range.setStart(start, 1)
+      range.setEnd(end, 2)
+      window.getSelection()?.removeAllRanges()
+      window.getSelection()?.addRange(range)
+      await new Promise(resolve => setTimeout(resolve, 50))
+    }
+    const menu = (name: RegExp) => canvas.getByRole('combobox', { name })
+    const pickFrom = async (name: RegExp, option: string) => {
+      menu(name).click()
+      const choice = await waitFor(() => {
+        const found = Array.from(
+          document.querySelectorAll<HTMLElement>('[role="option"]')
+        ).find(node => node.textContent?.trim() === option)
+        if (!found) throw new Error(`no option "${option}"`)
+        return found
+      })
+      choice.click()
+    }
+    // Heading into paragraph: no type, no alignment.
+    await select('Head', 'Body')
+    await waitFor(() =>
+      expect(menu(/text type/i)).not.toHaveTextContent(/paragraph|h1|h2|h3/)
+    )
+    await expect(menu(/alignment/i)).not.toHaveTextContent(/left|center|right/)
+    await pickFrom(/text type/i, 'h1')
+    await waitFor(() => expect(blockOf('Body')?.tagName).toBe('H1'))
+    await expect(blockOf('Head')?.tagName).toBe('H1')
+    await select('Head', 'Body')
+    await pickFrom(/alignment/i, 'center')
+    await waitFor(() =>
+      expect(blockOf('Head')?.style.textAlign).toBe('center')
+    )
+    await expect(blockOf('Body')?.style.textAlign).toBe('center')
+    // A <div> line is not a paragraph: "paragraph" makes it one.
+    await select('Line', 'Line')
+    await waitFor(() =>
+      expect(menu(/text type/i)).not.toHaveTextContent(/paragraph|h1|h2|h3/)
+    )
+    await pickFrom(/text type/i, 'paragraph')
+    await waitFor(() => expect(blockOf('Line')?.tagName).toBe('P'))
+  },
+}
+
+/**
+ * Enter splits bare text into paragraphs, not the browser's default <div>s,
+ * which the Text Type menu shows as none of its types (code review round 25
+ * of goobs-frontend#87). The setting is the page's: the one in place before
+ * comes back when the editor loses focus.
+ */
+export const EnterMakesParagraphs: Story = {
+  name: 'Rich text: Enter makes paragraphs',
+  render: () => (
+    <ComplexTextEditorWithState
+      label="Notes"
+      editorType="rich"
+      initialValue="Plain"
+      styles={{ theme: 'light' }}
+    />
+  ),
+  globals: { backgrounds: { value: 'light' } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const surface = canvas.getByRole('textbox')
+    const text = surface.firstChild
+    if (!text) throw new Error('no text')
+    surface.focus()
+    const end = document.createRange()
+    end.setStart(text, 5)
+    end.collapse(true)
+    window.getSelection()?.removeAllRanges()
+    window.getSelection()?.addRange(end)
+    document.execCommand('insertParagraph')
+    document.execCommand('insertText', false, 'Next')
+    // The new line is a paragraph (the browser's default made it a <div>).
+    await waitFor(() =>
+      expect(
+        Array.from(surface.children).find(node => node.textContent === 'Next')
+          ?.tagName
+      ).toBe('P')
+    )
+    // Blur puts the page's setting back.
+    surface.blur()
+    await expect(document.queryCommandValue('defaultParagraphSeparator')).toBe('div')
+  },
+}

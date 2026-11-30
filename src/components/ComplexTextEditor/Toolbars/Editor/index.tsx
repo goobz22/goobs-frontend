@@ -398,10 +398,11 @@ const ToolbarMarkdown: React.FC<ToolbarMarkdownProps> = ({
         return false
       }
     }
-    // A paragraph is a <p> or the <div> a browser makes on Enter; another
-    // block (pre, blockquote) is none of the menu's types (code review round
-    // 22 of goobs-frontend#87: it showed "paragraph", so that pick was
-    // dropped as no change).
+    // Only a <p> is a paragraph. Another block (pre, blockquote, a <div>
+    // line) or bare text is none of the menu's types, so "paragraph" makes it
+    // one: it showed "paragraph", and that pick was dropped as no change
+    // (code review rounds 22 and 25 of goobs-frontend#87). Enter makes a <p>
+    // in this editor (RichEditor).
     const readBlockType = (): TextType | '' => {
       try {
         const block = document
@@ -409,12 +410,42 @@ const ToolbarMarkdown: React.FC<ToolbarMarkdownProps> = ({
           .toLowerCase()
           .replace(/[<>]/g, '')
         if (block === 'h1' || block === 'h2' || block === 'h3') return block
-        return block === 'p' || block === 'div' || block === ''
-          ? 'paragraph'
-          : ''
+        return block === 'p' ? 'paragraph' : ''
       } catch {
         return 'paragraph'
       }
+    }
+    // A selection across blocks shows none in a menu whose value differs
+    // between them, so any pick applies to all of them: the menus showed the
+    // block where the selection starts, and picking that was no change
+    // (code review round 25 of goobs-frontend#87).
+    const blockTypeOf = (node: Node): TextType | '' => {
+      if (!(node instanceof HTMLElement)) return ''
+      const tag = node.tagName.toLowerCase()
+      if (tag === 'h1' || tag === 'h2' || tag === 'h3') return tag
+      return tag === 'p' ? 'paragraph' : ''
+    }
+    const alignmentOf = (
+      node: Node,
+      surface: HTMLElement
+    ): AlignmentFormat | 'justify' => {
+      const align = getComputedStyle(
+        node instanceof HTMLElement ? node : surface
+      ).textAlign
+      if (align === 'center') return 'center'
+      if (align === 'right' || align === 'end') return 'right'
+      return align === 'justify' ? 'justify' : 'left'
+    }
+    const blocksSelected = (surface: HTMLElement): Node[] => {
+      const selection = window.getSelection()
+      if (!selection || selection.rangeCount === 0) return []
+      const range = selection.getRangeAt(0)
+      if (range.collapsed) return []
+      return Array.from(surface.childNodes).filter(
+        node =>
+          range.intersectsNode(node) &&
+          !(node.nodeType === Node.TEXT_NODE && !node.textContent?.trim())
+      )
     }
     const readState = () => {
       // Only this toolbar's own editor: the selection is the page's, and
@@ -428,18 +459,24 @@ const ToolbarMarkdown: React.FC<ToolbarMarkdownProps> = ({
       for (const [format, command] of Object.entries(queryCommandMap))
         next[format] = queryState(command)
       setActiveFormats(next)
-      setTextType(readBlockType())
+      const blocks = surface ? blocksSelected(surface) : []
+      const mixed = <T,>(values: T[]) => new Set(values).size > 1
+      setTextType(
+        surface && mixed(blocks.map(blockTypeOf)) ? '' : readBlockType()
+      )
       // Justified text has no option: it shows none, so Left is a change
       // (it showed "left", and that pick was dropped: code review round 23
       // of goobs-frontend#87).
       setAlignValue(
-        queryState('justifyCenter')
-          ? 'center'
-          : queryState('justifyRight')
-            ? 'right'
-            : queryState('justifyFull')
-              ? ''
-              : 'left'
+        surface && mixed(blocks.map(block => alignmentOf(block, surface)))
+          ? ''
+          : queryState('justifyCenter')
+            ? 'center'
+            : queryState('justifyRight')
+              ? 'right'
+              : queryState('justifyFull')
+                ? ''
+                : 'left'
       )
     }
     readState()
