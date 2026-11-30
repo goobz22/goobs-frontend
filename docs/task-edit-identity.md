@@ -32,6 +32,15 @@ and authorization remain required and are not established by library tests.
   once), one refusal message per record, and post-write effects that know
   whether the form has moved to another record. Editors are read-only while
   their write is pending.
+- A stored sub-status id counts only under its own parent; a stale pair
+  falls back to the label, and is left out of a write when nothing
+  identifies it.
+- Per-task UI state follows the task: a host that keeps the form mounted and
+  switches records gets every editor closed and the last task's drafts,
+  selections and searches dropped. The resolution is a record field too:
+  optional stored props (`resolutionReason`, `resolutionPrevention`,
+  `resolutionRecurring`, `resolutionWriteup`, the `onEdit` keys), a draft
+  that Cancel drops, and a save that shows exactly what it sent.
 
 `scripts/lint-task-status-identity.ts` enumerates actual child-label find/filter
 predicates and requires parent scoping. Its selftest has both planted and clean
