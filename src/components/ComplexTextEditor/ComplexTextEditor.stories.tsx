@@ -2048,3 +2048,96 @@ export const HostReplacedContentMenus: Story = {
     await waitFor(() => expect(surface.firstElementChild?.tagName).toBe('H1'))
   },
 }
+
+/**
+ * A selection reads the alignment of the block that holds its text: the
+ * list item, or the paragraph inside a wrapper. It read the editor's
+ * top-level child (the list), so a word selected in a centred item showed
+ * "left", and picking Left was taken for no change (code review round 30 of
+ * goobs-frontend#87).
+ */
+export const NestedBlockAlignment: Story = {
+  name: 'Rich text: a selection in a list item reads that item',
+  render: () => (
+    <ComplexTextEditorWithState
+      label="Notes"
+      editorType="rich"
+      initialValue='<ul><li style="text-align: center;">One</li><li>Two</li></ul><div><p style="text-align: right;">Three</p><p style="text-align: right;">Four</p></div><div style="text-align: center;">Five<p>Six</p></div>'
+      styles={{ theme: 'light' }}
+    />
+  ),
+  globals: { backgrounds: { value: 'light' } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const surface = canvas.getByRole('textbox')
+    const alignment = canvas.getByRole('combobox', { name: /alignment/i })
+    const textOf = (text: string) => {
+      const walker = document.createTreeWalker(surface, NodeFilter.SHOW_TEXT)
+      for (let node = walker.nextNode(); node; node = walker.nextNode())
+        if (node.textContent === text) return node
+      throw new Error(`no "${text}"`)
+    }
+    const select = async (from: string, to: string) => {
+      surface.focus()
+      const range = document.createRange()
+      range.setStart(textOf(from), 1)
+      range.setEnd(textOf(to), 2)
+      window.getSelection()?.removeAllRanges()
+      window.getSelection()?.addRange(range)
+      await new Promise(resolve => setTimeout(resolve, 50))
+    }
+    await select('One', 'One')
+    await waitFor(() => expect(`align:${alignment.textContent}`).toContain('align:center'))
+    await pickOption(alignment, 'left')
+    await waitFor(() =>
+      expect(getComputedStyle(textOf('One').parentElement as HTMLElement).textAlign).not.toBe('center')
+    )
+    await select('Three', 'Four')
+    await waitFor(() => expect(`align:${alignment.textContent}`).toContain('align:right'))
+    // Bare text beside a paragraph is aligned by the block it is in.
+    await select('Five', 'Five')
+    await waitFor(() => expect(`align:${alignment.textContent}`).toContain('align:center'))
+  },
+}
+
+/**
+ * A browser whose block-type query throws shows no type, like every other
+ * unknown: it showed "paragraph", and that pick was then dropped (code review
+ * round 30 of goobs-frontend#87).
+ */
+export const BlockTypeQueryThrows: Story = {
+  name: 'Rich text: an unreadable block type shows none',
+  render: () => (
+    <ComplexTextEditorWithState
+      label="Notes"
+      editorType="rich"
+      initialValue="<h1>Head</h1>"
+      styles={{ theme: 'light' }}
+    />
+  ),
+  globals: { backgrounds: { value: 'light' } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const surface = canvas.getByRole('textbox')
+    const type = canvas.getByRole('combobox', { name: /text type/i })
+    const original = document.queryCommandValue
+    document.queryCommandValue = command => {
+      if (command === 'formatBlock') throw new Error('unsupported')
+      return original.call(document, command)
+    }
+    try {
+      const text = surface.firstElementChild?.firstChild
+      if (!text) throw new Error('no heading text')
+      surface.focus()
+      const range = document.createRange()
+      range.setStart(text, 1)
+      range.collapse(true)
+      window.getSelection()?.removeAllRanges()
+      window.getSelection()?.addRange(range)
+      await new Promise(resolve => setTimeout(resolve, 50))
+      await expect(`type:${type.textContent}`).not.toMatch(/paragraph|h1|h2|h3/)
+    } finally {
+      document.queryCommandValue = original
+    }
+  },
+}

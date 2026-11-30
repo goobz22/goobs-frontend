@@ -33,6 +33,37 @@ import FormatListBulletedIcon from '../../../Icons/FormatListBulleted'
 const BLACK_MAIN = '#000000' // black.main
 const GREY_DARK = '#BDBDBD' // grey.dark
 
+/** The block-level tags a selection's blocks are read through (HTML's flow blocks). */
+const BLOCK_TAGS = new Set([
+  'address',
+  'article',
+  'aside',
+  'blockquote',
+  'dd',
+  'div',
+  'dl',
+  'dt',
+  'figure',
+  'footer',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'header',
+  'hr',
+  'li',
+  'main',
+  'nav',
+  'ol',
+  'p',
+  'pre',
+  'section',
+  'table',
+  'ul',
+])
+
 // --------------------------------------------------------------------------
 // TOOLBAR COMPONENT INTERFACE
 // --------------------------------------------------------------------------
@@ -410,7 +441,8 @@ const ToolbarMarkdown: React.FC<ToolbarMarkdownProps> = ({
     // line) or bare text is none of the menu's types, so "paragraph" makes it
     // one: it showed "paragraph", and that pick was dropped as no change
     // (code review rounds 22 and 25 of goobs-frontend#87). Enter makes a <p>
-    // in this editor (RichEditor).
+    // in this editor (RichEditor). A query the browser refuses names no
+    // block either (round 30: it showed "paragraph").
     const readBlockType = (): TextType | '' => {
       try {
         const block = document
@@ -420,7 +452,7 @@ const ToolbarMarkdown: React.FC<ToolbarMarkdownProps> = ({
         if (block === 'h1' || block === 'h2' || block === 'h3') return block
         return block === 'p' ? 'paragraph' : ''
       } catch {
-        return 'paragraph'
+        return ''
       }
     }
     // A selection across blocks shows none in a menu whose value differs
@@ -437,8 +469,9 @@ const ToolbarMarkdown: React.FC<ToolbarMarkdownProps> = ({
       node: Node,
       surface: HTMLElement
     ): AlignmentFormat | 'justify' => {
+      // Bare text is aligned by the block it is in.
       const style = getComputedStyle(
-        node instanceof HTMLElement ? node : surface
+        node instanceof HTMLElement ? node : (node.parentElement ?? surface)
       )
       const align = style.textAlign
       if (align === 'center') return 'center'
@@ -472,12 +505,27 @@ const ToolbarMarkdown: React.FC<ToolbarMarkdownProps> = ({
         }
         return false
       }
-      return Array.from(surface.childNodes).filter(
-        node =>
-          range.intersectsNode(node) &&
-          !(node.nodeType === Node.TEXT_NODE && !node.textContent?.trim()) &&
-          !onlyTouches(node)
-      )
+      // The blocks that hold the selected text: a node that holds blocks (a
+      // list, a wrapper <div>, an item holding paragraphs) is read through to
+      // them. The editor's top-level children were read, so a word selected
+      // in a centred list item read the list ("left"), and picking Left was
+      // dropped (code review round 30 of goobs-frontend#87).
+      const holdsBlocks = (node: Node) =>
+        Array.from(node.childNodes).some(
+          child =>
+            child instanceof HTMLElement &&
+            BLOCK_TAGS.has(child.tagName.toLowerCase())
+        )
+      const blocksIn = (parent: Node): Node[] =>
+        Array.from(parent.childNodes)
+          .filter(
+            node =>
+              range.intersectsNode(node) &&
+              !(node.nodeType === Node.TEXT_NODE && !node.textContent?.trim()) &&
+              !onlyTouches(node)
+          )
+          .flatMap(node => (holdsBlocks(node) ? blocksIn(node) : [node]))
+      return blocksIn(surface)
     }
     const readState = () => {
       // Only this toolbar's own editor: the selection is the page's, and
