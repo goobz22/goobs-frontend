@@ -37,7 +37,11 @@ import DateField from '../../../Field/Date/DateField'
 import TimeField from '../../../Field/Time/TimeField'
 import { storedTaskStatusPair } from '../../utils/storedTaskStatusPair'
 import { sameIds, useEditableField } from './useEditableField'
-import { useLatestReporter, useWriteBoundary } from './useWriteBoundary'
+import {
+  useLatestReporter,
+  useWriteBoundary,
+  useWriteLock,
+} from './useWriteBoundary'
 import { refusalMessage } from '../../../../utils/refusalMessage'
 import cssStyles from './ShowTask.module.css'
 
@@ -677,12 +681,32 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     requestAnimationFrame(() => tabRefs.current[next]?.focus())
   }
   const [isEditMode, setIsEditMode] = useState(false)
-  // Task writes (edit Save, KB link, resolution Save) share one boundary,
-  // keyed to the task: a host may switch tasks while a write is in flight.
-  const taskWrite = useWriteBoundary(
+  // Task writes (edit Save, KB link, resolution Save) are keyed to the task
+  // (a host may switch tasks while a write is in flight) and share one lock:
+  // a write from any of them blocks the others, because a KB link sends the
+  // task's stored fields and must not race an edit Save. Each surface keeps
+  // its own refusal, so closing one editor never hides another's.
+  const taskLock = useWriteLock()
+  const editWrite = useWriteBoundary(
     'Unable to save task changes. Please retry.',
-    taskId
+    taskId,
+    taskLock
   )
+  const kbWrite = useWriteBoundary(
+    'Unable to save the article link. Please retry.',
+    taskId,
+    taskLock
+  )
+  const resolutionWrite = useWriteBoundary(
+    'Unable to save the resolution. Please retry.',
+    taskId,
+    taskLock
+  )
+  const taskSurfaces = [
+    { surface: 'edit', write: editWrite },
+    { surface: 'knowledge-base', write: kbWrite },
+    { surface: 'resolution', write: resolutionWrite },
+  ]
 
   /**
    * The company's side of the ticket — status workflow, sub-status, assigned
@@ -709,11 +733,11 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
   const [commentError, setCommentError] = useState<string | null>(null)
   const beginCommentReport = useLatestReporter(setCommentError)
   const [editCommentError, setEditCommentError] = useState<string | null>(null)
-  const [isSubmittingComment, setIsSubmittingComment] = useState(false)
-  const [isSavingComment, setIsSavingComment] = useState(false)
-  // Refs lock synchronously, including two clicks before React renders disabled.
-  const commentPending = useRef(false)
-  const editCommentPending = useRef(false)
+  // Per-task locks: a comment still posting on one task never blocks (or
+  // shows as pending on) another, and two clicks before a re-render still
+  // post once.
+  const commentLock = useWriteLock()
+  const editCommentLock = useWriteLock()
   const commentRevision = useRef(0)
   const editCommentRevision = useRef(0)
   const editCommentSession = useRef(0)
@@ -750,9 +774,11 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
   >('video')
   const [meetingLocation, setMeetingLocation] = useState('')
   const [meetingNotes, setMeetingNotes] = useState('')
-  // Meeting writes (schedule, confirm, reschedule, cancel) share the task
-  // form's write boundary, keyed to the task: single-flight, refusals and
-  // history failures shown in the scheduling tab of the task that made them.
+  // Meeting writes (schedule, confirm, reschedule, cancel) share one
+  // boundary of their own, keyed to the task: single-flight among meeting
+  // writes, refusals and history failures shown in the scheduling tab of the
+  // task that made them. It is separate from the task writes' lock: a meeting
+  // write never blocks an edit Save, and reports to its own banner.
   const meetingWrite = useWriteBoundary(
     'The meeting could not be updated. Please retry.',
     taskId
@@ -1324,8 +1350,8 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
   const handleEditClick = () => {
     // A pending write (a KB link, a resolution save) must settle first, or
     // the editor would open on values that write is about to change.
-    if (!canWriteTask || taskWrite.isPending()) return
-    taskWrite.setError(null)
+    if (!canWriteTask || editWrite.isPending()) return
+    editWrite.setError(null)
     editFields.forEach(field => field.reset())
     setIsEditMode(true)
   }
@@ -1374,6 +1400,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
       status: statusField.ownWrite,
       queueId: queueField.ownWrite,
       regionId: regionField.ownWrite,
+      topicIds: topicsField.ownWrite,
     }
     // The host's values as this write starts: a newer host value wins over
     // what this write sent (useEditableField's commit).
@@ -1386,7 +1413,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
       topicIds: topicsField.writeStart,
       articleIds: articlesField.writeStart,
     }
-    await taskWrite.run(
+    await editWrite.run(
       () =>
         onEdit(
           viewerIsCustomer
@@ -1525,13 +1552,20 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
         }
 
         if (!sameIds(sent.topicIds, was.topicIds)) {
-          const topicLabels = (ids: readonly string[]) =>
-            topicOptions
-              .filter(t => ids.includes(t._id))
-              .map(t => t.topic)
-              .join(', ') || 'None'
-          const oldTopics = topicLabels(was.topicIds)
-          const newTopics = topicLabels(sent.topicIds)
+          const topicLabel = (id: string) =>
+            topicOptions.find(t => t._id === id)?.topic
+          // Like nowLabel and wasLabel, for a list: each id by its catalog
+          // name or "Unknown", "None" when empty; a previous value from the
+          // host keeps the host's labels unless the catalog names every id.
+          const nowTopics = (ids: readonly string[]) =>
+            ids.map(id => topicLabel(id) || 'Unknown').join(', ') || 'None'
+          const oldTopics =
+            wasOwn.topicIds ||
+            (was.topicIds.length > 0 &&
+              was.topicIds.every(id => topicLabel(id) !== undefined))
+              ? nowTopics(was.topicIds)
+              : topics.join(', ') || 'None'
+          const newTopics = nowTopics(sent.topicIds)
           logCaseUpdate(
             context.report,
             'topic_change',
@@ -1546,8 +1580,8 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
   }
 
   const handleCancelEdit = () => {
-    if (taskWrite.isPending()) return
-    taskWrite.setError(null)
+    if (editWrite.isPending()) return
+    editWrite.setError(null)
     // Drop every draft: each field shows its stored value again.
     editFields.forEach(field => field.reset())
     setIsEditMode(false)
@@ -1620,7 +1654,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 onChange={value => queueField.set(value)}
                 styles={{
                   theme: styles?.theme || 'light',
-                  disabled: taskWrite.pending,
+                  disabled: editWrite.pending,
                 }}
               />
             </div>
@@ -1641,7 +1675,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 onChange={value => regionField.set(value)}
                 styles={{
                   theme: styles?.theme || 'light',
-                  disabled: taskWrite.pending,
+                  disabled: editWrite.pending,
                 }}
               />
             </div>
@@ -1667,7 +1701,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 }
                 styles={{
                   theme: styles?.theme || 'light',
-                  disabled: taskWrite.pending,
+                  disabled: editWrite.pending,
                 }}
               />
             </div>
@@ -1694,7 +1728,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                     }
                     styles={{
                       theme: styles?.theme || 'light',
-                      disabled: !editedStatusId || taskWrite.pending,
+                      disabled: !editedStatusId || editWrite.pending,
                     }}
                   />
                 </div>
@@ -1754,7 +1788,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 }}
                 styles={{
                   theme: styles?.theme || 'light',
-                  disabled: taskWrite.pending,
+                  disabled: editWrite.pending,
                 }}
               />
             </div>
@@ -1782,7 +1816,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 }))}
                 styles={{
                   theme: styles?.theme || 'light',
-                  disabled: taskWrite.pending,
+                  disabled: editWrite.pending,
                 }}
               />
             </div>
@@ -1812,7 +1846,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 }))}
                 styles={{
                   theme: styles?.theme || 'light',
-                  disabled: taskWrite.pending,
+                  disabled: editWrite.pending,
                 }}
               />
             </div>
@@ -1846,8 +1880,8 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                     )}
                     data-action="save"
                     onClick={handleSaveEdit}
-                    disabled={taskWrite.pending}
-                    aria-busy={taskWrite.pending}
+                    disabled={editWrite.pending}
+                    aria-busy={editWrite.pending}
                   >
                     Save
                   </button>
@@ -1859,7 +1893,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                     )}
                     data-action="cancel"
                     onClick={handleCancelEdit}
-                    disabled={taskWrite.pending}
+                    disabled={editWrite.pending}
                   >
                     Cancel
                   </button>
@@ -1874,7 +1908,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                     )}
                     data-action="edit"
                     onClick={handleEditClick}
-                    disabled={taskWrite.pending}
+                    disabled={editWrite.pending}
                   >
                     Edit
                   </button>
@@ -2265,11 +2299,11 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
 
     const handleSaveCommentEdit = async (commentId: string) => {
       const text = editingCommentText.trim()
-      if (!text || !onEditComment || editCommentPending.current) return
+      if (!text || !onEditComment) return
+      const forTask = taskId
+      if (!editCommentLock.acquire(forTask)) return
       const revision = editCommentRevision.current
       const session = editCommentSession.current
-      editCommentPending.current = true
-      setIsSavingComment(true)
       setEditCommentError(null)
       try {
         await onEditComment(commentId, text)
@@ -2285,8 +2319,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
           setEditCommentError(refusalMessage(error, 'Reply could not be saved'))
         }
       } finally {
-        editCommentPending.current = false
-        setIsSavingComment(false)
+        editCommentLock.release(forTask)
       }
     }
 
@@ -2313,10 +2346,10 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
 
     const handleAddComment = async () => {
       const text = newCommentText.trim()
-      if (!canWriteTask || !text || commentPending.current) return
+      if (!canWriteTask || !text) return
+      const forTask = taskId
+      if (!commentLock.acquire(forTask)) return
       const revision = commentRevision.current
-      commentPending.current = true
-      setIsSubmittingComment(true)
       setCommentError(null)
       const latestReport = beginCommentReport()
       const report = (message: string) => {
@@ -2353,8 +2386,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
           setCommentError(refusalMessage(error, 'Reply could not be saved'))
         }
       } finally {
-        commentPending.current = false
-        setIsSubmittingComment(false)
+        commentLock.release(forTask)
       }
     }
 
@@ -2470,7 +2502,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
               style={submitVars}
               data-action="add"
               onClick={handleAddComment}
-              disabled={isSubmittingComment}
+              disabled={commentLock.pending.includes(taskId)}
             >
               {isInternal ? 'Add Internal Note' : 'Send Comment'}
             </button>
@@ -2593,7 +2625,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                         <button
                           data-action="save"
                           onClick={() => handleSaveCommentEdit(comment._id)}
-                          disabled={isSavingComment}
+                          disabled={editCommentLock.pending.includes(taskId)}
                           className={cx(
                             cssStyles.button,
                             cssStyles.tinyButton,
@@ -3803,6 +3835,13 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     )
   }, [knowledgebaseArticleOptions, linkedArticleIds])
 
+  // The KB link's refusal belongs to the article it was about: leaving or
+  // switching the article ends it.
+  const viewArticle = (next: RawArticle | null) => {
+    kbWrite.setError(null)
+    setSelectedArticleForView(next)
+  }
+
   const renderKnowledgeBaseTab = () => {
     // If viewing a specific article
     if (selectedArticleForView) {
@@ -3827,12 +3866,12 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
         // that list is a guess from titles that match no article or several,
         // writing it would add or drop links the user never touched: refuse.
         if (!articlesExact && !articlesField.ownWrite) {
-          taskWrite.setError(AMBIGUOUS_ARTICLE_LINKS)
+          kbWrite.setError(AMBIGUOUS_ARTICLE_LINKS)
           return
         }
         // Only the article list changes: every other field is sent as STORED,
         // so an unsaved edit-mode draft is never saved by a KB link.
-        await taskWrite.run(
+        await kbWrite.run(
           () =>
             onEdit({
               title: taskTitle,
@@ -3879,7 +3918,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
             <button
               type="button"
               data-action="back"
-              onClick={() => setSelectedArticleForView(null)}
+              onClick={() => viewArticle(null)}
               className={cssStyles.kbBackButton}
             >
               <span aria-hidden="true">←</span> Back to Articles
@@ -3889,7 +3928,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 type="button"
                 data-action="toggle"
                 onClick={handleToggleLinkCase}
-                disabled={taskWrite.pending}
+                disabled={kbWrite.pending}
                 className={cssStyles.kbLinkButton}
                 data-linked={isLinkedToCase ? 'true' : undefined}
               >
@@ -4003,10 +4042,8 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                   role="button"
                   tabIndex={0}
                   aria-label={`View article: ${article.articleTitle} (linked)`}
-                  onClick={() => setSelectedArticleForView(article)}
-                  onKeyDown={activateOnKey(() =>
-                    setSelectedArticleForView(article)
-                  )}
+                  onClick={() => viewArticle(article)}
+                  onKeyDown={activateOnKey(() => viewArticle(article))}
                   className={cssStyles.kbLinkedArticleCard}
                 >
                   <div className={cssStyles.kbCardHeader}>
@@ -4077,10 +4114,8 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                     aria-label={`View article: ${article.articleTitle}${
                       isLinked ? ' (linked)' : ''
                     }`}
-                    onClick={() => setSelectedArticleForView(article)}
-                    onKeyDown={activateOnKey(() =>
-                      setSelectedArticleForView(article)
-                    )}
+                    onClick={() => viewArticle(article)}
+                    onKeyDown={activateOnKey(() => viewArticle(article))}
                     className={cssStyles.kbArticleCard}
                     data-linked={isLinked ? 'true' : undefined}
                   >
@@ -4185,7 +4220,10 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                       { value: 'Security Concern', _id: 'security' },
                       { value: 'Other', _id: 'other' },
                     ]}
-                    styles={{ theme: 'sacred', disabled: taskWrite.pending }}
+                    styles={{
+                      theme: 'sacred',
+                      disabled: resolutionWrite.pending,
+                    }}
                   />
                 </div>
 
@@ -4209,7 +4247,10 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                       { value: 'Already Addressed', _id: 'addressed' },
                       { value: 'Under Investigation', _id: 'investigating' },
                     ]}
-                    styles={{ theme: 'sacred', disabled: taskWrite.pending }}
+                    styles={{
+                      theme: 'sacred',
+                      disabled: resolutionWrite.pending,
+                    }}
                   />
                 </div>
 
@@ -4227,7 +4268,10 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                       { value: 'Related to Previous Case', _id: 'related' },
                       { value: 'Unknown', _id: 'unknown' },
                     ]}
-                    styles={{ theme: 'sacred', disabled: taskWrite.pending }}
+                    styles={{
+                      theme: 'sacred',
+                      disabled: resolutionWrite.pending,
+                    }}
                   />
                 </div>
 
@@ -4245,7 +4289,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                     onChange={e =>
                       setResolutionDraft({ writeup: e.target.value })
                     }
-                    readOnly={taskWrite.pending}
+                    readOnly={resolutionWrite.pending}
                     placeholder="Describe how this case was resolved, what steps were taken, and any follow-up actions needed..."
                     className={cssStyles.resolutionTextarea}
                   />
@@ -4256,25 +4300,25 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                   <button
                     data-action="cancel"
                     onClick={() => {
-                      taskWrite.setError(null)
+                      resolutionWrite.setError(null)
                       resolutionField.reset()
                       setIsEditingResolution(false)
                     }}
-                    disabled={taskWrite.pending}
+                    disabled={resolutionWrite.pending}
                     className={cssStyles.smallCancelButton}
                   >
                     Cancel
                   </button>
                   <button
                     data-action="save"
-                    disabled={taskWrite.pending}
+                    disabled={resolutionWrite.pending}
                     onClick={async () => {
                       if (!canEditCompanyFields) return
                       // Exactly what this Save sends becomes the saved
                       // resolution (the editor is read-only meanwhile).
                       const sent = resolutionField.value
                       const since = resolutionField.writeStart
-                      await taskWrite.run(
+                      await resolutionWrite.run(
                         () =>
                           onEdit({
                             resolutionReason: sent.reason,
@@ -4390,11 +4434,14 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
       <div className={cssStyles.mainContent}>
         {/* Every task write (sidebar Save, KB link, resolution Save) reports
             here: always mounted, so a refusal is announced and visible even
-            while the sidebar is collapsed. */}
-        {taskWrite.error && (
-          <div role="alert" className={cssStyles.errorBanner}>
-            {taskWrite.error}
-          </div>
+            while the sidebar is collapsed. Each surface keeps its own
+            message: closing one editor never hides another's refusal. */}
+        {taskSurfaces.map(({ surface, write }) =>
+          write.error ? (
+            <div key={surface} role="alert" className={cssStyles.errorBanner}>
+              {write.error}
+            </div>
+          ) : null
         )}
         {/* Tabs — real WAI-ARIA tablist: native <button role="tab">s with
             aria-selected, roving tabindex, and arrow/Home/End keyboard nav.

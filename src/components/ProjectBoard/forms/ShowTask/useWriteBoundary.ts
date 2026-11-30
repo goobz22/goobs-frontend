@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { refusalMessage } from '../../../../utils/refusalMessage'
 
 /**
@@ -10,7 +10,9 @@ import { refusalMessage } from '../../../../utils/refusalMessage'
  *
  * - A write in flight blocks a second one for the same record synchronously
  *   (a ref, so two clicks before React re-renders still write once) and in
- *   the UI (`pending`).
+ *   the UI (`pending`). Surfaces that write the same record pass one shared
+ *   `useWriteLock`: each keeps its own refusal, so cancelling one editor
+ *   never hides another's, while a write from any of them blocks them all.
  * - Only the WRITE decides success. `afterWrite` (commit local state, close
  *   the editor, log history) runs after it, outside its error path, so a
  *   problem there is never reported as a failed save that invites a
@@ -60,10 +62,44 @@ export interface WriteBoundary {
   ) => Promise<void>
 }
 
-type BoundaryState = {
+/**
+ * Single-flight per record: the one home for "a write for this record is in
+ * flight". Synchronous (`acquire` refuses a second write before React
+ * re-renders) and rendered (`pending`), keyed by record so a host that
+ * switches records never shows or blocks the next one with the last one's
+ * write.
+ */
+export interface WriteLock {
+  /** The records with a write in flight. */
   pending: readonly string[]
-  /** One message per record: a late message for one never replaces another's. */
-  errors: Readonly<Record<string, string>>
+  /** Synchronous check, for handlers that run before a re-render. */
+  has: (recordId: string) => boolean
+  /** Take the record's lock; false (and nothing taken) when it is held. */
+  acquire: (recordId: string) => boolean
+  release: (recordId: string) => void
+}
+
+export function useWriteLock(): WriteLock {
+  const heldRef = useRef(new Set<string>())
+  const [pending, setPending] = useState<readonly string[]>([])
+  const has = useCallback(
+    (recordId: string) => heldRef.current.has(recordId),
+    []
+  )
+  const acquire = useCallback((recordId: string) => {
+    if (heldRef.current.has(recordId)) return false
+    heldRef.current.add(recordId)
+    setPending(held => [...held, recordId])
+    return true
+  }, [])
+  const release = useCallback((recordId: string) => {
+    heldRef.current.delete(recordId)
+    setPending(held => held.filter(id => id !== recordId))
+  }, [])
+  return useMemo(
+    () => ({ pending, has, acquire, release }),
+    [pending, has, acquire, release]
+  )
 }
 
 function withoutRecord(
@@ -78,9 +114,11 @@ function withoutRecord(
 
 export function useWriteBoundary(
   fallbackMessage: string,
-  recordId: string
+  recordId: string,
+  sharedLock?: WriteLock
 ): WriteBoundary {
-  const pendingRef = useRef(new Set<string>())
+  const ownLock = useWriteLock()
+  const lock = sharedLock ?? ownLock
   // The newest write per record, so a late report from an older one is dropped.
   const latestWriteRef = useRef(new Map<string, number>())
   // The record the form shows now, for writes that settle after a switch.
@@ -88,31 +126,25 @@ export function useWriteBoundary(
   useEffect(() => {
     shownRecordRef.current = recordId
   })
-  const [state, setState] = useState<BoundaryState>({
-    pending: [],
-    errors: {},
-  })
+  // One message per record: a late message for one never replaces another's.
+  const [errors, setErrors] = useState<Readonly<Record<string, string>>>({})
 
   const showFor = useCallback(
     (forRecord: string, message: string) =>
-      setState(s => ({ ...s, errors: { ...s.errors, [forRecord]: message } })),
+      setErrors(shown => ({ ...shown, [forRecord]: message })),
     []
   )
   const setError = useCallback(
     (message: string | null) =>
-      setState(s => ({
-        ...s,
-        errors:
-          message === null
-            ? withoutRecord(s.errors, recordId)
-            : { ...s.errors, [recordId]: message },
-      })),
+      setErrors(shown =>
+        message === null
+          ? withoutRecord(shown, recordId)
+          : { ...shown, [recordId]: message }
+      ),
     [recordId]
   )
-  const isPending = useCallback(
-    () => pendingRef.current.has(recordId),
-    [recordId]
-  )
+  const { has, acquire, release } = lock
+  const isPending = useCallback(() => has(recordId), [has, recordId])
   const run = useCallback(
     async (
       write: () => Promise<void> | void,
@@ -120,16 +152,12 @@ export function useWriteBoundary(
       actionFallback?: string
     ) => {
       const forRecord = recordId
-      if (pendingRef.current.has(forRecord)) return
-      pendingRef.current.add(forRecord)
+      if (!acquire(forRecord)) return
       const writeNumber = (latestWriteRef.current.get(forRecord) ?? 0) + 1
       latestWriteRef.current.set(forRecord, writeNumber)
       const isLatest = () =>
         latestWriteRef.current.get(forRecord) === writeNumber
-      setState(s => ({
-        pending: [...s.pending, forRecord],
-        errors: withoutRecord(s.errors, forRecord),
-      }))
+      setErrors(shown => withoutRecord(shown, forRecord))
       let saved = false
       try {
         await write()
@@ -140,11 +168,7 @@ export function useWriteBoundary(
           refusalMessage(failure, actionFallback ?? fallbackMessage)
         )
       } finally {
-        pendingRef.current.delete(forRecord)
-        setState(s => ({
-          ...s,
-          pending: s.pending.filter(id => id !== forRecord),
-        }))
+        release(forRecord)
       }
       if (!saved) return
       const report = (message: string) => {
@@ -167,11 +191,11 @@ export function useWriteBoundary(
         )
       }
     },
-    [recordId, fallbackMessage, showFor]
+    [recordId, fallbackMessage, showFor, acquire, release]
   )
   return {
-    pending: state.pending.includes(recordId),
-    error: state.errors[recordId] ?? null,
+    pending: lock.pending.includes(recordId),
+    error: errors[recordId] ?? null,
     setError,
     isPending,
     run,

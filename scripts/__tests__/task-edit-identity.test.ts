@@ -1161,3 +1161,152 @@ test("history names a value this form cleared as None, not the host's stale labe
     'Changed sub-status from "None" to "Ready"'
   )
 })
+
+// ---------------------------------------------------------------------------
+// Code review round 8 of goobs-frontend#87.
+// ---------------------------------------------------------------------------
+/** Every announced message, in page order. */
+const allAlerts = () =>
+  Array.from(host!.querySelectorAll('[role="alert"]'))
+    .map(node => node.textContent ?? '')
+    .join(' | ')
+/** The last button with this label (the main content renders after the sidebar). */
+function lastButton(label: string): HTMLButtonElement {
+  const found = Array.from(host!.querySelectorAll('button'))
+    .filter(node => node.textContent?.trim() === label)
+    .at(-1)
+  if (!found) throw new Error('Expected visible button: ' + label)
+  return found
+}
+
+test('cancelling the resolution editor never hides a refused sidebar save', async () => {
+  await mount(
+    props(async () => {
+      throw new Error('Server refused task update')
+    })
+  )
+  await click('Edit')
+  await click('Save')
+  expect(allAlerts()).toContain('Server refused task update')
+  await click('Resolution')
+  await click('+ Add Resolution')
+  await act(async () => lastButton('Cancel').click())
+  expect(host!.querySelector('#resolution-writeup')).toBeNull()
+  // The sidebar draft is still open and still unsaved: its refusal stays.
+  expect(hasButton('Save')).toBe(true)
+  expect(allAlerts()).toContain('Server refused task update')
+})
+
+test('opening and cancelling the sidebar editor never hides a refused resolution save', async () => {
+  await mount(
+    props(async () => {
+      throw new Error('Resolution refused')
+    })
+  )
+  await click('Resolution')
+  await click('+ Add Resolution')
+  await click('Save Resolution')
+  expect(allAlerts()).toContain('Resolution refused')
+  await click('Edit')
+  await click('Cancel')
+  // The resolution draft is still open and still unsaved: its refusal stays.
+  expect(host!.querySelector('#resolution-writeup')).not.toBeNull()
+  expect(allAlerts()).toContain('Resolution refused')
+})
+
+test("history keeps the host's topics when the catalog cannot name them", async () => {
+  const history: HistoryEntry[] = []
+  await mount(
+    withHistory(
+      {
+        ...props(() => {}),
+        topics: ['Billing'],
+        topicOptions: [{ _id: 'topic-network', topic: 'Network' }],
+      },
+      history
+    )
+  )
+  await click('Edit')
+  await choose('Topics', 'Network')
+  await click('Save')
+  expect(history.map(entry => entry.description).at(-1)).toBe(
+    'Changed topics from "Billing" to "Network"'
+  )
+})
+
+test("history keeps the host's topics when a stored topic id is not in the catalog", async () => {
+  const history: HistoryEntry[] = []
+  await mount(
+    withHistory(
+      {
+        ...props(() => {}),
+        topics: ['Billing'],
+        topicIds: ['topic-retired'],
+        topicOptions: [{ _id: 'topic-network', topic: 'Network' }],
+      },
+      history
+    )
+  )
+  await click('Edit')
+  await choose('Topics', 'Network')
+  await click('Save')
+  // The new value keeps the topic the catalog cannot name, and says so.
+  expect(history.map(entry => entry.description).at(-1)).toBe(
+    'Changed topics from "Billing" to "Unknown, Network"'
+  )
+})
+
+test('a comment still posting on one task never blocks a comment on another', async () => {
+  const posted: string[] = []
+  const values: InlineShowTaskProps = {
+    ...props(() => {}),
+    onComment: (_text: string, forTask: string) => {
+      posted.push(forTask)
+      return new Promise<void>(() => {})
+    },
+  }
+  await mount(values)
+  await click('Comments')
+  typeInto('textarea[placeholder^="Add a"]', 'Reply on the first task')
+  await act(async () => {})
+  await click('Send Comment')
+  expect(button('Send Comment').disabled).toBe(true)
+  await rerender(otherTask(values))
+  expect(button('Send Comment').disabled).toBe(false)
+  typeInto('textarea[placeholder^="Add a"]', 'Reply on the other task')
+  await act(async () => {})
+  await click('Send Comment')
+  expect(posted).toEqual(['ticket-identity', 'ticket-other'])
+})
+
+test('a comment edit still saving on one task never blocks an edit on another', async () => {
+  const edited: string[] = []
+  const reply = (id: string) => ({
+    _id: id,
+    text: 'Original reply',
+    createdAt: new Date('2026-10-25T12:00:00Z'),
+    createdBy: 'Staff User',
+  })
+  const values: InlineShowTaskProps = {
+    ...props(() => {}),
+    comments: [reply('comment-1')],
+    onEditComment: (commentId: string) => {
+      edited.push(commentId)
+      return new Promise<void>(() => {})
+    },
+  }
+  await mount(values)
+  await click('Comments')
+  await act(async () => lastButton('Edit').click())
+  typeInto('textarea[aria-label="Edit comment"]', 'Edited on the first task')
+  await act(async () => {})
+  await click('Save')
+  expect(button('Save').disabled).toBe(true)
+  await rerender({ ...otherTask(values), comments: [reply('comment-2')] })
+  await act(async () => lastButton('Edit').click())
+  expect(button('Save').disabled).toBe(false)
+  typeInto('textarea[aria-label="Edit comment"]', 'Edited on the other task')
+  await act(async () => {})
+  await click('Save')
+  expect(edited).toEqual(['comment-1', 'comment-2'])
+})

@@ -25,13 +25,18 @@ and authorization remain required and are not established by library tests.
   so a value left out of a write is never displayed as saved.
 - An own write that cleared a field shows as cleared ("Not set"), never the
   host's previous label. Case history names a cleared value "None" and an id
-  the catalog cannot name "Unknown".
+  the catalog cannot name "Unknown"; a previous value from the host that the
+  catalog cannot name (a topic list included) keeps the host's labels.
 - Every write (task edit, knowledge-base link, resolution, notes, meetings)
   runs through `useWriteBoundary`, keyed to the record it started on:
   single-flight per record (synchronously, two clicks in one turn write
   once), one refusal message per record, and post-write effects that know
   whether the form has moved to another record. Editors are read-only while
-  their write is pending.
+  their write is pending. Surfaces that write the same task (edit Save, KB
+  link, resolution Save) share one `useWriteLock`, so a write from any of
+  them blocks the others, but each keeps its own refusal: closing one editor
+  never hides another's. Comment posts and comment edits take a per-task
+  lock too, so a comment still posting never blocks another task's.
 - A stored sub-status id counts only under its own parent; a stale pair
   falls back to the label, and is left out of a write when nothing
   identifies it.
