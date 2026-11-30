@@ -659,16 +659,22 @@ const memberName = (member: RawEmployee) =>
  * goobs-frontend#87: back on the task there was no comment, no message and
  * no draft).
  */
+type CommentSection = 'external' | 'internal'
+const NO_COMMENT_DRAFTS: Readonly<Record<CommentSection, string>> = {
+  external: '',
+  internal: '',
+}
 type LateCommentRefusal = {
-  post?: { text: string; section: 'external' | 'internal'; message: string }
+  post?: { text: string; section: CommentSection; message: string }
   edit?: { commentId: string; text: string; message: string }
 }
 
 /**
  * A dropdown's options with the stored id offered under the host's name when
- * the catalog no longer has it (a deleted queue or region): the editor shows
- * what the sidebar shows instead of an empty selection, and an untouched Save
- * keeps it (code review round 16 of goobs-frontend#87). The stored id stays
+ * the catalog no longer has it (a deleted queue or region), or with the held
+ * label (labelHeld): the editor shows what the sidebar shows instead of an
+ * empty selection, and an untouched Save keeps it (code review round 16 of
+ * goobs-frontend#87). The stored id stays
  * the field's value either way, so a catalog that loads late is never taken
  * for someone else's change.
  */
@@ -680,6 +686,19 @@ const withStoredChoice = (
   storedId && !options.some(option => option._id === storedId)
     ? [...options, { value: hostLabel || 'Unknown', _id: storedId }]
     : options
+
+/**
+ * What a label-only host's label holds in the editor: the id of the one row
+ * with that label. A label that names several rows, or none (a member since
+ * removed), holds the label itself, which withStoredChoice offers under the
+ * host's name: the editor shows what the sidebar shows, and a pick of any
+ * row, or of none, is a change. It held the first row with the label, so
+ * picking that row was dropped, and an unmatched label held "none", so
+ * clearing it was dropped (code review round 30 of goobs-frontend#87). The
+ * held label is never written: only a value that differs from it is.
+ */
+const labelHeld = (ids: readonly string[], label: string) =>
+  ids.length === 1 ? ids[0]! : label ? `held-label:${label}` : ''
 
 /**
  * A saved resolution answer by its option's name. A value that is no option's
@@ -882,7 +901,14 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     ? (onSetSeverity ?? (viewerIsCustomer ? onRaiseSeverity : undefined))
     : undefined
   const [isMobile, setIsMobile] = useState(false)
-  const [newCommentText, setNewCommentText] = useState('')
+  // One draft per section: text typed as an internal note never sits in the
+  // public composer, where one Send posted it to the customer (code review
+  // round 30 of goobs-frontend#87; the base branch shared one draft too).
+  const [commentDrafts, setCommentDrafts] = useState<
+    Readonly<Record<CommentSection, string>>
+  >(NO_COMMENT_DRAFTS)
+  const setCommentDraft = (section: CommentSection, text: string) =>
+    setCommentDrafts(drafts => ({ ...drafts, [section]: text }))
   const [editingCommentId, setEditingCommentId] = useState<string | null>(null)
   const [editingCommentText, setEditingCommentText] = useState('')
   const [commentError, setCommentError] = useState<string | null>(null)
@@ -893,7 +919,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
   // post once.
   const commentLock = useWriteLock()
   const editCommentLock = useWriteLock()
-  const commentRevision = useRef(0)
+  const commentRevision = useRef({ external: 0, internal: 0 })
   const editCommentRevision = useRef(0)
   const editCommentSession = useRef(0)
   const commentTask = useRef(taskId)
@@ -914,7 +940,8 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
   useLayoutEffect(() => {
     commentTask.current = taskId
     taskVisit.current++
-    commentRevision.current++
+    commentRevision.current.external++
+    commentRevision.current.internal++
     editCommentRevision.current++
   }, [taskId])
   const [lateCommentRefusals, setLateCommentRefusals] = useState<
@@ -928,7 +955,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
       })),
     []
   )
-  const newCommentTextRef = useLatestRef(newCommentText)
+  const commentDraftsRef = useLatestRef(commentDrafts)
   const editingCommentIdRef = useLatestRef(editingCommentId)
   // Internal state for viewing revision history (handled locally, no prop needed)
   const [viewingRevisionHistoryId, setViewingRevisionHistoryId] = useState<
@@ -1018,16 +1045,22 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
   // Stored ids first; labels only for a host that does not pass them.
   const queueField = useEditableField(
     storedQueueId ||
-      schedulingQueueOptions.find(q => q.queueName === schedulingQueue)?._id ||
-      '',
+      labelHeld(
+        schedulingQueueOptions
+          .filter(q => q.queueName === schedulingQueue)
+          .map(q => q._id),
+        schedulingQueue
+      ),
     taskId,
     Object.is,
     JSON.stringify([storedQueueId, schedulingQueue])
   )
   const regionField = useEditableField(
     storedRegionId ||
-      regionOptions.find(r => r.regionName === region)?._id ||
-      '',
+      labelHeld(
+        regionOptions.filter(r => r.regionName === region).map(r => r._id),
+        region
+      ),
     taskId,
     Object.is,
     JSON.stringify([storedRegionId, region])
@@ -1035,10 +1068,12 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
   // The member's id, never the name: two members can share one.
   const teamMemberField = useEditableField(
     storedTeamMemberId ||
-      teamMemberOptions.find(
-        m => memberName(m) === sameSpacing(teamMemberAssigned)
-      )?._id ||
-      '',
+      labelHeld(
+        teamMemberOptions
+          .filter(m => memberName(m) === sameSpacing(teamMemberAssigned))
+          .map(m => m._id),
+        teamMemberAssigned
+      ),
     taskId,
     Object.is,
     JSON.stringify([storedTeamMemberId, teamMemberAssigned])
@@ -1229,9 +1264,9 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     useState<RawArticle | null>(null)
 
   // Comments tab section state
-  const [commentSection, setCommentSection] = useState<'external' | 'internal'>(
-    'external'
-  )
+  const [commentSection, setCommentSection] =
+    useState<CommentSection>('external')
+  const shownCommentSection = useLatestRef(commentSection)
 
   // Company notes (administration -> company context) and customer notes
   // (company -> customer context) live on THOSE records, so each is keyed by
@@ -1319,7 +1354,11 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     // text and message (in its own section: an internal note never returns
     // as a public reply); otherwise the drafts start empty.
     const late = lateCommentRefusals[taskId]
-    setNewCommentText(late?.post?.text ?? '')
+    setCommentDrafts(
+      late?.post
+        ? { ...NO_COMMENT_DRAFTS, [late.post.section]: late.post.text }
+        : NO_COMMENT_DRAFTS
+    )
     setCommentError(late?.post?.message ?? null)
     if (late?.post) setCommentSection(late.post.section)
     setEditingCommentId(late?.edit?.commentId ?? null)
@@ -2732,20 +2771,20 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
         : internalNotes
 
     const handleAddComment = async () => {
-      const text = newCommentText.trim()
+      const section = commentSection
+      const text = commentDrafts[section].trim()
       if (!canWriteTask || !text) return
       const forTask = taskId
       if (!commentLock.acquire(forTask)) return
-      const revision = commentRevision.current
+      const revision = commentRevision.current[section]
       const visit = taskVisit.current
-      const section = commentSection
       setCommentError(null)
       const latestReport = beginCommentReport()
       const report = (message: string) => {
         if (commentTask.current === taskId) latestReport(message)
       }
       try {
-        if (commentSection === 'internal') {
+        if (section === 'internal') {
           // Prefix with [INTERNAL] for internal notes
           await onComment(`[INTERNAL] ${text}`, taskId)
           logCaseUpdate(
@@ -2754,8 +2793,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
             `Added internal comment`,
             'internalComment',
             undefined,
-            newCommentText.trim().substring(0, 100) +
-              (newCommentText.trim().length > 100 ? '...' : '')
+            text.substring(0, 100) + (text.length > 100 ? '...' : '')
           )
         } else {
           await onComment(text, taskId)
@@ -2765,24 +2803,32 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
             `Added external comment`,
             'comment',
             undefined,
-            newCommentText.trim().substring(0, 100) +
-              (newCommentText.trim().length > 100 ? '...' : '')
+            text.substring(0, 100) + (text.length > 100 ? '...' : '')
           )
         }
-        if (commentRevision.current === revision) setNewCommentText('')
+        if (commentRevision.current[section] === revision)
+          setCommentDraft(section, '')
       } catch (error) {
         const message = refusalMessage(error, 'Reply could not be saved')
         if (commentTask.current !== forTask) {
           // The user left the task: kept for their return.
           keepLateCommentRefusal(forTask, { post: { text, section, message } })
         } else {
-          setCommentError(message)
           // Left and came back: the switch reset the draft. Bring it back,
-          // in its section, unless the user has started another.
-          if (taskVisit.current !== visit && !newCommentTextRef.current) {
-            setNewCommentText(text)
+          // in its section, unless the user has started another there.
+          const restore =
+            taskVisit.current !== visit && !commentDraftsRef.current[section]
+          if (restore) {
+            setCommentDraft(section, text)
             setCommentSection(section)
           }
+          // The draft stays in its own section; shown under the other one, the
+          // message names the section it was for.
+          setCommentError(
+            restore || shownCommentSection.current === section
+              ? message
+              : `${section === 'internal' ? 'Your internal note' : 'Your comment'} was not saved: ${message}`
+          )
         }
       } finally {
         commentLock.release(forTask)
@@ -2877,10 +2923,10 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
         {canWriteTask && (
           <div className={cssStyles.commentInputWrap}>
             <textarea
-              value={newCommentText}
+              value={commentDrafts[commentSection]}
               onChange={e => {
-                commentRevision.current++
-                setNewCommentText(e.target.value)
+                commentRevision.current[commentSection]++
+                setCommentDraft(commentSection, e.target.value)
               }}
               placeholder={
                 isInternal
