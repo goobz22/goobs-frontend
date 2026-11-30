@@ -1053,6 +1053,11 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     const member = teamMemberOptions.find(m => m._id === id)
     return member ? memberName(member) : undefined
   }
+  const memberNameForWrite = (id: string): { teamMember?: string } => {
+    if (!id) return { teamMember: '' }
+    const name = teamMemberLabel(id)
+    return name === undefined ? {} : { teamMember: name }
+  }
   // What the read-only sidebar and details show: this form's own successful
   // write until the host's props catch up (ownWrite), else the host's labels.
   // Edit opens on the stored values, so what is shown is what is edited.
@@ -1160,10 +1165,10 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
         : {}),
       ...(writable('teamMemberId', teamMemberField)
         ? {
-            // The name with the id, for a host that stores names.
-            teamMember: values.teamMemberId
-              ? (teamMemberLabel(values.teamMemberId) ?? teamMemberAssigned)
-              : '',
+            // The name with the id, for a host that stores names; left out
+            // when the list cannot name the id (the host's name is then
+            // another member's: code review round 24 of goobs-frontend#87).
+            ...memberNameForWrite(values.teamMemberId),
             teamMemberId: values.teamMemberId,
           }
         : {}),
@@ -1551,15 +1556,24 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     [filteredSubStatusOptions]
   )
 
+  // A stored member the list no longer has (a deactivated employee) is
+  // offered under the host's name, as the queue and region are: the editor
+  // showed none while the sidebar named them (code review round 24 of
+  // goobs-frontend#87).
   const teamMemberDropdownOptions: DropdownOption[] = useMemo(
-    () => [
-      { value: '', _id: '' },
-      ...teamMemberOptions.map(member => ({
-        value: memberName(member),
-        _id: member._id,
-      })),
-    ],
-    [teamMemberOptions]
+    () =>
+      withStoredChoice(
+        [
+          { value: '', _id: '' },
+          ...teamMemberOptions.map(member => ({
+            value: memberName(member),
+            _id: member._id,
+          })),
+        ],
+        teamMemberField.stored,
+        teamMemberAssigned
+      ),
+    [teamMemberOptions, teamMemberField.stored, teamMemberAssigned]
   )
 
   // One history entry per article linked or unlinked, the same from the
@@ -2642,6 +2656,12 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
           setEditCommentError(message)
         } else if (editCommentSession.current === session) {
           setEditCommentError(message)
+        } else {
+          // Its editor is gone (cancelled, or another comment's is open): a
+          // refusal dropped here left the user believing the edit saved
+          // (code review round 24 of goobs-frontend#87). It shows with the
+          // comments.
+          setCommentError(`Your edit to a reply was not saved: ${message}`)
         }
       } finally {
         editCommentLock.release(forTask)

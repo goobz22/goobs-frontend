@@ -2235,3 +2235,97 @@ test('picking the second of two same-named members writes that member', async ()
   await click('Save')
   expect(calls).toEqual([{ teamMember: 'Sam Lee', teamMemberId: 'emp-2' }])
 })
+
+// ---------------------------------------------------------------------------
+// Code review round 24 of goobs-frontend#87.
+// ---------------------------------------------------------------------------
+const alex = { _id: 'emp-1', firstName: 'Alex', lastName: 'Kim' }
+const sam = { _id: 'emp-2', firstName: 'Sam', lastName: 'Lee' }
+
+test('a re-sent assignment whose member left the list sends no stale name', async () => {
+  const calls: Record<string, unknown>[] = []
+  const values: InlineShowTaskProps = {
+    ...props(value => {
+      calls.push(value as Record<string, unknown>)
+    }),
+    teamMemberOptions: [alex, sam],
+    teamMemberAssigned: 'Alex Kim',
+    teamMemberId: 'emp-1',
+    regionOptions: [{ _id: 'region-west', regionName: 'West' }],
+  }
+  await mount(values)
+  await click('Edit')
+  await choose('Assigned To', 'Sam Lee')
+  await click('Save')
+  expect(calls).toEqual([{ teamMember: 'Sam Lee', teamMemberId: 'emp-2' }])
+  // Sam left the list; the host has not refreshed the assignment.
+  await rerender({ ...values, teamMemberOptions: [alex] })
+  await click('Edit')
+  await choose('Region', 'West')
+  await click('Save')
+  // The own write is re-sent by id; "Alex Kim" would undo it for a host
+  // that stores names.
+  expect(calls[1]).toEqual({ regionId: 'region-west', teamMemberId: 'emp-2' })
+})
+
+test('a stored member missing from the list is offered under the host name', async () => {
+  await mount({
+    ...props(() => {}),
+    teamMemberOptions: [alex],
+    teamMemberAssigned: 'Former Owner',
+    teamMemberId: 'emp-9',
+  })
+  await click('Edit')
+  expect(await heldId('Assigned To')).toBe('emp-9')
+  expect(editControl('Assigned To').textContent).toContain('Former Owner')
+})
+
+test('a comment edit refused while another comment is open still says so', async () => {
+  let refuse: ((error: Error) => void) | undefined
+  const reply = (id: string) => ({
+    _id: id,
+    text: `Reply ${id}`,
+    createdAt: new Date('2026-10-25T12:00:00Z'),
+    createdBy: 'Staff User',
+    editHistory: [],
+  })
+  const values: InlineShowTaskProps = {
+    ...props(() => {}),
+    comments: [reply('comment-1'), reply('comment-2')],
+    onEditComment: (commentId: string) =>
+      commentId === 'comment-1'
+        ? new Promise<void>((_resolve, reject) => {
+            refuse = reject
+          })
+        : Promise.resolve(),
+  }
+  /** The Edit button of the comment that reads `text`. */
+  const editOf = (text: string) => {
+    let node = Array.from(host!.querySelectorAll('*')).find(
+      element => element.childElementCount === 0 && element.textContent === text
+    )?.parentElement
+    while (node) {
+      const edit = Array.from(node.querySelectorAll('button')).find(
+        candidate => candidate.textContent?.trim() === 'Edit'
+      )
+      if (edit) return edit
+      node = node.parentElement
+    }
+    throw new Error('no Edit button for ' + text)
+  }
+  await mount(values)
+  await click('Comments')
+  await act(async () => editOf('Reply comment-1').click())
+  typeInto('textarea[aria-label="Edit comment"]', 'Edited reply')
+  await act(async () => {})
+  await click('Save')
+  await rerender({ ...otherTask(values), comments: [] })
+  await rerender(values)
+  // Back on the task, another comment's editor is open when the refusal lands.
+  await act(async () => editOf('Reply comment-2').click())
+  expect(
+    host!.querySelector<HTMLTextAreaElement>('textarea[aria-label="Edit comment"]')?.value
+  ).toBe('Reply comment-2')
+  await act(async () => refuse!(new Error('Edit refused')))
+  expect(allAlerts()).toContain('Edit refused')
+})
