@@ -22,6 +22,7 @@ import { useFormField } from './useFormField'
 import { useFieldArray } from './useFieldArray'
 import { useFieldValues } from './useFieldValues'
 import TextField from '../Field/Text'
+import DateRangeField from '../Field/Date/DateRange'
 
 // --------------------------------------------------------------------------
 // MOCK DATA
@@ -654,6 +655,30 @@ export const UnboundNativeConstraint: Story = {
 
 const onRenamedSubmit = fn()
 
+/**
+ * A bound date range with its selector renamed: its two date inputs are
+ * required and carry no `name`, so only their goobs field says they are the
+ * engine's.
+ */
+const RenamedPeriodField: React.FC = () => {
+  const { value, onChange } = useFormField('period')
+  const range =
+    value && typeof value === 'object'
+      ? (value as { start: Date | null; end: Date | null })
+      : { start: null, end: null }
+  return (
+    <DateRangeField
+      name="period"
+      dataFieldName="contact-period"
+      startLabel="From"
+      endLabel="To"
+      value={range}
+      onChange={next => onChange(next)}
+      styles={{ theme: 'light', required: true }}
+    />
+  )
+}
+
 /** The bound email field, with its test selector renamed. */
 const RenamedEmailField: React.FC = () => {
   const { name, value, onChange, onBlur, error } = useFormField('email')
@@ -683,12 +708,16 @@ export const RenamedFieldSelector: Story = {
   name: 'Validation/Renamed field selector keeps engine validation',
   render: () => (
     <Form
-      schema={z.object({ email: z.string().min(1) })}
-      initialValues={{ email: '' }}
+      schema={z.object({
+        email: z.string().min(1),
+        period: z.object({ start: z.date().nullable(), end: z.date().nullable() }),
+      })}
+      initialValues={{ email: '', period: { start: null, end: null } }}
       subject="contact"
       onSubmit={onRenamedSubmit}
     >
       <RenamedEmailField />
+      <RenamedPeriodField />
       <Button
         type="submit"
         action="submit"
