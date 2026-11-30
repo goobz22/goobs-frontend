@@ -2109,3 +2109,24 @@ test("a meeting form's prompt is gone after a task switch and return", async () 
   await rerender(values)
   expect(allAlerts()).not.toContain(prompt)
 })
+
+// Code review round 21 of goobs-frontend#87: the notes' messages are keyed by
+// company or customer, not task, and a task switch did not forget them: a
+// refused notes save on one task still showed "Please retry" on the next task
+// of the same company, with no editor open to retry from.
+for (const editor of notesEditors) {
+  test(`a ${editor.kind}-notes refusal seen before a task switch is gone after it`, async () => {
+    const values = editor.withNotes(props(() => {}), async () => {
+      throw new Error('Notes refused')
+    })
+    await mount(values)
+    await click('Edit Note')
+    typeInto(editor.textarea, 'New note')
+    await act(async () => {})
+    await click('Save Note')
+    expect(allAlerts()).toContain('Notes refused')
+    // Another task of the same company and customer.
+    await rerender(otherTask(values))
+    expect(allAlerts()).not.toContain('Notes refused')
+  })
+}

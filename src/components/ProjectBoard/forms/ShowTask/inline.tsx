@@ -1180,14 +1180,26 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
   // preferences (the tab, the comment section, the sidebar) are kept.
   // Adjusted during render, so the last task's state is never painted.
   const [uiTaskId, setUiTaskId] = useState(taskId)
+  // The company and customer the shown task's notes belong to, as last
+  // rendered: their messages are keyed by them, not by the task.
+  const notesRecords = {
+    company: associatedCompanyId ?? '',
+    customer: associatedCustomerId ?? '',
+  }
+  const [uiNotesRecords, setUiNotesRecords] = useState(notesRecords)
   if (uiTaskId !== taskId) {
     setUiTaskId(taskId)
     // The left task's editors and drafts are reset below, so the messages the
     // user already saw about them go too (a "Please retry" with nothing left
     // to retry). A refusal that lands after this, unseen, is kept for the
-    // return (useWriteBoundary.forget).
+    // return (useWriteBoundary.forget). The notes editors close too: their
+    // messages, keyed by the company or customer the left task showed, go
+    // with them (code review round 21 of goobs-frontend#87: they showed on
+    // the next task of the same company).
     for (const write of [editWrite, kbWrite, resolutionWrite, meetingWrite])
       write.forget(uiTaskId)
+    companyNotesWrite.forget(uiNotesRecords.company)
+    customerNotesWrite.forget(uiNotesRecords.customer)
     setIsEditMode(false)
     setIsEditingCompanyNotes(false)
     setIsEditingCustomerNotes(false)
@@ -1215,6 +1227,12 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     setRescheduleDuration('30')
     setKbSearchTerm('')
     setSelectedArticleForView(null)
+  }
+  if (
+    uiNotesRecords.company !== notesRecords.company ||
+    uiNotesRecords.customer !== notesRecords.customer
+  ) {
+    setUiNotesRecords(notesRecords)
   }
 
   useEffect(() => {
