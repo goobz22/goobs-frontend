@@ -18,6 +18,7 @@
  */
 import { afterAll, afterEach, expect, test } from 'bun:test'
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
+import { unregisterDom } from './dom'
 GlobalRegistrator.register()
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 
@@ -191,7 +192,7 @@ afterEach(() => {
   captureLayers.length = 0
   captureTransforms.length = 0
 })
-afterAll(async () => GlobalRegistrator.unregister())
+afterAll(unregisterDom)
 
 async function render(props: SignatureFieldProps): Promise<void> {
   if (!host) {

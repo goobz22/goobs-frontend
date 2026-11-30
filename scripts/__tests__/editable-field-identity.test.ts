@@ -5,6 +5,7 @@
  */
 import { afterAll, afterEach, expect, test } from 'bun:test'
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
+import { unregisterDom } from './dom'
 GlobalRegistrator.register()
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 const { act, createElement } = await import('react')
@@ -20,7 +21,7 @@ afterEach(() => {
   root = undefined
   host = undefined
 })
-afterAll(async () => GlobalRegistrator.unregister())
+afterAll(unregisterDom)
 
 const seen: (readonly string[])[] = []
 function Probe({ ids }: { ids: string[] }) {

@@ -1,5 +1,6 @@
 import { afterAll, afterEach, expect, test } from 'bun:test'
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
+import { unregisterDom } from './dom'
 import { readFileSync } from 'node:fs'
 import { inspectSaveAnnouncement, selftest } from '../lint-save-announcement'
 
@@ -17,7 +18,7 @@ afterEach(() => {
   root = undefined
   host = undefined
 })
-afterAll(async () => GlobalRegistrator.unregister())
+afterAll(unregisterDom)
 
 test('the announcement oracle rejects planted defects and accepts the clean transition', () => {
   expect(selftest).not.toThrow()

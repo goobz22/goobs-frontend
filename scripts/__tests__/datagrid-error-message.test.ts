@@ -5,6 +5,7 @@
  */
 import { afterAll, afterEach, expect, test } from 'bun:test'
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
+import { unregisterDom } from './dom'
 GlobalRegistrator.register()
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 
@@ -20,7 +21,7 @@ afterEach(() => {
   root = undefined
   host = undefined
 })
-afterAll(async () => GlobalRegistrator.unregister())
+afterAll(unregisterDom)
 
 async function renderGrid(error: Error): Promise<string> {
   host = document.createElement('div')

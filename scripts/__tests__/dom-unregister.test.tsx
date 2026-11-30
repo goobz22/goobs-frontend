@@ -1,41 +1,35 @@
 /**
- * A test file's DOM outlives every React render already queued.
+ * A test file's DOM outlives every task already queued on React's scheduler.
  *
- * A render scheduled outside act (a component's own timer firing between two
- * acts: AnimationWrapper ends its 400 ms animation with a state update) runs
- * as a task on React's scheduler, and the task's first line reads
+ * React runs a render queued outside act (a component's own timer firing
+ * between two acts: AnimationWrapper ends its 400 ms animation with a state
+ * update) as a task on its scheduler, and the task's first line reads
  * `window.event`. happy-dom's unregister deletes the globals at once and then
  * awaits the window's close: a task that ran in that gap threw "window is not
  * defined" between test files and failed the whole suite, only on a host slow
  * enough for the timer to fire inside a test (seen once in `lint:all` during
- * code review round 32 of goobs-frontend#87). `unregisterDom` lets React's
+ * code review round 32 of goobs-frontend#87). `unregisterDom` lets the
  * scheduler run what is queued before the globals go.
+ *
+ * The test queues such a task itself. A React render would only stand in for
+ * one in the first test file that loads react-dom: react-dom keeps the
+ * `queueMicrotask` of the happy-dom window it loaded under, which is closed by
+ * the time a later file runs.
  *
  * Run: bun test ./scripts/__tests__/dom-unregister.test.tsx
  */
 import { expect, test } from 'bun:test'
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
+import { unstable_NormalPriority, unstable_scheduleCallback } from 'scheduler'
 import { unregisterDom } from './dom'
 GlobalRegistrator.register()
-const { act, createElement, useState } = await import('react')
-const { createRoot } = await import('react-dom/client')
 
-test('a render queued outside act runs before the DOM is unregistered', async () => {
-  const rendered: number[] = []
-  let setCount: ((value: number) => void) | undefined
-  function Probe() {
-    const [count, set] = useState(0)
-    setCount = set
-    rendered.push(count)
-    return createElement('span', null, String(count))
-  }
-  const root = createRoot(document.body.appendChild(document.createElement('div')))
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
-  await act(async () => root.render(createElement(Probe)))
-  // A timer's update, outside act on purpose: React queues the render on its
-  // scheduler.
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: false })
-  setCount!(1)
+test('a task queued on React’s scheduler runs while the DOM still exists', async () => {
+  const seen: string[] = []
+  // What a queued render does first: read the window.
+  unstable_scheduleCallback(unstable_NormalPriority, () => {
+    seen.push(typeof (globalThis as { window?: unknown }).window)
+  })
   await unregisterDom()
-  expect(rendered).toEqual([0, 1])
+  expect(seen).toEqual(['object'])
 })
