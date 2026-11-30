@@ -91,8 +91,8 @@ function focusFirstInvalidField(formElement: HTMLElement): void {
 type ConstrainedControl = HTMLElement & {
   willValidate: boolean
   validationMessage: string
+  validity: ValidityState
   labels?: NodeListOf<HTMLLabelElement> | null
-  checkValidity: () => boolean
   reportValidity: () => boolean
 }
 
@@ -115,7 +115,7 @@ const isConstrainedControl = (
   element: Element
 ): element is ConstrainedControl =>
   'willValidate' in element &&
-  'checkValidity' in element &&
+  'validity' in element &&
   'reportValidity' in element
 
 /**
@@ -127,7 +127,10 @@ const isConstrainedControl = (
 function firstInvalidControl(form: HTMLFormElement): ConstrainedControl | null {
   for (const element of Array.from(form.elements)) {
     if (!isConstrainedControl(element)) continue
-    if (element.willValidate && !element.checkValidity()) return element
+    // Read from `validity`: checkValidity() fires `invalid`, and the report
+    // below fires it again, so an onInvalid handler ran twice per blocked
+    // submit (code review round 25 of goobs-frontend#87).
+    if (element.willValidate && !element.validity.valid) return element
   }
   return null
 }

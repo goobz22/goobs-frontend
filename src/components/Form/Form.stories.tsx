@@ -985,11 +985,21 @@ export const HiddenNativeConstraint: Story = {
       '[data-form-status]'
     )
     if (!statusRegion) throw new Error('form-level status region is missing')
+    // One `invalid` event per blocked submit: finding the control fired one
+    // and reporting it another, so an onInvalid handler ran twice (code
+    // review round 25 of goobs-frontend#87).
+    const replyTo = canvasElement.querySelector('input[name="replyTo"]')
+    if (!replyTo) throw new Error('no reply-to input')
+    let invalidEvents = 0
+    replyTo.addEventListener('invalid', () => {
+      invalidEvents += 1
+    })
     await userEvent.click(canvas.getByRole('button', { name: 'Send' }))
     await waitFor(() =>
       expect(statusRegion).toHaveTextContent(/1 field needs attention/i)
     )
     await expect(statusRegion).toHaveTextContent(/reply-to email/i)
     await expect(onHiddenSubmit).not.toHaveBeenCalled()
+    await expect(invalidEvents).toBe(1)
   },
 }
