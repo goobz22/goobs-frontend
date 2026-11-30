@@ -971,6 +971,7 @@ export const HiddenNativeConstraint: Story = {
       <div hidden>
         <label>
           Reply-to email
+          <span aria-hidden="true">*</span>
           <input type="email" required name="replyTo" />
         </label>
       </div>
@@ -999,6 +1000,9 @@ export const HiddenNativeConstraint: Story = {
       expect(statusRegion).toHaveTextContent(/1 field needs attention/i)
     )
     await expect(statusRegion).toHaveTextContent(/reply-to email/i)
+    // The label's hidden required mark is not read out (code review round
+    // 28 of goobs-frontend#87: "Reply-to email*: ...").
+    await expect(statusRegion.textContent).not.toContain('*')
     await expect(onHiddenSubmit).not.toHaveBeenCalled()
     await expect(invalidEvents).toBe(1)
   },

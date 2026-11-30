@@ -97,12 +97,28 @@ type ConstrainedControl = HTMLElement & {
 }
 
 /**
+ * A label's text as it is read out: without the parts hidden from assistive
+ * technology (FieldShell's required mark: "Email*" was announced, code review
+ * round 28 of goobs-frontend#87) and without the controls it wraps (a
+ * select's option texts), with its spacing normalized.
+ */
+function spokenLabel(label: HTMLLabelElement | undefined): string {
+  if (!label) return ''
+  const copy = label.cloneNode(true) as HTMLElement
+  for (const hidden of Array.from(
+    copy.querySelectorAll('[aria-hidden="true"], input, select, textarea, button')
+  ))
+    hidden.remove()
+  return (copy.textContent ?? '').replace(/\s+/g, ' ').trim()
+}
+
+/**
  * What the status region says for a control whose own constraint failed: its
  * label (else its aria-label, else its name) and the browser's message.
  */
 function nativeConstraintMessage(control: ConstrainedControl): string {
   const label =
-    control.labels?.[0]?.textContent?.trim() ||
+    spokenLabel(control.labels?.[0]) ||
     control.getAttribute('aria-label') ||
     control.getAttribute('name') ||
     ''
