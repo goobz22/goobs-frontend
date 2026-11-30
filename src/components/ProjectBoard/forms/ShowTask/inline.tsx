@@ -828,23 +828,6 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     taskId,
     (a, b) => a.statusId === b.statusId && a.substatusId === b.substatusId
   )
-  // A status the host named but this form cannot identify (two parents share
-  // the label, no stored id) is left out of a write unless the user chose
-  // one: sending '' would clear the task's status on an unrelated save. The
-  // same rule covers every field resolved from labels (fieldsForWrite).
-  const statusForWrite = (
-    pair: { statusId: string; substatusId: string },
-    chosen: boolean
-  ) => {
-    const keepStatus =
-      chosen || pair.statusId !== '' || !storedPair.statusUnresolved
-    const keepSubstatus =
-      chosen || pair.substatusId !== '' || !storedPair.substatusUnresolved
-    return {
-      ...(keepStatus ? { statusId: pair.statusId } : {}),
-      ...(keepSubstatus ? { substatusId: pair.substatusId } : {}),
-    }
-  }
   // Stored ids first; labels only for a host that does not pass them.
   const queueField = useEditableField(
     storedQueueId ||
@@ -941,34 +924,12 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
         .filter(a => articlesField.stored.includes(a._id))
         .map(a => a.articleTitle)
     : knowledgebaseArticles
-  // A field resolved from labels alone (the host passed no id) is exact only
-  // when each label names exactly one catalog row. Anything else is a guess:
-  // it is shown, but never written unless the user changes that field (a
-  // guess could tag the task with a second same-named topic, or move it to
-  // the wrong same-named queue). A field holding this form's own write is
-  // exact.
+  // An article list resolved from titles alone (the host passed no ids) is
+  // exact only when each title names exactly one article. The Knowledgebase
+  // tab's link rewrites that list, so it refuses a guess (a list holding this
+  // form's own write is exact).
   const namesExactly = (labels: readonly string[], names: readonly string[]) =>
     labels.every(label => names.filter(name => name === label).length === 1)
-  const queueExact =
-    Boolean(storedQueueId) ||
-    !schedulingQueue ||
-    namesExactly(
-      [schedulingQueue],
-      schedulingQueueOptions.map(q => q.queueName)
-    )
-  const regionExact =
-    Boolean(storedRegionId) ||
-    !region ||
-    namesExactly(
-      [region],
-      regionOptions.map(r => r.regionName)
-    )
-  const topicsExact =
-    Boolean(storedTopicIds?.length) ||
-    namesExactly(
-      topics,
-      topicOptions.map(t => t.topic)
-    )
   const articlesExact =
     Boolean(storedArticleIds?.length) ||
     namesExactly(
@@ -1008,30 +969,37 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     articleIds: string[]
   }
   // The task fields of a write: each one the user changed, plus each one that
-  // is exact. `changed` names the fields this write is about.
+  // holds this form's own write the host has not shown yet (a host that fills
+  // a left-out key from its own copy, which lags, would undo that write).
+  // Every other field is left out, and the host keeps it: a value the props
+  // have not refreshed is never written back over a change made elsewhere,
+  // and a guess from labels is never written at all.
   const fieldsForWrite = (
     values: TaskFieldValues,
     changed: Partial<Record<keyof TaskFieldValues, boolean>>
   ) => {
     const writable = (
       key: keyof TaskFieldValues,
-      field: { ownWrite: boolean },
-      exact: boolean
-    ) => changed[key] === true || field.ownWrite || exact
+      field: { ownWrite: boolean }
+    ) => changed[key] === true || field.ownWrite
     return {
-      ...statusForWrite(values.status, changed.status === true),
-      ...(writable('queueId', queueField, queueExact)
+      ...(writable('status', statusField) ? values.status : {}),
+      ...(writable('queueId', queueField)
         ? { schedulingQueueId: values.queueId }
         : {}),
-      ...(writable('regionId', regionField, regionExact)
+      ...(writable('regionId', regionField)
         ? { regionId: values.regionId }
         : {}),
-      teamMember: values.teamMember,
-      nextActionDate: values.nextActionDate,
-      ...(writable('topicIds', topicsField, topicsExact)
+      ...(writable('teamMember', teamMemberField)
+        ? { teamMember: values.teamMember }
+        : {}),
+      ...(writable('nextActionDate', nextActionDateField)
+        ? { nextActionDate: values.nextActionDate }
+        : {}),
+      ...(writable('topicIds', topicsField)
         ? { topicIds: values.topicIds }
         : {}),
-      ...(writable('articleIds', articlesField, articlesExact)
+      ...(writable('articleIds', articlesField)
         ? { articleIds: values.articleIds }
         : {}),
     }
@@ -1400,8 +1368,6 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
 
   const handleSaveEdit = async () => {
     if (!canWriteTask) return
-    // Title and description have no editor here: they are sent as stored.
-    const fieldsSent = !viewerIsCustomer
     // The exact values this Save sends. On success these, and nothing typed
     // later, become the stored values (the editors are read-only meanwhile).
     const sent: TaskFieldValues = {
@@ -1427,11 +1393,11 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     }
     // A changed list that holds rows guessed from a shared name is refused,
     // and the draft is kept (see listNamedAmbiguously).
-    if (fieldsSent && changed.topicIds && topicsAmbiguous) {
+    if (changed.topicIds && topicsAmbiguous) {
       editWrite.setError(AMBIGUOUS_TOPICS)
       return
     }
-    if (fieldsSent && changed.articleIds && articlesAmbiguous) {
+    if (changed.articleIds && articlesAmbiguous) {
       editWrite.setError(AMBIGUOUS_ARTICLES)
       return
     }
@@ -1467,22 +1433,9 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
       articleIds: articlesField.writeStart,
     }
     await editWrite.run(
-      () =>
-        onEdit(
-          viewerIsCustomer
-            ? {
-                title: taskTitle,
-                description: description,
-              }
-            : {
-                title: taskTitle,
-                description: description,
-                ...fieldsForWrite(sent, changed),
-              }
-        ),
+      () => onEdit(fieldsForWrite(sent, changed)),
       context => {
         if (context.current) setIsEditMode(false)
-        if (!fieldsSent) return
         if (changed.status)
           statusField.commit(sent.status, { since: since.status })
         if (changed.queueId)
