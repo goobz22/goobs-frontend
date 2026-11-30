@@ -849,3 +849,39 @@ test('a value that arrives mid-stroke keeps the earlier stroke still waiting for
   expect(canvasContext().captures.at(-1)).toEqual([NEWER, 'ink'])
   expectStateMatchesCanvas()
 })
+
+// Code review round 12 of goobs-frontend#87: ink waiting for its capture
+// survives a new value that arrives before the capture, as a stroke being
+// drawn does (the value sync wiped it, and it was never emitted).
+test('ink waiting for its capture survives a new value, and is captured over it', async () => {
+  const NEWER = 'data:image/png;base64,NEWER'
+  const emitted: string[] = []
+  const onChange = (value: string) => emitted.push(value)
+  await render({ label: 'Signature', value: SAVED, onChange })
+  await flushImages()
+  // A repaint is still decoding: the stroke ends and waits for it.
+  await resize()
+  await drawStroke()
+  expect(emitted).toEqual([])
+  // The host sends a new value before the image lands (a refetch).
+  await render({ label: 'Signature', value: NEWER, onChange })
+  await flushImages()
+  expect(emitted).toEqual([STROKE_PNG])
+  expect(canvasContext().captures.at(-1)).toEqual([NEWER, 'ink'])
+  expectStateMatchesCanvas()
+})
+
+test('ink waiting for its capture survives a reset, and is captured on the empty pad', async () => {
+  const emitted: string[] = []
+  const onChange = (value: string) => emitted.push(value)
+  await render({ label: 'Signature', value: SAVED, onChange })
+  await flushImages()
+  await resize()
+  await drawStroke()
+  await render({ label: 'Signature', value: '', onChange })
+  await flushImages()
+  expect(emitted).toEqual([STROKE_PNG])
+  expect(canvasContext().captures.at(-1)).toEqual(['ink'])
+  expect(signed()).toBe(true)
+  expectStateMatchesCanvas()
+})

@@ -130,7 +130,15 @@ const BASE_UNREADABLE_MESSAGE =
   'The saved signature could not be shown. Clear it and sign again.'
 
 export interface SignatureFieldProps {
-  /** The signature as a PNG data-URL, or '' when empty. */
+  /**
+   * The signature as a PNG data-URL, or '' when empty.
+   *
+   * A new value (a refetch, a reset to '') that arrives while the user's ink
+   * is not captured yet (a stroke being drawn, or one waiting for the stored
+   * image to decode) does not erase that ink: the value becomes what the ink
+   * is drawn over, and the ink is captured with it (onChange fires). A reset
+   * meant to discard what the user is drawing must wait for the stroke to end.
+   */
   value?: string
   /** Called with the new data-URL on each stroke end, or '' on clear. */
   onChange?: (value: string) => void
@@ -560,8 +568,10 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
       return
     }
     lastEmittedRef.current = current
-    strokesRef.current = []
-    captureWhenPaintedRef.current = false
+    // Ink still waiting for its capture (it ended while the last image was
+    // decoding) is the user's, like a stroke being drawn: it survives the new
+    // value, is painted over it, and is captured with it once it lands.
+    if (!captureWhenPaintedRef.current) strokesRef.current = []
     paintBase()
   }, [value, paintBase])
 
