@@ -31,9 +31,10 @@
  * shows), and the stored image keeps its proportions on a pad of another
  * shape, with any ink waiting for it scaled the same way. A capture never
  * moves or shrinks the signature: when every new stroke lies on the stored
- * image, the capture is that image's placement in its own shape, at no less
- * than the pad's resolution (no letterbox bars baked in, new ink never
- * downsampled, and the next repaint puts it back exactly there); ink that
+ * image, the capture is that image with the ink drawn onto it, in its own
+ * pixels and shape, at no less than the pad's resolution (no letterbox bars
+ * baked in, the stored pixels never resampled, new ink never downsampled, and
+ * the next repaint puts it back exactly there); ink that
  * reaches beyond it, a dot on its edge included, makes the whole pad the new
  * signature. A field disabled
  * mid-stroke, or while a capture waits, captures nothing: the uncaptured ink
@@ -91,6 +92,38 @@ function drawDot(ctx: CanvasRenderingContext2D, point: Point, color: InkColor) {
   ctx.beginPath()
   ctx.arc(point.x, point.y, ctx.lineWidth / 2, 0, Math.PI * 2)
   ctx.fill()
+}
+
+/**
+ * Draw the ink the stored image does not contain yet onto a context whose
+ * coordinates are the pad's (CSS pixels). Strokes drawn on a pad of another
+ * size are scaled with the signature under them. Each keeps its own colour;
+ * the context's pen colour is restored after.
+ */
+function replayInk(
+  ctx: CanvasRenderingContext2D,
+  strokes: readonly Stroke[],
+  box: Box
+) {
+  const penStyle = ctx.strokeStyle
+  for (const { color, points, box: drawnOn } of strokes) {
+    const fit = containFit(drawnOn, box)
+    const placed = points.map(point => ({
+      x: fit.x + point.x * fit.scale,
+      y: fit.y + point.y * fit.scale,
+    }))
+    const [first, ...rest] = placed
+    if (!first) continue
+    drawDot(ctx, first, color)
+    if (rest.length > 0) {
+      ctx.strokeStyle = color
+      ctx.beginPath()
+      ctx.moveTo(first.x, first.y)
+      for (const point of rest) ctx.lineTo(point.x, point.y)
+      ctx.stroke()
+    }
+  }
+  ctx.strokeStyle = penStyle
 }
 
 const BASE_UNREADABLE_MESSAGE =
@@ -179,6 +212,13 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
   // Where the stored image (lastEmittedRef) sits on the pad: the whole pad,
   // or its letterboxed placement on a pad of another shape.
   const baseRegionRef = useRef<Region>({ left: 0, top: 0, right: 1, bottom: 1 })
+  // The stored image at its own pixel size (the decoded image, or the canvas
+  // a capture just produced), so a capture adds the new ink to the image
+  // itself instead of resampling the pad's lower-resolution copy of it.
+  const baseImageRef = useRef<CanvasImageSource | null>(null)
+  // The background under a stored image with transparent areas, as the pad
+  // shows it.
+  const backgroundRef = useLatestRef(backgroundColor)
   // Read by handlers that run after a re-render (a stroke end, an image that
   // finishes decoding): a disabled field never captures.
   const disabledRef = useLatestRef(disabled)
@@ -302,44 +342,66 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
       }
     }
     let dataUrl = ''
-    if (!fillsPad && !inkBeyondBase) {
-      // Every new stroke's ink lies on the stored image: keep exactly its
-      // placement, so the letterbox bars are never baked in and a repaint
-      // puts it back where it was. The crop is a whole multiple of the
-      // stored image's own pixel size, so it keeps that shape exactly
-      // (contain-fit places it identically), and the smallest multiple that
-      // holds every device pixel of the region, so new ink is never
-      // downsampled into a small stored image.
+    const natural = base.natural
+    const baseImage = baseImageRef.current
+    if (!fillsPad && !inkBeyondBase && natural && baseImage) {
+      // Every new stroke's ink lies on the stored image: the capture is that
+      // image with the ink drawn onto it, in the image's own pixels. Its
+      // placement and shape never change, so the letterbox bars are never
+      // baked in and a repaint puts it back where it was; its pixels are the
+      // image's own, never the pad's resampled (lower-resolution) copy, so an
+      // edit never blurs it. The size is the smallest whole multiple of the
+      // image's that holds every device pixel of its region, so new ink is
+      // never downsampled into a small stored image either.
       const scale = canvas.width / box.width
-      const sx = base.left * scale
-      const sy = base.top * scale
-      const sw = (base.right - base.left) * scale
-      const sh = (base.bottom - base.top) * scale
+      const regionWidth = base.right - base.left
+      const regionHeight = base.bottom - base.top
+      // The epsilon keeps float noise (4.0000000001) from adding a step.
+      const multiple = Math.max(
+        1,
+        Math.ceil((regionWidth * scale) / natural.width - 1e-9),
+        Math.ceil((regionHeight * scale) / natural.height - 1e-9)
+      )
       const crop = document.createElement('canvas')
-      const natural = base.natural
-      if (natural) {
-        // The epsilon keeps float noise (4.0000000001) from adding a step.
-        const multiple = Math.max(
-          1,
-          Math.ceil(sw / natural.width - 1e-9),
-          Math.ceil(sh / natural.height - 1e-9)
-        )
-        crop.width = natural.width * multiple
-        crop.height = natural.height * multiple
-      } else {
-        crop.width = Math.max(1, Math.round(sw))
-        crop.height = Math.max(1, Math.round(sh))
-      }
+      crop.width = natural.width * multiple
+      crop.height = natural.height * multiple
       const cropCtx = crop.getContext('2d')
       if (cropCtx) {
-        cropCtx.drawImage(canvas, sx, sy, sw, sh, 0, 0, crop.width, crop.height)
+        cropCtx.fillStyle = backgroundRef.current
+        cropCtx.fillRect(0, 0, crop.width, crop.height)
+        cropCtx.drawImage(baseImage, 0, 0, crop.width, crop.height)
+        // The pad's coordinates (CSS px) onto the image's pixels.
+        const toCrop = crop.width / regionWidth
+        cropCtx.setTransform(
+          toCrop,
+          0,
+          0,
+          toCrop,
+          -base.left * toCrop,
+          -base.top * toCrop
+        )
+        cropCtx.lineWidth = PEN_WIDTH
+        cropCtx.lineCap = 'round'
+        cropCtx.lineJoin = 'round'
+        replayInk(cropCtx, strokesRef.current, box)
         dataUrl = crop.toDataURL('image/png')
+        // The new stored image, at its own size, for the next capture.
+        baseImageRef.current = crop
+        baseRegionRef.current = {
+          ...base,
+          natural: { width: crop.width, height: crop.height },
+        }
       }
     }
     if (!dataUrl) {
       // A fresh pad, a stored image that fills it, or ink beyond the stored
       // image: the whole pad is the new signature.
       dataUrl = canvas.toDataURL('image/png')
+      const snapshot = document.createElement('canvas')
+      snapshot.width = canvas.width
+      snapshot.height = canvas.height
+      snapshot.getContext('2d')?.drawImage(canvas, 0, 0)
+      baseImageRef.current = snapshot
       baseRegionRef.current = {
         left: 0,
         top: 0,
@@ -355,7 +417,7 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
     setAnnouncement('Signature captured.')
     emitRef.current.onChange?.(dataUrl)
     emitRef.current.onBlur?.()
-  }, [emitRef])
+  }, [emitRef, backgroundRef])
 
   // Rebuild the canvas: background, the base image (lastEmittedRef), then the
   // ink the base does not contain yet. The image decodes asynchronously; if
@@ -369,6 +431,7 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
       if (!canvas || !ctx) return
       const box = boxRef.current
       // Until an image lands (or with none), the base covers the whole pad.
+      baseImageRef.current = null
       baseRegionRef.current = {
         left: 0,
         top: 0,
@@ -376,26 +439,7 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
         bottom: box.height,
       }
       const land = () => {
-        const penStyle = ctx.strokeStyle
-        for (const { color, points, box: drawnOn } of strokesRef.current) {
-          // Drawn on a pad of another size: scaled with the signature under it.
-          const fit = containFit(drawnOn, box)
-          const placed = points.map(point => ({
-            x: fit.x + point.x * fit.scale,
-            y: fit.y + point.y * fit.scale,
-          }))
-          const [first, ...rest] = placed
-          if (!first) continue
-          drawDot(ctx, first, color)
-          if (rest.length > 0) {
-            ctx.strokeStyle = color
-            ctx.beginPath()
-            ctx.moveTo(first.x, first.y)
-            for (const point of rest) ctx.lineTo(point.x, point.y)
-            ctx.stroke()
-          }
-        }
-        ctx.strokeStyle = penStyle
+        replayInk(ctx, strokesRef.current, box)
         // A stroke in progress continues from its last point on a fresh path:
         // the replay left the path as the last dot's circle, which the next
         // move would outline and bend the line from.
@@ -450,6 +494,8 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
           bottom: fit.y + height,
           ...(natural.width > 0 && natural.height > 0 ? { natural } : {}),
         }
+        baseImageRef.current =
+          natural.width > 0 && natural.height > 0 ? img : null
         land()
       }
       // A base that cannot be decoded (corrupt, truncated, or refused by the
@@ -461,6 +507,7 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
       img.onerror = () => {
         if (generation !== canvasGenerationRef.current) return
         lastEmittedRef.current = ''
+        baseImageRef.current = null
         setBaseUnreadable(true)
         setAnnouncement(BASE_UNREADABLE_MESSAGE)
         land()

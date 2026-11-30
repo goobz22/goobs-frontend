@@ -59,7 +59,10 @@ function recordingContext(): RecordingContext {
     drawn: [],
     path: [],
     ops: [],
-    setTransform() {},
+    transforms: [],
+    setTransform(...matrix: number[]) {
+      ;(ctx.transforms as number[][]).push(matrix)
+    },
     fillRect() {
       ctx.fills.push(ctx.fillStyle)
       ctx.content = ''
@@ -115,10 +118,17 @@ Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
 const STROKE_PNG = 'data:image/png;base64,STROKE'
 /** The pixel size of every captured canvas, oldest first. */
 const captureSizes: [number, number][] = []
+/** What each captured canvas showed, bottom to top, oldest capture first. */
+const captureLayers: string[][] = []
+/** The last transform of each captured canvas's context, oldest capture first. */
+const captureTransforms: (number[] | undefined)[] = []
 Object.defineProperty(HTMLCanvasElement.prototype, 'toDataURL', {
   configurable: true,
   value(this: HTMLCanvasElement) {
     captureSizes.push([this.width, this.height])
+    const captured = contexts.get(this)
+    captureLayers.push(captured ? [...captured.layers] : [])
+    captureTransforms.push((captured?.transforms as number[][] | undefined)?.at(-1))
     const ctx = contexts.get(this)
     ctx?.captures.push([...ctx.layers])
     return STROKE_PNG
@@ -178,6 +188,8 @@ afterEach(() => {
   box.width = 0
   box.height = 0
   captureSizes.length = 0
+  captureLayers.length = 0
+  captureTransforms.length = 0
 })
 afterAll(async () => GlobalRegistrator.unregister())
 
@@ -775,4 +787,36 @@ test('ink drawn on a small stored signature keeps the pad resolution', async () 
     if (own) Object.defineProperty(window, 'devicePixelRatio', own)
     else Reflect.deleteProperty(window, 'devicePixelRatio')
   }
+})
+
+// ---------------------------------------------------------------------------
+// Code review round 10 of goobs-frontend#87.
+// ---------------------------------------------------------------------------
+test('ink added to a stored signature is drawn onto the stored image, never a resampled copy of the pad', async () => {
+  // A 400x100 stored image shown at 200x50 on the pad: the pad holds half its
+  // pixels, so copying the pad into a 400x100 crop would blur it on every edit.
+  await wideSignatureOnPad(noop)
+  await pointer('pointerdown', 50, 40)
+  await pointer('pointermove', 60, 45)
+  await pointer('pointerup', 60, 45)
+  expect(captureSizes.at(-1)).toEqual([400, 100])
+  // The capture is the stored image itself, with the new ink on top ...
+  expect(captureLayers.at(-1)).toEqual([SAVED, 'ink'])
+  // ... drawn in the stored image's own pixels: pad (CSS px) to crop is x2,
+  // and the image's top edge (y 25 on the pad) is the crop's y 0.
+  expect(captureTransforms.at(-1)).toEqual([2, 0, 0, 2, -0, -50])
+})
+
+test('a second edit before any repaint builds on the first capture, never on the old image', async () => {
+  await wideSignatureOnPad(noop)
+  await pointer('pointerdown', 50, 40)
+  await pointer('pointerup', 50, 40)
+  await pointer('pointerdown', 120, 50)
+  await pointer('pointerup', 120, 50)
+  // The second capture starts from the first one's result (a canvas, not the
+  // stored data-URL), so the first dot is not lost.
+  expect(captureLayers).toHaveLength(2)
+  expect(captureLayers.at(-1)?.[0]).not.toBe(SAVED)
+  expect(captureLayers.at(-1)?.at(-1)).toBe('ink')
+  expect(captureSizes.at(-1)).toEqual([400, 100])
 })
