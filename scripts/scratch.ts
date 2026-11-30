@@ -9,7 +9,7 @@
  */
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { isAbsolute, join, relative, resolve } from 'node:path'
+import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 
 export interface ScratchDir extends Disposable {
   readonly path: string
@@ -34,9 +34,12 @@ export function scratchDir(
         console.error(`Kept ${path} (${keptFor})`)
         return
       }
-      // Only this folder, and only inside the parent it was made in.
+      // Only this folder, and only inside the parent it was made in. A name
+      // that merely starts with ".." is inside it.
       const child = relative(resolve(parent), resolve(path))
-      if (!child || child.startsWith('..') || isAbsolute(child))
+      const outside =
+        child === '..' || child.startsWith(`..${sep}`) || isAbsolute(child)
+      if (!child || outside)
         throw new Error(`Refusing to remove ${path}: not inside ${parent}`)
       rmSync(path, { recursive: true, force: true })
     },

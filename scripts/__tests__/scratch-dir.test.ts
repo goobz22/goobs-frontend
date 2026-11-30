@@ -68,3 +68,15 @@ test('a disposable stack that hands off the folder removes it on close', async (
   await close()
   expect(existsSync(path)).toBe(false)
 })
+
+// Code review round 29 of goobs-frontend#87: the "inside the parent" check was
+// `startsWith('..')`, which also refused a folder whose own name starts so.
+test('a folder whose own name starts with two dots is removed too', () => {
+  let path = ''
+  {
+    using folder = scratchDir('..case-', base)
+    path = folder.path
+    expect(existsSync(path)).toBe(true)
+  }
+  expect(existsSync(path)).toBe(false)
+})
