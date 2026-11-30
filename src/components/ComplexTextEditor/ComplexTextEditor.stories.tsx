@@ -1892,3 +1892,51 @@ export const TripleClickSelectsOneBlock: Story = {
     }
   },
 }
+
+/**
+ * In right-to-left text the default alignment (`start`) is the right side.
+ * The Alignment menu mapped `start` to left, so a selection of two
+ * default-aligned paragraphs showed "left", and picking Left was taken for
+ * no change (code review round 28 of goobs-frontend#87).
+ */
+export const RightToLeftAlignment: Story = {
+  name: 'Rich text: right-to-left text starts on the right',
+  render: () => (
+    <div dir="rtl">
+      <ComplexTextEditorWithState
+        label="Notes"
+        editorType="rich"
+        initialValue="<p>One</p><p>Two</p>"
+        styles={{ theme: 'light' }}
+      />
+    </div>
+  ),
+  globals: { backgrounds: { value: 'light' } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const surface = canvas.getByRole('textbox')
+    const menu = (name: RegExp) => canvas.getByRole('combobox', { name })
+    const [one, two] = Array.from(surface.children) as HTMLElement[]
+    if (!one?.firstChild || !two?.firstChild) throw new Error('two blocks expected')
+    surface.focus()
+    const range = document.createRange()
+    range.setStart(one.firstChild, 1)
+    range.setEnd(two.firstChild, 2)
+    window.getSelection()?.removeAllRanges()
+    window.getSelection()?.addRange(range)
+    await waitFor(() =>
+      expect(`align:${menu(/alignment/i).textContent}`).toContain('align:right')
+    )
+    menu(/alignment/i).click()
+    const left = await waitFor(() => {
+      const found = Array.from(
+        document.querySelectorAll<HTMLElement>('[role="option"]')
+      ).find(node => node.textContent?.trim() === 'left')
+      if (!found) throw new Error('no option "left"')
+      return found
+    })
+    left.click()
+    await waitFor(() => expect(getComputedStyle(one).textAlign).toBe('left'))
+    await expect(getComputedStyle(two).textAlign).toBe('left')
+  },
+}

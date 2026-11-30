@@ -429,12 +429,19 @@ const ToolbarMarkdown: React.FC<ToolbarMarkdownProps> = ({
       node: Node,
       surface: HTMLElement
     ): AlignmentFormat | 'justify' => {
-      const align = getComputedStyle(
+      const style = getComputedStyle(
         node instanceof HTMLElement ? node : surface
-      ).textAlign
+      )
+      const align = style.textAlign
       if (align === 'center') return 'center'
-      if (align === 'right' || align === 'end') return 'right'
-      return align === 'justify' ? 'justify' : 'left'
+      if (align === 'justify') return 'justify'
+      // `start` (the default) and `end` follow the text's direction: in
+      // right-to-left text `start` is the right side (code review round 28
+      // of goobs-frontend#87: it showed "left", and Left was no change).
+      const rtl = style.direction === 'rtl'
+      if (align === 'start') return rtl ? 'right' : 'left'
+      if (align === 'end') return rtl ? 'left' : 'right'
+      return align === 'right' ? 'right' : 'left'
     }
     const blocksSelected = (surface: HTMLElement): Node[] => {
       const selection = window.getSelection()
