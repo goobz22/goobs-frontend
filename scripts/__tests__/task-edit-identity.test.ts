@@ -2366,3 +2366,37 @@ test('member names keep their letters and normalize only their spacing', async (
   await click('Save')
   expect(calls).toEqual([{ teamMember: 'Chris Moss', teamMemberId: 'emp-5' }])
 })
+
+// Code review round 28 of goobs-frontend#87: a host that passes labels but
+// no ids gets its field values from the catalog, so a catalog that loaded
+// while a save was pending changed the field's value ('' to the label's id)
+// and counted as someone else's change: the save's commit became a no-op
+// and the sidebar went back to the host's old label. A value resolved anew
+// from the same host label is the catalog catching up, not a new value.
+test('a catalog that loads while a save is pending never undoes the saved queue', async () => {
+  let finishEdit: (() => void) | undefined
+  const values: InlineShowTaskProps = {
+    ...props(
+      () =>
+        new Promise<void>(resolve => {
+          finishEdit = resolve
+        })
+    ),
+    schedulingQueue: 'Tier 1',
+    schedulingQueueOptions: [{ _id: 'q2', queueName: 'Tier 2' }],
+  }
+  await mount(values)
+  await click('Edit')
+  await choose('Queue', 'Tier 2')
+  await click('Save')
+  // The rest of the catalog arrives; the host has not refreshed its label.
+  await rerender({
+    ...values,
+    schedulingQueueOptions: [
+      { _id: 'q1', queueName: 'Tier 1' },
+      { _id: 'q2', queueName: 'Tier 2' },
+    ],
+  })
+  await act(async () => finishEdit!())
+  expect(sidebarValue('Queue')).toBe('Tier 2')
+})

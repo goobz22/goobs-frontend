@@ -73,6 +73,8 @@ type FieldState<T> = {
   unechoed: readonly T[]
   /** How many props values so far were not one of this form's writes. */
   foreignValues: number
+  /** The host inputs `basis` was resolved from (see `source` below). */
+  source: string | undefined
 }
 
 /**
@@ -107,7 +109,17 @@ type FieldState<T> = {
 export function useEditableField<T>(
   propsValue: T,
   recordId: string,
-  same: (a: T, b: T) => boolean = Object.is
+  same: (a: T, b: T) => boolean = Object.is,
+  /**
+   * The host inputs a derived value is resolved from (a stored id and a
+   * label), for a value looked up in a catalog. While they are unchanged, a
+   * new value is the catalog catching up (it loaded after mount), not a new
+   * host value: it replaces the basis and leaves this form's pending and
+   * stored writes alone. Without it a late catalog counted as someone else's
+   * change, so a pending save's commit was dropped and the sidebar went back
+   * to the host's old label (code review round 28 of goobs-frontend#87).
+   */
+  source?: string
 ): EditableField<T> {
   const fresh = (visit: number): FieldState<T> => ({
     recordId,
@@ -117,11 +129,19 @@ export function useEditableField<T>(
     draft: null,
     unechoed: [],
     foreignValues: 0,
+    source,
   })
   const [state, setState] = useState<FieldState<T>>(() => fresh(0))
   let current = state
   if (current.recordId !== recordId) {
     current = fresh(state.visit + 1)
+  } else if (
+    source !== undefined &&
+    current.source === source &&
+    !same(current.basis, propsValue)
+  ) {
+    // The same host inputs resolved anew: the catalog caught up.
+    current = { ...current, basis: propsValue }
   } else if (!same(current.basis, propsValue)) {
     // The newest of this form's writes that the host now shows, if any.
     let caughtUp = -1
@@ -146,6 +166,7 @@ export function useEditableField<T>(
             foreignValues: current.foreignValues + 1,
           }
   }
+  if (current.source !== source) current = { ...current, source }
   if (current !== state) setState(current)
 
   const set = useCallback(

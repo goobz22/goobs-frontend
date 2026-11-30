@@ -995,23 +995,31 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     statuses: statusOptions,
     subStatuses: subStatusOptions,
   })
+  // Each catalog-resolved field names the host inputs it is resolved from,
+  // so a catalog that loads late is never taken for a new host value
+  // (useEditableField's `source`).
   const statusField = useEditableField(
     { statusId: storedPair.statusId, substatusId: storedPair.substatusId },
     taskId,
-    (a, b) => a.statusId === b.statusId && a.substatusId === b.substatusId
+    (a, b) => a.statusId === b.statusId && a.substatusId === b.substatusId,
+    JSON.stringify([storedStatusId, storedSubstatusId, status, subStatus])
   )
   // Stored ids first; labels only for a host that does not pass them.
   const queueField = useEditableField(
     storedQueueId ||
       schedulingQueueOptions.find(q => q.queueName === schedulingQueue)?._id ||
       '',
-    taskId
+    taskId,
+    Object.is,
+    JSON.stringify([storedQueueId, schedulingQueue])
   )
   const regionField = useEditableField(
     storedRegionId ||
       regionOptions.find(r => r.regionName === region)?._id ||
       '',
-    taskId
+    taskId,
+    Object.is,
+    JSON.stringify([storedRegionId, region])
   )
   // The member's id, never the name: two members can share one.
   const teamMemberField = useEditableField(
@@ -1020,7 +1028,9 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
         m => memberName(m) === sameSpacing(teamMemberAssigned)
       )?._id ||
       '',
-    taskId
+    taskId,
+    Object.is,
+    JSON.stringify([storedTeamMemberId, teamMemberAssigned])
   )
   const nextActionDateField = useEditableField(nextActionDate, taskId)
   // An empty id list is not set, like an empty id: Task documents the labels
@@ -1030,7 +1040,8 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
       ? storedTopicIds
       : topicOptions.filter(t => topics.includes(t.topic)).map(t => t._id),
     taskId,
-    sameIds
+    sameIds,
+    JSON.stringify([storedTopicIds, topics])
   )
   const articlesField = useEditableField(
     storedArticleIds?.length
@@ -1039,7 +1050,8 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
           .filter(a => knowledgebaseArticles.includes(a.articleTitle))
           .map(a => a._id),
     taskId,
-    sameIds
+    sameIds,
+    JSON.stringify([storedArticleIds, knowledgebaseArticles])
   )
   const editFields = [
     statusField,
