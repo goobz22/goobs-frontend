@@ -1490,9 +1490,18 @@ export const BlockMenusFollowTheCaret: Story = {
     await waitFor(() =>
       expect(surface.querySelector('b, strong')?.textContent).toBe('First')
     )
-    // A code block is none of the menu's types: the menu shows none, so
-    // "paragraph" is a change there too (it showed "paragraph" and dropped it).
+    // Code formats the selected text as inline code, and the block stays a
+    // paragraph (it made the block a <pre>: code review round 33).
     canvas.getByRole('button', { name: 'Code' }).click()
+    await waitFor(() =>
+      expect(surface.querySelector('code')?.textContent).toBe('First')
+    )
+    expect(blockOf('First')?.tagName).toBe('P')
+    // A preformatted block is none of the menu's types: the menu shows none,
+    // so "paragraph" is a change there too (it showed "paragraph" and
+    // dropped it).
+    await caretIn('First')
+    document.execCommand('formatBlock', false, '<pre>')
     await waitFor(() => expect(blockOf('First')?.tagName).toBe('PRE'))
     await caretIn('First')
     await waitFor(() =>
@@ -2139,5 +2148,99 @@ export const BlockTypeQueryThrows: Story = {
     } finally {
       document.queryCommandValue = original
     }
+  },
+}
+
+/**
+ * Code formats the selected text as inline code, and a second click removes
+ * it. It made the whole block a <pre> (the selected word's paragraph became
+ * preformatted), and a second click did not undo it (code review round 33 of
+ * goobs-frontend#87). A selection across blocks gets one <code> per block:
+ * inline code never holds a block.
+ */
+export const CodeTogglesInlineCode: Story = {
+  name: 'Rich text: Code wraps the selection in inline code, and unwraps it',
+  render: () => (
+    <ComplexTextEditorWithState
+      label="Notes"
+      editorType="rich"
+      initialValue="<p>one two three</p><p>four five</p>"
+      styles={{ theme: 'light' }}
+    />
+  ),
+  globals: { backgrounds: { value: 'light' } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const surface = canvas.getByRole('textbox')
+    const code = canvas.getByRole('button', { name: 'Code' })
+    const select = async (from: [Node, number], to: [Node, number]) => {
+      surface.focus()
+      const range = document.createRange()
+      range.setStart(...from)
+      range.setEnd(...to)
+      window.getSelection()?.removeAllRanges()
+      window.getSelection()?.addRange(range)
+      await new Promise(resolve => setTimeout(resolve, 50))
+    }
+    const first = () => surface.children[0]!
+    // Exact markup: no space beside the code turns into a no-break space.
+    const markup = () => surface.innerHTML
+    // The point `offset` characters into `block`'s text, across text nodes
+    // (a command splits them).
+    const at = (block: Element, offset: number): [Node, number] => {
+      const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT)
+      let left = offset
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const length = node.textContent?.length ?? 0
+        if (left <= length) return [node, left]
+        left -= length
+      }
+      throw new Error(`no offset ${offset} in "${block.textContent}"`)
+    }
+    // "two" in the first paragraph.
+    await select([first().firstChild!, 4], [first().firstChild!, 7])
+    await userEvent.click(code)
+    await waitFor(() =>
+      expect(markup()).toBe('<p>one <code>two</code> three</p><p>four five</p>')
+    )
+    // The code stays selected: the button shows it pressed, and a second
+    // click removes it.
+    await waitFor(() => expect(code).toHaveAttribute('aria-pressed', 'true'))
+    await userEvent.click(code)
+    await waitFor(() =>
+      expect(markup()).toBe('<p>one two three</p><p>four five</p>')
+    )
+    await waitFor(() => expect(code).toHaveAttribute('aria-pressed', 'false'))
+    // A caret inside code: a click removes that code.
+    await select(at(first(), 4), at(first(), 7))
+    await userEvent.click(code)
+    await waitFor(() => expect(first().querySelector('code')).not.toBeNull())
+    const inCode = first().querySelector('code')!.firstChild!
+    await select([inCode, 1], [inCode, 1])
+    await waitFor(() => expect(code).toHaveAttribute('aria-pressed', 'true'))
+    await userEvent.click(code)
+    await waitFor(() =>
+      expect(markup()).toBe('<p>one two three</p><p>four five</p>')
+    )
+    // Across two paragraphs: one <code> in each, the blocks stay blocks.
+    await select(at(first(), 8), at(surface.children[1]!, 4))
+    await userEvent.click(code)
+    await waitFor(() =>
+      expect(markup()).toBe(
+        '<p>one two <code>three</code></p><p><code>four</code> five</p>'
+      )
+    )
+    // Removing code keeps other formatting on its text.
+    await select(at(first(), 0), at(first(), 3))
+    canvas.getByRole('button', { name: 'Bold' }).click()
+    await waitFor(() => expect(first().querySelector('b, strong')).not.toBeNull())
+    const codeTexts = () =>
+      Array.from(first().querySelectorAll('code')).map(node => node.textContent)
+    await userEvent.click(code)
+    await waitFor(() => expect(codeTexts()).toEqual(['one', 'three']))
+    expect(first().querySelector('b, strong')?.textContent).toBe('one')
+    await userEvent.click(code)
+    await waitFor(() => expect(codeTexts()).toEqual(['three']))
+    expect(first().querySelector('b, strong')?.textContent).toBe('one')
   },
 }

@@ -4,10 +4,14 @@
  *
  * Code made the whole block holding the caret a `<pre>` (formatBlock), and a
  * second click did not undo it (code review round 33 of goobs-frontend#87).
- * The browser has no command for inline code, so the selected markup is
- * inserted again, wrapped in or unwrapped from `<code>`, through
- * `insertHTML`, which keeps the browser's undo. A selection across blocks
- * gets one `<code>` per block: inline code never holds a block.
+ * The browser has no command for inline code, and `insertHTML` of the
+ * selection wrapped in `<code>` drops the `<code>` whenever the selection
+ * reaches the start or end of its block (Chrome), so the editor changes the
+ * DOM itself: each block's selected part moves into a `<code>`, and a removed
+ * `<code>` leaves its content in place, other formatting included. The
+ * browser's Undo does not undo it (no browser command made it); a second
+ * click on Code does. A selection across blocks gets one `<code>` per block:
+ * inline code never holds a block.
  */
 
 /** The block elements a selection's text is grouped by. */
@@ -24,19 +28,12 @@ export function codeAround(
   return code && code !== surface && surface.contains(code) ? code : null
 }
 
-/** Put `range` in the selection and replace it with `html`. */
-function replaceRange(selection: Selection, range: Range, html: string): void {
-  selection.removeAllRanges()
-  selection.addRange(range)
-  document.execCommand('insertHTML', false, html)
-}
-
 /** The selected part of each block the range reaches, in document order. */
 function partsByBlock(surface: HTMLElement, range: Range): Range[] {
   const root = range.commonAncestorContainer
-  const texts: Node[] =
-    root.nodeType === Node.TEXT_NODE ? [root] : []
-  if (root.nodeType !== Node.TEXT_NODE) {
+  const texts: Node[] = []
+  if (root.nodeType === Node.TEXT_NODE) texts.push(root)
+  else {
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
     for (let node = walker.nextNode(); node; node = walker.nextNode())
       if (range.intersectsNode(node)) texts.push(node)
@@ -60,35 +57,62 @@ function partsByBlock(surface: HTMLElement, range: Range): Range[] {
 }
 
 /**
+ * Select from `first` to `last`: their content when `inside` (the new code,
+ * so the selection starts in it), else the nodes themselves.
+ */
+function selectAcross(
+  selection: Selection,
+  first: Node,
+  last: Node,
+  inside: boolean
+): void {
+  const range = document.createRange()
+  if (inside) {
+    range.setStart(first, 0)
+    range.setEnd(last, last.childNodes.length)
+  } else {
+    range.setStartBefore(first)
+    range.setEndAfter(last)
+  }
+  selection.removeAllRanges()
+  selection.addRange(range)
+}
+
+/**
  * Toggle inline code on `range` (a selection inside `surface`): unwrap the
- * code it starts in, or wrap each block's selected text in `<code>`. A caret
- * outside code changes nothing: there is no text to format.
+ * code it starts in (and any other code it reaches), or wrap each block's
+ * selected text in `<code>`. The result stays selected, so the toolbar shows
+ * it and a second click reverses it. A caret outside code changes nothing:
+ * there is no text to format.
  */
 export function toggleInlineCode(surface: HTMLElement, range: Range): void {
   const selection = window.getSelection()
   if (!selection) return
   if (codeAround(surface, range.startContainer)) {
     const codes = Array.from(surface.querySelectorAll('code')).filter(
-      code =>
-        range.intersectsNode(code) || code.contains(range.startContainer)
+      code => range.intersectsNode(code) || code.contains(range.startContainer)
     )
-    // Last first: unwrapping one never moves the ones before it. Replacing a
-    // whole <code> with its content kept the content inside it (the browser
-    // puts a selection of an element's edges inside it), so each code's text
-    // is selected and its formatting removed, as one undoable command.
-    for (const code of codes.reverse()) {
-      const inner = document.createRange()
-      inner.selectNodeContents(code)
-      selection.removeAllRanges()
-      selection.addRange(inner)
-      document.execCommand('removeFormat')
+    const moved: Node[] = []
+    for (const code of codes) {
+      const children = Array.from(code.childNodes)
+      code.replaceWith(...children)
+      moved.push(...children)
     }
+    const [first] = moved
+    const last = moved[moved.length - 1]
+    if (first && last) selectAcross(selection, first, last, false)
     return
   }
   if (range.collapsed) return
+  // Last first: wrapping one part never moves the parts before it.
+  const wrapped: HTMLElement[] = []
   for (const part of partsByBlock(surface, range).reverse()) {
-    const box = document.createElement('div')
-    box.appendChild(part.cloneContents())
-    replaceRange(selection, part, `<code>${box.innerHTML}</code>`)
+    const code = document.createElement('code')
+    code.appendChild(part.extractContents())
+    part.insertNode(code)
+    wrapped.unshift(code)
   }
+  const [first] = wrapped
+  const last = wrapped[wrapped.length - 1]
+  if (first && last) selectAcross(selection, first, last, true)
 }

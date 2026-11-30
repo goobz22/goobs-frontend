@@ -10,6 +10,7 @@ import {
   replaceSelectedText,
 } from '../../utils/useMarkdownEditor'
 import type { ComplexTextEditorStyles } from '../../theme'
+import { codeAround } from '../../RichEditor/inlineCode'
 import cssStyles from '../../ComplexTextEditor.module.css'
 
 import LinkIcon from '../../../Icons/Link'
@@ -538,6 +539,15 @@ const ToolbarMarkdown: React.FC<ToolbarMarkdownProps> = ({
       const next: Record<string, boolean> = {}
       for (const [format, command] of Object.entries(queryCommandMap))
         next[format] = queryState(command)
+      // Inline code has no browser command: the selection starts in a
+      // <code> of this editor (RichEditor/inlineCode.ts toggles the same).
+      const selection = window.getSelection()
+      next.code = Boolean(
+        surface &&
+          selection &&
+          selection.rangeCount > 0 &&
+          codeAround(surface, selection.getRangeAt(0).startContainer)
+      )
       setActiveFormats(next)
       // A selection reads the blocks it covers: the browser's query
       // answers '' for a range that reaches into another block, so a
@@ -590,13 +600,15 @@ const ToolbarMarkdown: React.FC<ToolbarMarkdownProps> = ({
   }
 
   // Toggle-capable formats get aria-pressed (WAI-ARIA toggle button); the rest
-  // (undo / redo / link / code) are plain command buttons. Every icon-only
+  // (undo / redo / link) are plain command buttons. Code is a toggle: it wraps
+  // the selection in inline code and unwraps it. Every icon-only
   // button also gets an aria-label so it has an accessible name (WCAG 4.1.2).
   const TOGGLE_FORMATS = new Set([
     'bold',
     'italic',
     'underline',
     'strikethrough',
+    'code',
     'numbered-list',
     'bulleted-list',
   ])

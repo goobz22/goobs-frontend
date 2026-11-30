@@ -16,6 +16,7 @@ import { sanitizeHtml } from '../utils/conversion'
 import { sanitizeUrl } from '../utils/markdown'
 import { replaceKeepingCaret, sameMarkup } from './caret'
 import { useLatestRef } from '../../../utils/useLatestRef'
+import { toggleInlineCode } from './inlineCode'
 
 /** Put back the page's paragraph separator saved in `saved`, once. */
 function restoreSeparator(saved: { current: string | null }): void {
@@ -149,9 +150,13 @@ function RichTextEditor({
   // for every other editable area on the page (code review round 26 of
   // goobs-frontend#87). Unmounting puts it back too.
   useEffect(() => () => restoreSeparator(separatorBefore), [])
-  const execCmd = (cmd: string, val: string | undefined = undefined) => {
+  /**
+   * Focus the surface with the user's selection in it: the live one, or the
+   * last one remembered there. Returns the surface, or null when it is gone.
+   */
+  const selectInSurface = (): HTMLDivElement | null => {
     const surface = editorRef.current
-    if (!surface) return
+    if (!surface) return null
     const selection = window.getSelection()
     const live =
       selection && selection.rangeCount > 0 ? selection.getRangeAt(0) : null
@@ -168,6 +173,10 @@ function RichTextEditor({
       selection?.removeAllRanges()
       selection?.addRange(saved)
     }
+    return surface
+  }
+  const execCmd = (cmd: string, val: string | undefined = undefined) => {
+    if (!selectInSurface()) return
     document.execCommand(cmd, false, val)
     handleInput()
   }
@@ -175,7 +184,16 @@ function RichTextEditor({
   const handleItalicClick = () => execCmd('italic')
   const handleUnderlineClick = () => execCmd('underline')
   const handleStrikethroughClick = () => execCmd('strikeThrough')
-  const handleCodeClick = () => execCmd('formatBlock', '<pre>') // rough
+  // Inline code, toggled (inlineCode.ts): it made the block a <pre>.
+  const handleCodeClick = () => {
+    const surface = selectInSurface()
+    const selection = window.getSelection()
+    if (!surface || !selection || selection.rangeCount === 0) return
+    const range = selection.getRangeAt(0)
+    if (!surface.contains(range.commonAncestorContainer)) return
+    toggleInlineCode(surface, range)
+    handleInput()
+  }
   const handleLinkClick = () => {
     const url = prompt('Enter URL')
     if (!url) return
