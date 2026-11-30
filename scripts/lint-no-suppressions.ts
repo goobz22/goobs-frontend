@@ -196,6 +196,9 @@ export const stylelintDisables = (value: unknown) => {
 }
 
 type Override = { files?: unknown; rules?: Record<string, unknown> }
+/** A parsed linter config: any top-level keys (`rules`, `$schema`, ...), of
+ *  which only `overrides` carries carve-outs this guard reads. */
+type LinterConfig = { overrides?: unknown; [key: string]: unknown }
 
 /**
  * Every rule an override turns off. `text` (the stripped JSON source) adds a
@@ -203,7 +206,7 @@ type Override = { files?: unknown; rules?: Record<string, unknown> }
  */
 export function overrideDisables(
   config: string,
-  parsed: { overrides?: unknown },
+  parsed: LinterConfig,
   disables: (value: unknown) => boolean,
   text?: string
 ): ConfigFinding[] {

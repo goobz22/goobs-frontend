@@ -154,8 +154,11 @@ const lint: DriftLint = {
         PLACEHOLDER_LITERAL_ATTR.lastIndex = 0
         let m: RegExpExecArray | null
         while ((m = PLACEHOLDER_LITERAL_ATTR.exec(text))) {
-          const attrStart = m.index + m[1].length
-          const attr = m[2].replace(/\s+/g, ' ').trim()
+          // Both groups always participate (group 1 may be the empty `^`).
+          const [, lead, attrSource] = m
+          if (lead === undefined || attrSource === undefined) continue
+          const attrStart = m.index + lead.length
+          const attr = attrSource.replace(/\s+/g, ' ').trim()
           instances.push({
             file: path,
             line: lineAt(text, attrStart),

@@ -55,7 +55,9 @@ for (const file of componentFiles) {
   if (!/\.tsx?$/.test(file)) continue
   const text = fileText.get(file)!
   for (const match of text.matchAll(/export interface (\w+Styles)\s*(?:extends [^{]+)?\{/g)) {
+    // the name group is mandatory, so every match carries it
     const name = match[1]
+    if (name === undefined) continue
     // slice the interface body by brace matching
     let depth = 0
     let bodyStart = match.index! + match[0].length
@@ -74,12 +76,13 @@ for (const file of componentFiles) {
     for (const line of body.split('\n')) {
       const openings = (line.match(/\{/g) || []).length
       const closings = (line.match(/\}/g) || []).length
-      const keyMatch = nested === 0 ? line.match(/^\s{2}(?:readonly\s+)?['"]?([a-zA-Z_$][\w$]*)['"]?\??:/) : null
-      if (keyMatch) {
+      // the key group is a mandatory, non-empty identifier: present iff the line matched
+      const key = nested === 0 ? line.match(/^\s{2}(?:readonly\s+)?['"]?([a-zA-Z_$][\w$]*)['"]?\??:/)?.[1] : undefined
+      if (key) {
         // deprecated if the preceding JSDoc (search back a few lines) says so
         const lineIndex = body.split('\n').indexOf(line)
         const preceding = body.split('\n').slice(Math.max(0, lineIndex - 6), lineIndex).join('\n')
-        keys.push({ key: keyMatch[1], deprecated: /@deprecated/.test(preceding) })
+        keys.push({ key, deprecated: /@deprecated/.test(preceding) })
       }
       nested += openings - closings
     }
