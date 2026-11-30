@@ -617,13 +617,13 @@ const SignatureField: React.FC<SignatureFieldProps> = ({
       setHasInk(true)
       const replacement = valueAfterStrokeRef.current
       if (replacement !== null) {
-        // A value that arrived mid-stroke replaces what was there. The stroke
-        // the user was drawing survives: it is drawn over the new value and
-        // captured with it.
+        // A value that arrived mid-stroke replaces what was there. The user's
+        // uncaptured ink survives (the stroke being drawn, and any earlier
+        // stroke still waiting for its capture): it is drawn over the new
+        // value and captured with it.
         valueAfterStrokeRef.current = null
         prepareAfterStrokeRef.current = false
         lastEmittedRef.current = replacement
-        strokesRef.current = strokesRef.current.slice(-1)
         captureWhenPaintedRef.current = true
         paintBase()
         return

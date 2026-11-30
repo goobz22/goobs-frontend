@@ -820,3 +820,32 @@ test('a second edit before any repaint builds on the first capture, never on the
   expect(captureLayers.at(-1)?.at(-1)).toBe('ink')
   expect(captureSizes.at(-1)).toEqual([400, 100])
 })
+
+// Code review round 11 of goobs-frontend#87: ink still waiting for its capture
+// when a value arrives mid-stroke is the user's too, and survives with the
+// stroke being drawn (it was dropped: only the last stroke was kept).
+test('a value that arrives mid-stroke keeps the earlier stroke still waiting for its capture', async () => {
+  const NEWER = 'data:image/png;base64,NEWER'
+  const emitted: string[] = []
+  const onChange = (value: string) => emitted.push(value)
+  await render({ label: 'Signature', value: SAVED, onChange })
+  await flushImages()
+  // A repaint is still decoding: stroke 1 ends and waits for it to land.
+  await resize()
+  await drawStroke()
+  expect(emitted).toEqual([])
+  // Stroke 2 starts, and the host sends a new value while it is drawn.
+  await pointer('pointerdown', 40, 40)
+  await render({ label: 'Signature', value: NEWER, onChange })
+  await pointer('pointermove', 60, 60)
+  await pointer('pointerup', 60, 60)
+  const replayFrom = canvasContext().ops.length
+  await flushImages()
+  // The repaint over the new value replays both strokes, and captures them.
+  const replay = canvasContext().ops.slice(replayFrom)
+  expect(replay).toContain('move 5,5')
+  expect(replay).toContain('move 40,40')
+  expect(emitted).toEqual([STROKE_PNG])
+  expect(canvasContext().captures.at(-1)).toEqual([NEWER, 'ink'])
+  expectStateMatchesCanvas()
+})
