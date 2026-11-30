@@ -58,27 +58,19 @@ function propertyNameText(name: ts.PropertyName): string | undefined {
   return undefined
 }
 
+/** `x.dataset` or a bare `dataset`. */
+const isDataset = (owner: ts.Expression): boolean =>
+  (ts.isPropertyAccessExpression(owner) && owner.name.text === 'dataset') ||
+  (ts.isIdentifier(owner) && owner.text === 'dataset')
+
 /** `x.dataset.fieldName` or `x.dataset['fieldName']`. */
 function isDatasetWrite(target: ts.Expression): boolean {
-  if (
-    ts.isPropertyAccessExpression(target) &&
-    DATASET_KEYS.has(target.name.text)
-  ) {
-    const owner = target.expression
-    return (
-      (ts.isPropertyAccessExpression(owner) && owner.name.text === 'dataset') ||
-      (ts.isIdentifier(owner) && owner.text === 'dataset')
-    )
-  }
+  if (ts.isPropertyAccessExpression(target))
+    return DATASET_KEYS.has(target.name.text) && isDataset(target.expression)
   if (ts.isElementAccessExpression(target)) {
     const key = literalText(target.argumentExpression)
-    const owner = target.expression
     return (
-      key !== undefined &&
-      DATASET_KEYS.has(key) &&
-      ((ts.isPropertyAccessExpression(owner) &&
-        owner.name.text === 'dataset') ||
-        (ts.isIdentifier(owner) && owner.text === 'dataset'))
+      key !== undefined && DATASET_KEYS.has(key) && isDataset(target.expression)
     )
   }
   return false
