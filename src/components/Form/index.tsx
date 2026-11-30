@@ -42,6 +42,7 @@ import { z } from 'zod'
 import { FormContext, type FormContextValue, type FormEngine } from './context'
 import { useZodFormEngine } from './engine/zod'
 import AutoFields from './AutoFields'
+import { schemaFieldNames } from './schema'
 import cssStyles from './Form.module.css'
 
 /**
@@ -85,6 +86,46 @@ function focusFirstInvalidField(formElement: HTMLElement): void {
       return
     }
   }
+}
+
+/** A form control that takes part in the browser's constraint validation. */
+type ConstrainedControl = HTMLElement & {
+  willValidate: boolean
+  checkValidity: () => boolean
+  reportValidity: () => boolean
+}
+const isConstrainedControl = (
+  element: Element
+): element is ConstrainedControl =>
+  'willValidate' in element &&
+  'checkValidity' in element &&
+  'reportValidity' in element
+
+/**
+ * The first native control the engine does not own whose own constraints
+ * (`required`, `type="email"`, `pattern`, `min`/`max`, …) fail, or null. The
+ * engine owns a control at or inside a bound field (`[data-field-name]`) whose
+ * name, or its root (`tasks.0.label` → `tasks`), is a schema field; when the
+ * schema is not object-shaped, every bound field counts as owned. A goobs
+ * composite field's inner controls (digit cells, a transfer list's checkboxes)
+ * sit inside its `[data-field-name]`, so they are the engine's.
+ */
+function firstInvalidUnownedControl(
+  form: HTMLFormElement,
+  fieldNames: ReadonlySet<string> | undefined
+): ConstrainedControl | null {
+  for (const element of Array.from(form.elements)) {
+    if (!isConstrainedControl(element)) continue
+    if (!element.willValidate || element.checkValidity()) continue
+    const owner = element
+      .closest('[data-field-name]')
+      ?.getAttribute('data-field-name')
+    const owned =
+      owner != null &&
+      (!fieldNames || fieldNames.has(owner.split(/[.[]/)[0] ?? owner))
+    if (!owned) return element
+  }
+  return null
 }
 
 export interface FormProps<
@@ -165,10 +206,22 @@ function FormInner<TValues extends Record<string, unknown>>({
   const [submitStatus, setSubmitStatus] = useState('')
 
   const handleFormSubmit = useCallback(
-    (event: FormEvent): void => {
+    (event: FormEvent<HTMLFormElement>): void => {
       // Capture the <form> element now — React nulls `event.currentTarget` after
       // the handler returns, and the focus move below runs on a later frame.
-      const formElement = event.currentTarget as HTMLElement
+      const formElement = event.currentTarget
+      // A native control the schema does not own keeps the browser's own
+      // constraint check (noValidate below turns the browser's off for the
+      // whole form): if one fails, the browser reports it and nothing runs.
+      const unowned = firstInvalidUnownedControl(
+        formElement,
+        schemaFieldNames(schema)
+      )
+      if (unowned) {
+        event.preventDefault()
+        unowned.reportValidity()
+        return
+      }
       const parsed = schema.safeParse(engine.values) as unknown as SafeParseLike
       if (parsed.success) {
         setSubmitStatus('')
@@ -213,11 +266,14 @@ function FormInner<TValues extends Record<string, unknown>>({
   // plain, non-landmark `<form>`. Named forms (the common case) are unchanged.
   const accessibleName = subject ?? id
 
-  // noValidate: the engine validates (zod), not the browser. Bound fields keep
-  // the native `required` attribute for its semantics, but without this a
-  // real browser runs its own constraint validation on submit, blocks the
-  // submit event with its own bubble, and the engine's per-field errors and
-  // the status announcement below never appear for an empty required field.
+  // noValidate: the engine validates (zod) the schema's fields, not the
+  // browser. Bound fields keep the native `required` attribute for its
+  // semantics, but without this a real browser runs its own constraint
+  // validation on submit, blocks the submit event with its own bubble, and the
+  // engine's per-field errors and the status announcement below never appear
+  // for an empty required field. A native control the schema does not own
+  // still gets the browser's check, run by handleFormSubmit
+  // (firstInvalidUnownedControl) before the engine.
   return (
     <form
       noValidate

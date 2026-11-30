@@ -55,6 +55,17 @@ function getShape(schema: unknown): Record<string, unknown> | undefined {
   return undefined
 }
 
+/**
+ * The top-level field names an object schema validates, or `undefined` when
+ * the schema is not object-shaped (nothing can be said about its fields).
+ */
+export function schemaFieldNames(
+  schema: unknown
+): ReadonlySet<string> | undefined {
+  const shape = getShape(schema)
+  return shape ? new Set(Object.keys(shape)) : undefined
+}
+
 /** Read the field schema for `name` off a schema's shape. */
 function getFieldSchema(schema: unknown, name: string): unknown {
   const shape = getShape(schema)

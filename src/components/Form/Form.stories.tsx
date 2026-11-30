@@ -13,7 +13,7 @@
  */
 import React, { useState } from 'react'
 import type { Meta, StoryObj } from '@storybook/nextjs'
-import { within, expect, userEvent, waitFor } from 'storybook/test'
+import { within, expect, fn, userEvent, waitFor } from 'storybook/test'
 import { z } from 'zod'
 import Form from './index'
 import Button from '../Button'
@@ -582,4 +582,72 @@ export const PartialFields: Story = {
     </Form>
   ),
   globals: { backgrounds: { value: 'light' } },
+}
+
+const CcSchema = z.object({ name: z.string().min(1) })
+const onCcSubmit = fn()
+
+/**
+ * The engine validates the schema's fields; a native control the schema does
+ * not own keeps the browser's constraint validation. `<form noValidate>` hands
+ * bound fields to the engine (code review round 10), so the Form checks the
+ * other controls itself before the engine runs (code review round 12 of
+ * goobs-frontend#87): an unbound `<input type="email" required>` still blocks
+ * the submit, with the browser's own message, until it holds an email.
+ */
+export const UnboundNativeConstraint: Story = {
+  name: 'Validation/Unbound native constraint',
+  render: () => (
+    <Form
+      schema={CcSchema}
+      initialValues={{ name: '' }}
+      subject="message"
+      onSubmit={onCcSubmit}
+    >
+      <Form.AutoFields theme="light" />
+      <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+        CC email
+        <input type="email" required name="cc" />
+      </label>
+      <Button
+        type="submit"
+        action="submit"
+        text="Send"
+        styles={{ theme: 'light' }}
+      />
+    </Form>
+  ),
+  globals: { backgrounds: { value: 'light' } },
+  play: async ({ canvasElement }) => {
+    onCcSubmit.mockClear()
+    const canvas = within(canvasElement)
+    const send = canvas.getByRole('button', { name: /send/i })
+    const cc = canvas.getByRole('textbox', { name: /cc email/i })
+    const settle = () => new Promise(resolve => setTimeout(resolve, 50))
+    await userEvent.type(canvas.getByRole('textbox', { name: /^name/i }), 'Ada')
+
+    // The schema is satisfied, but the unbound required email is empty: the
+    // browser's check reports it (focusing it) and nothing is submitted.
+    await userEvent.click(send)
+    await settle()
+    await expect(onCcSubmit).not.toHaveBeenCalled()
+    await expect(cc).toHaveFocus()
+
+    // Not an email: still blocked.
+    await userEvent.type(cc, 'not-an-email')
+    await userEvent.click(send)
+    await settle()
+    await expect(onCcSubmit).not.toHaveBeenCalled()
+
+    // A valid email: the engine runs and submits the schema's values.
+    await userEvent.clear(cc)
+    await userEvent.type(cc, 'ada@example.com')
+    await userEvent.click(send)
+    await waitFor(() =>
+      expect(onCcSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'Ada' })
+      )
+    )
+    await expect(onCcSubmit).toHaveBeenCalledTimes(1)
+  },
 }
