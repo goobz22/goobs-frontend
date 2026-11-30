@@ -79,9 +79,12 @@ export type InlineShowTaskEdit = {
   substatusId?: string
   schedulingQueueId?: string
   regionId?: string
-  /** The assigned member's name; sent with `teamMemberId`. */
+  /**
+   * The assigned member's name ('' = unassigned); sent with `teamMemberId`
+   * when the member list names that id, else left out.
+   */
   teamMember?: string
-  /** The assigned member's id ('' = unassigned); sent with `teamMember`. */
+  /** The assigned member's id ('' = unassigned); sent with each member change. */
   teamMemberId?: string
   nextActionDate?: string
   topicIds?: string[]
@@ -157,7 +160,8 @@ export interface InlineShowTaskProps {
    * value of every key it leaves out (never blank it). A sidebar Save sends
    * the fields the user changed, plus each one holding this form's own write
    * the host has not shown yet (`statusId`/`substatusId`,
-   * `schedulingQueueId`, `regionId`, `teamMember`, `nextActionDate`,
+   * `schedulingQueueId`, `regionId`, `teamMemberId` with `teamMember` (the
+   * name, left out when the list cannot name the id), `nextActionDate`,
    * `topicIds`, `articleIds`); a knowledge-base link sends `{ articleIds }`;
    * the resolution save sends the four `resolution*` fields. Title and
    * description have no editor here and are never sent, and a sidebar Save

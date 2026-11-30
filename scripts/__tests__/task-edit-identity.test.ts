@@ -2695,8 +2695,54 @@ test('an internal note refused after a switch to External stays internal', async
   await click('Add Internal Note')
   await click('External Comments (0)')
   await act(async () => refuse!(new Error('Note refused')))
-  expect(allAlerts()).toContain('Note refused')
+  // Shown under External, the message names the section it was for.
+  expect(allAlerts()).toContain('Your internal note was not saved: Note refused')
   expect(host!.querySelector<HTMLTextAreaElement>('textarea[placeholder^="Add a"]')?.value).toBe('')
   await click('Internal Comments (0)')
   expect(host!.querySelector<HTMLTextAreaElement>('textarea[placeholder^="Add a"]')?.value).toBe('Internal only')
+})
+
+// Each section's draft tracks its own typing: a note typed on while it posts
+// keeps the new text, and a posted note clears though the other section's
+// draft changed meanwhile (a shared count left the posted note in the box,
+// where one more click posted it again).
+test('an internal note typed on while it posts keeps the new text', async () => {
+  let accept: (() => void) | undefined
+  await mount({
+    ...props(() => {}),
+    onComment: () =>
+      new Promise<void>(resolve => {
+        accept = resolve
+      }),
+  })
+  await click('Comments')
+  await click('Internal Comments (0)')
+  typeInto('textarea[placeholder^="Add a"]', 'First')
+  await act(async () => {})
+  await click('Add Internal Note')
+  typeInto('textarea[placeholder^="Add a"]', 'First and more')
+  await act(async () => accept!())
+  expect(host!.querySelector<HTMLTextAreaElement>('textarea[placeholder^="Add a"]')?.value).toBe('First and more')
+})
+
+test('a posted internal note clears though the public draft changed meanwhile', async () => {
+  let accept: (() => void) | undefined
+  await mount({
+    ...props(() => {}),
+    onComment: () =>
+      new Promise<void>(resolve => {
+        accept = resolve
+      }),
+  })
+  await click('Comments')
+  await click('Internal Comments (0)')
+  typeInto('textarea[placeholder^="Add a"]', 'Posted note')
+  await act(async () => {})
+  await click('Add Internal Note')
+  await click('External Comments (0)')
+  typeInto('textarea[placeholder^="Add a"]', 'Public draft')
+  await act(async () => accept!())
+  expect(host!.querySelector<HTMLTextAreaElement>('textarea[placeholder^="Add a"]')?.value).toBe('Public draft')
+  await click('Internal Comments (0)')
+  expect(host!.querySelector<HTMLTextAreaElement>('textarea[placeholder^="Add a"]')?.value).toBe('')
 })

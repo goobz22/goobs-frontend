@@ -84,14 +84,22 @@ library tests.
   offered in the editor under the host's name, so the editor shows what the
   sidebar shows; the id stays the field's value.
 - Assigned To holds the member's id (`teamMemberId`, forwarded by the board;
-  else the first member with the stored name), never the name: two members
+  else the one member with the stored name), never the name: two members
   can share one. A change writes `teamMemberId` with the member's name
-  (`teamMember`) for a host that stores names.
+  (`teamMember`) for a host that stores names. A label-only Queue, Region or
+  Assigned To whose label names several rows, or none (a member since
+  removed), holds the label itself, offered under that name: the editor
+  shows what the sidebar shows, picking any row or none is a change, and an
+  untouched Save writes nothing.
 - A task switch forgets the messages the user already saw for the task it
   leaves (its editors and drafts are reset); a refusal that lands after the
   switch is kept and shown on return. A refused comment post or comment edit
   comes back with its text too (the post in its own section, the edit with
   its editor open), since the switch reset the draft it would show in.
+- External comments and internal notes each keep their own draft: text
+  typed as an internal note never shows in the public composer, and a note
+  refused after the user switched to External stays in Internal, with a
+  message that names its section.
 - A meeting write belongs to the scheduling view it started from: landing
   after the user moved on, it neither resets nor leaves what they have open.
   The meeting forms are read-only while one is pending. No editor (sidebar,
