@@ -21,16 +21,9 @@
  * Usage: bun scripts/lint-no-suppressions.ts [--selftest]
  */
 import assert from 'node:assert/strict'
-import {
-  existsSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
+import { scratchDir } from './scratch'
 
 const ROOT = resolve(import.meta.dir, '..')
 const SCAN_ROOTS = ['src', 'scripts', '.storybook', '.design-sync', 'fonts']
@@ -118,8 +111,9 @@ function selftest(): void {
 
   // Every bulk-suppression file is caught when planted at a root, and an
   // unrelated JSON file is not.
-  const scratch = mkdtempSync(join(tmpdir(), 'lint-no-suppressions-'))
-  try {
+  {
+    using folder = scratchDir('lint-no-suppressions-')
+    const scratch = folder.path
     assert.deepEqual(findBulkSuppressionFiles(scratch), [])
     writeFileSync(join(scratch, 'package.json'), '{}')
     for (const name of BULK_SUPPRESSION_FILES) {
@@ -133,8 +127,6 @@ function selftest(): void {
       BULK_SUPPRESSION_FILES.includes(`oxlint-${'suppressions'}.json`),
       'the JS/TS linter this repo runs (oxlint) must be covered'
     )
-  } finally {
-    rmSync(scratch, { recursive: true, force: true })
   }
   console.log(
     `lint-no-suppressions selftest: ${planted.length} planted directives and ${BULK_SUPPRESSION_FILES.length} planted bulk-suppression files detected; clean input passes`

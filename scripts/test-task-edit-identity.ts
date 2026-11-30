@@ -1,49 +1,19 @@
 /** Real browser/React detail + board, controlled host completion; no server/DB claim. */
 import assert from 'node:assert/strict'
-import { mkdtemp, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
-import { chromium } from 'playwright'
+import { writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { browserFixture, fixtureImport } from './browser-fixture'
 
-const root = resolve(import.meta.dir, '..')
-const scratch = await mkdtemp(join(tmpdir(), 'goobs-task-identity-'))
-const modulePath = (path: string) =>
-  JSON.stringify(resolve(root, path).replaceAll('\\', '/'))
-const entry = join(scratch, 'entry.tsx')
-await writeFile(
-  entry,
+const fixture = await browserFixture(
   [
-    `import ${modulePath('src/styles/global.css')}`,
-    `import React from ${modulePath('node_modules/react/index.js')}`,
-    `import {createRoot} from ${modulePath('node_modules/react-dom/client.js')}`,
-    `import {TaskEditIdentityHarness} from ${modulePath('src/components/ProjectBoard/TaskEditIdentityRegression.stories.tsx')}`,
+    `import React from ${fixtureImport('node_modules/react/index.js')}`,
+    `import {createRoot} from ${fixtureImport('node_modules/react-dom/client.js')}`,
+    `import {TaskEditIdentityHarness} from ${fixtureImport('src/components/ProjectBoard/TaskEditIdentityRegression.stories.tsx')}`,
     `createRoot(document.getElementById('root')).render(React.createElement(TaskEditIdentityHarness,{board:location.search.includes('board')}))`,
-  ].join('\n')
+  ].join('\n'),
+  { viewport: { width: 1280, height: 1000 } }
 )
-const build = await Bun.build({
-  entrypoints: [entry],
-  outdir: scratch,
-  target: 'browser',
-  naming: 'entry.[ext]',
-  define: { 'process.env.NODE_ENV': '"development"' },
-})
-if (!build.success)
-  throw new AggregateError(build.logs, 'Task identity browser bundle failed')
-const server = Bun.serve({
-  hostname: '127.0.0.1',
-  port: 0,
-  fetch(request) {
-    const path = new URL(request.url).pathname
-    if (path === '/entry.js' || path === '/entry.css')
-      return new Response(Bun.file(join(scratch, path.slice(1))))
-    return new Response(
-      '<!doctype html><html><head><link rel="stylesheet" href="/entry.css"></head><body><div id="root"></div><script type="module" src="/entry.js"></script></body></html>',
-      { headers: { 'Content-Type': 'text/html' } }
-    )
-  },
-})
-const browser = await chromium.launch({ headless: true })
-const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } })
+const { page } = fixture
 page.setDefaultTimeout(10_000)
 const calls = async (): Promise<unknown[]> =>
   JSON.parse(await page.getByTestId('task-edit-calls').innerText())
@@ -54,7 +24,7 @@ const outcomes: {
   error?: string
 }[] = []
 const open = async (board: boolean) => {
-  await page.goto(server.url.href + (board ? '?board' : ''))
+  await page.goto(fixture.url + (board ? '/?board' : '/'))
   if (board) {
     await page
       .getByRole('checkbox', {
@@ -106,6 +76,7 @@ const waitForRefusalPaint = async () => {
     { timeout: 10_000 }
   )
 }
+let finished = false
 try {
   for (const board of [false, true]) {
     const surface = board ? 'board' : 'detail'
@@ -140,7 +111,7 @@ try {
             .click()
           await waitForRefusalPaint()
           await page.screenshot({
-            path: join(scratch, surface + '-refused.png'),
+            path: join(fixture.scratch, surface + '-refused.png'),
             fullPage: true,
           })
           assert.equal(await save().isEnabled(), true)
@@ -248,24 +219,31 @@ try {
       }
     }
     await page.screenshot({
-      path: join(scratch, surface + '.png'),
+      path: join(fixture.scratch, surface + '.png'),
       fullPage: true,
     })
   }
+  finished = true
 } finally {
-  await browser.close()
-  await server.stop()
+  // A failed or interrupted run keeps its folder (the screenshots and
+  // result.json) and says where; a passing run leaves nothing behind.
+  if (!finished || outcomes.some(row => !row.pass)) {
+    await writeFile(
+      join(fixture.scratch, 'result.json'),
+      JSON.stringify(outcomes, null, 2)
+    )
+    fixture.keep('task identity cases failed: screenshots and result.json')
+  }
+  await fixture.close()
 }
 const failed = outcomes.filter(row => !row.pass)
 const result = {
   scope:
     'real browser and real shared React components; controlled host write, no app server/database',
-  scratch,
   cases: outcomes.length,
   passed: outcomes.length - failed.length,
   failed: failed.length,
   outcomes,
 }
-await writeFile(join(scratch, 'result.json'), JSON.stringify(result, null, 2))
 console.log(JSON.stringify(result, null, 2))
 process.exitCode = failed.length ? 1 : 0

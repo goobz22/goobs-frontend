@@ -60,7 +60,7 @@
     "lint:ticket-severity": "bun scripts/lint-ticket-severity.ts --selftest",
     "lint:reply-completion": "bun scripts/lint-reply-completion.ts --selftest && bun scripts/lint-reply-completion.ts",
     "lint:save-announcement": "bun scripts/lint-save-announcement.ts --selftest && bun scripts/lint-save-announcement.ts",
-    "lint:all": "npm run lint && npm run lint:css && npm run lint:stories && npm run lint:story-syntax && npm run lint:styles-props && npm run lint:coverage && npm run lint:a11y && npm run lint:circular && npm run lint:drift && npm run lint:rtl && npm run lint:touch-target && npm run lint:meeting-affordance && npm run lint:security && npm run lint:form-state && npm run lint:ticket-severity && npm run lint:reply-completion && npm run lint:save-announcement && npm run lint:task-status-identity && npm run lint:refusal-message && npm run lint:suppressions && npm run test",
+    "lint:all": "npm run lint && npm run lint:css && npm run lint:stories && npm run lint:story-syntax && npm run lint:styles-props && npm run lint:coverage && npm run lint:a11y && npm run lint:circular && npm run lint:drift && npm run lint:rtl && npm run lint:touch-target && npm run lint:meeting-affordance && npm run lint:security && npm run lint:form-state && npm run lint:ticket-severity && npm run lint:reply-completion && npm run lint:save-announcement && npm run lint:task-status-identity && npm run lint:refusal-message && npm run lint:scratch-dirs && npm run lint:suppressions && npm run test",
     "knip": "knip",
     "chromatic": "chromatic",
     "format": "prettier --write \"src/**/*.{ts,tsx,json,css,md}\"",
@@ -68,6 +68,7 @@
     "build-storybook": "storybook build",
     "lint:task-status-identity": "bun scripts/lint-task-status-identity.ts --selftest && bun scripts/lint-task-status-identity.ts",
     "lint:refusal-message": "bun scripts/lint-refusal-message.ts --selftest && bun scripts/lint-refusal-message.ts",
+    "lint:scratch-dirs": "bun scripts/lint-scratch-dirs.ts --selftest && bun scripts/lint-scratch-dirs.ts",
     "lint:suppressions": "bun scripts/lint-no-suppressions.ts --selftest && bun scripts/lint-no-suppressions.ts"
   },
   "dependencies": {
