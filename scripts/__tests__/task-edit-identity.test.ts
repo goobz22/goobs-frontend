@@ -2329,3 +2329,18 @@ test('a comment edit refused while another comment is open still says so', async
   await act(async () => refuse!(new Error('Edit refused')))
   expect(allAlerts()).toContain('Edit refused')
 })
+
+// Code review round 27 of goobs-frontend#87: a host that names a member
+// `${firstName} ${lastName}` sends "Sam " for a member with no last name,
+// and memberName builds "Sam": the label matched no member, so Edit opened
+// with Assigned To empty while the sidebar named Sam. Names compare with
+// their spacing normalized.
+test('a host label with stray spacing still names its member', async () => {
+  await mount({
+    ...props(() => {}),
+    teamMemberOptions: [{ _id: 'emp-3', firstName: 'Sam' }],
+    teamMemberAssigned: 'Sam ',
+  })
+  await click('Edit')
+  expect(await heldId('Assigned To')).toBe('emp-3')
+})

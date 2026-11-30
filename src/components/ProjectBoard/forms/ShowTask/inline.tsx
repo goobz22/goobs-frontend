@@ -640,9 +640,17 @@ const RESOLUTION_RECURRING: DropdownOption[] = [
   { value: 'Related to Previous Case', _id: 'related' },
   { value: 'Unknown', _id: 'unknown' },
 ]
-/** A member's shown name; either part may be missing (both are optional). */
+/** `text` with its spacing normalized: trimmed, each run of space one space. */
+const sameSpacing = (text: string) => text.trim().replace(/s+/g, ' ')
+
+/**
+ * A member's shown name; either part may be missing (both are optional).
+ * Spacing is normalized, so a host label built as `${first} ${last}` ("Sam "
+ * for a member with no last name) still names its member (code review round
+ * 27 of goobs-frontend#87).
+ */
 const memberName = (member: RawEmployee) =>
-  [member.firstName, member.lastName].filter(Boolean).join(' ')
+  sameSpacing([member.firstName, member.lastName].filter(Boolean).join(' '))
 
 /**
  * A comment post or edit refused after the user left its task: the task
@@ -1008,7 +1016,9 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
   // The member's id, never the name: two members can share one.
   const teamMemberField = useEditableField(
     storedTeamMemberId ||
-      teamMemberOptions.find(m => memberName(m) === teamMemberAssigned)?._id ||
+      teamMemberOptions.find(
+        m => memberName(m) === sameSpacing(teamMemberAssigned)
+      )?._id ||
       '',
     taskId
   )
