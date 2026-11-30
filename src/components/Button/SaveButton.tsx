@@ -142,19 +142,45 @@ const SaveButton: React.FC<SaveButtonProps> = ({
   pendingLabel = 'Saving…',
   completedLabel = DEFAULT_COMPLETED_LABEL,
   outcome,
-  // The English neutral cue only beside the English default: a caller with
-  // its own completion words (translated, its own wording, or '') hears
-  // nothing for an unreported outcome, never the library's English and never
-  // its own success words (code review round 25 of goobs-frontend#87).
-  unknownLabel = completedLabel === DEFAULT_COMPLETED_LABEL
-    ? 'Save attempt finished'
-    : '',
+  unknownLabel: unknownLabelProp,
   failedLabel = '',
   subject,
   styles,
   ...restProps
 }) => {
   const isDisabled = !valid || pending
+  // The English neutral cue only beside the English default: a caller with
+  // its own completion words (translated, its own wording, or '') hears
+  // nothing for an unreported outcome, never the library's English and never
+  // its own success words (code review round 25 of goobs-frontend#87).
+  const unknownLabel =
+    unknownLabelProp ??
+    (completedLabel === DEFAULT_COMPLETED_LABEL ? 'Save attempt finished' : '')
+
+  // That silence is muted without a sign for a caller that never reports an
+  // outcome (code review round 34 of goobs-frontend#87): in development, a
+  // save that ends silently for that reason warns, naming the fix. Never for
+  // a reported outcome, an `unknownLabel` of the caller's own, the default
+  // words, or completion words cleared on purpose (''). Compiled out of
+  // production bundles, like Dialog's missing-name warning.
+  const lastPending = React.useRef(pending)
+  React.useEffect(() => {
+    const ended = lastPending.current && !pending
+    lastPending.current = pending
+    if (process.env.NODE_ENV === 'production' || !ended) return
+    if (
+      outcome === undefined &&
+      unknownLabelProp === undefined &&
+      completedLabel !== '' &&
+      completedLabel !== DEFAULT_COMPLETED_LABEL
+    )
+      void (
+        'goobs SaveButton: a save ended with no `outcome`, so nothing was ' +
+          'announced: beside a custom `completedLabel`, an unreported ' +
+          "outcome is silent. Pass `outcome` ('success' or 'error') when " +
+          'the save settles, or an `unknownLabel` in your own words (WCAG 4.1.3).'
+      )
+  }, [pending, outcome, unknownLabelProp, completedLabel])
 
   // Live-region text tracks the FULL busy lifecycle, not just its start. We
   // announce `pendingLabel` when a save begins and, when it ends, the label
