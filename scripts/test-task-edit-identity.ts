@@ -82,6 +82,45 @@ try {
     const surface = board ? 'board' : 'detail'
     const scenarios: [string, () => Promise<void>][] = [
       [
+        'changing the parent leaves its child for the host to select',
+        async () => {
+          await page.getByRole('combobox', { name: 'Status', exact: true }).click()
+          await page.getByRole('option', { name: 'Open', exact: true }).click()
+          await save().click()
+          assert.deepEqual(await calls(), [
+            { ...(board ? { _id: 'task-identity' } : {}), statusId: 'open' },
+          ])
+          await page.getByRole('button', { name: 'Resolve task write', exact: true }).click()
+          await page.getByRole('button', { name: 'Edit', exact: true }).waitFor()
+          assert.equal(await page.getByTestId('stored-task-pair').innerText(), 'open/open-ready')
+          await page.getByRole('button', { name: 'Edit', exact: true }).click()
+          await page.getByRole('combobox', { name: 'Substatus', exact: true }).click()
+          assert.equal(
+            await page.locator('[role="option"][aria-selected="true"]').getAttribute('data-option-id'),
+            'open-ready'
+          )
+        },
+      ],
+      [
+        'choosing the blank child sends an explicit empty value',
+        async () => {
+          await page.getByRole('combobox', { name: 'Status', exact: true }).click()
+          await page.getByRole('option', { name: 'Open', exact: true }).click()
+          const substatus = page.getByRole('combobox', { name: 'Substatus', exact: true })
+          await substatus.click()
+          await page.getByRole('option', { name: 'Ready', exact: true }).click()
+          await substatus.click()
+          await page.locator('[role="option"][data-option-id=""]').click()
+          await save().click()
+          assert.deepEqual(await calls(), [
+            { ...(board ? { _id: 'task-identity' } : {}), statusId: 'open', substatusId: '' },
+          ])
+          await page.getByRole('button', { name: 'Reject task write', exact: true }).click()
+          await waitForRefusalPaint()
+          assert.equal(await page.getByTestId('stored-task-pair').innerText(), 'closed/closed-ready')
+        },
+      ],
+      [
         'stored IDs, pending refusal and same-ID retry',
         async () => {
           // A Save writes the fields the user changed (round 12 of #87): the

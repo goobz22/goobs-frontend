@@ -2968,7 +2968,7 @@ test('a status label that names two statuses holds neither, and a saved pick is 
   await click('Edit')
   await chooseId('Queue', 'q1')
   await click('Save')
-  expect(calls[0]).toEqual({ statusId: 'open-a', substatusId: '' })
+  expect(calls[0]).toEqual({ statusId: 'open-a' })
   expect(calls[1]).toEqual({ schedulingQueueId: 'q1' })
 })
 

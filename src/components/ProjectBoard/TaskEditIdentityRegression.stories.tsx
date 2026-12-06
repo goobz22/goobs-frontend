@@ -76,22 +76,25 @@ export function TaskEditIdentityHarness({
         resolve: () => {
           if (typeof value !== 'object' || value === null)
             throw new Error('Expected an edit payload')
-          setTask(previous => ({
-            ...previous,
-            ...('title' in value &&
-              typeof value.title === 'string' && { title: value.title }),
-            ...('statusId' in value &&
-              typeof value.statusId === 'string' && {
-                statusId: value.statusId,
-                status:
-                  statuses.find(row => row._id === value.statusId)?.status ??
-                  previous.status,
-              }),
-            ...('substatusId' in value &&
-              typeof value.substatusId === 'string' && {
-                substatusId: value.substatusId,
-              }),
-          }))
+          setTask(previous => {
+            const statusId =
+              'statusId' in value && typeof value.statusId === 'string'
+                ? value.statusId : previous.statusId
+            const selectedChild =
+              'substatusId' in value && typeof value.substatusId === 'string'
+                ? value.substatusId : undefined
+            const defaultChild = statusId === previous.statusId
+              ? previous.substatusId : subStatuses.find(row => row.statusId === statusId)?._id ?? ''
+            const substatusId = selectedChild ?? defaultChild
+            return {
+              ...previous,
+              ...('title' in value && typeof value.title === 'string' && { title: value.title }),
+              statusId,
+              status: statuses.find(row => row._id === statusId)?.status ?? previous.status,
+              substatusId,
+              subStatus: subStatuses.find(row => row._id === substatusId)?.subStatus ?? '',
+            }
+          })
           resolve()
         },
       })
