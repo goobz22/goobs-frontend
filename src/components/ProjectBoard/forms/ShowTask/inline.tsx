@@ -76,6 +76,7 @@ const activateOnKey = (handler: () => void) => (event: React.KeyboardEvent) => {
  */
 export type InlineShowTaskEdit = {
   statusId?: string
+  /** Omitted when only the parent changed. An empty string is an explicit clear. */
   substatusId?: string
   schedulingQueueId?: string
   regionId?: string
@@ -94,6 +95,8 @@ export type InlineShowTaskEdit = {
   resolutionRecurring?: string
   resolutionWriteup?: string
 }
+
+type TaskStatusSelection = { statusId: string; substatusId: string | undefined }
 
 export interface InlineShowTaskProps {
   taskId: string
@@ -1081,7 +1084,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
   // only, as for the queue (round 32).
   const showsStatusId = showsByLabel(statusLabel)
   const showsSubStatusId = showsByLabel(subStatusLabel)
-  const statusField = useEditableField(
+  const statusField = useEditableField<TaskStatusSelection>(
     {
       statusId: storedPair.statusId || heldLabelOf(status),
       substatusId: storedPair.substatusId || heldLabelOf(subStatus),
@@ -1091,7 +1094,8 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     JSON.stringify([storedStatusId, storedSubstatusId, status, subStatus]),
     (host, written) =>
       showsStatusId(host.statusId, written.statusId) &&
-      showsSubStatusId(host.substatusId, written.substatusId)
+      (written.substatusId === undefined ||
+        showsSubStatusId(host.substatusId ?? '', written.substatusId))
   )
   // Stored ids first; labels only for a host that does not pass them.
   const queueField = useEditableField(
@@ -1186,7 +1190,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
   )
   const shownSubStatus = shownLabel(
     statusField.ownWrite,
-    statusField.stored.substatusId,
+    statusField.stored.substatusId ?? '',
     subStatusLabel,
     subStatus
   )
@@ -1242,7 +1246,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
       knowledgebaseArticleOptions.map(a => a.articleTitle)
     )
   type TaskFieldValues = {
-    status: { statusId: string; substatusId: string }
+    status: TaskStatusSelection
     queueId: string
     regionId: string
     teamMemberId: string
@@ -1265,7 +1269,14 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
       field: { ownWrite: boolean }
     ) => changed[key] === true || field.ownWrite
     return {
-      ...(writable('status', statusField) ? values.status : {}),
+      ...(writable('status', statusField)
+        ? {
+            statusId: values.status.statusId,
+            ...(values.status.substatusId === undefined
+              ? {}
+              : { substatusId: values.status.substatusId }),
+          }
+        : {}),
       ...(writable('queueId', queueField)
         ? { schedulingQueueId: values.queueId }
         : {}),
@@ -1293,7 +1304,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     }
   }
   const editedStatusId = statusField.value.statusId
-  const editedSubStatusId = statusField.value.substatusId
+  const editedSubStatusId = statusField.value.substatusId ?? ''
   const editedQueueId = queueField.value
   const editedRegionId = regionField.value
   const editedTeamMemberId = teamMemberField.value
@@ -1667,7 +1678,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
   // starts with no child.
   const storedChildShown =
     editedStatusId === statusField.stored.statusId
-      ? statusField.stored.substatusId
+      ? (statusField.stored.substatusId ?? '')
       : ''
   const subStatusDropdownOptions: DropdownOption[] = useMemo(
     () =>
@@ -1888,9 +1899,12 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
           )
         }
 
-        if (sent.status.substatusId !== was.status.substatusId) {
+        if (
+          sent.status.substatusId !== undefined &&
+          sent.status.substatusId !== was.status.substatusId
+        ) {
           const oldSubStatus = wasLabel(
-            was.status.substatusId,
+            was.status.substatusId ?? '',
             subStatusLabel,
             subStatus,
             wasOwn.status
@@ -2133,21 +2147,17 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 label="Status"
                 options={statusDropdownOptions}
                 value={editedStatusId}
-                onChange={value =>
-                  // A new parent clears the child: the pair moves together.
+                onChange={value => {
+                  // A new parent leaves the child to the host until a choice is made.
                   // The stored parent picked again brings back its stored
                   // child, so a status picked away and back is no change
                   // (code review round 20 of goobs-frontend#87: it kept an
                   // empty child, which Save wrote over the stored one). The
                   // Dropdown reports no pick of the option already selected.
-                  statusField.set({
-                    statusId: value,
-                    substatusId:
-                      value === statusField.stored.statusId
-                        ? statusField.stored.substatusId
-                        : '',
-                  })
-                }
+                  const storedChild = value === statusField.stored.statusId
+                    ? statusField.stored.substatusId : undefined
+                  statusField.set({ statusId: value, substatusId: value === '' ? '' : storedChild })
+                }}
                 styles={{
                   theme: styles?.theme || 'light',
                   disabled: editWrite.pending,
