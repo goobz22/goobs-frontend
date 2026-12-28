@@ -412,7 +412,7 @@
 /* A fingertip needs more than the 8px strip. The header cell clips what
    leaves it, so the area grows inward, into room the menu button gives up. */
 @media (pointer: coarse) {
-  .headerCell {
+  .headerCell:has(.resizeHandle) {
     padding-inline-end: 24px;
   }
 

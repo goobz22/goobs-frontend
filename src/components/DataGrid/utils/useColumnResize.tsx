@@ -121,16 +121,23 @@ export function useColumnResize({
     [isResizing, resizingColumn, startX, startWidth]
   )
 
+  // Ends the drag, for `pointerup` and for `pointercancel`: a drag the system
+  // took over (a gesture, a call) puts the width back and reports nothing.
   const handlePointerUp = useCallback(
     (e: PointerEvent) => {
       if (!isResizing || !resizingColumn) return
       if (e.pointerId !== activePointerRef.current) return
 
-      const finalWidth = tempWidth || startWidth
-
-      // Call the callback with the final width
-      if (onColumnResize) {
-        onColumnResize(resizingColumn, finalWidth)
+      if (e.type === 'pointercancel') {
+        const header = resizingElementRef.current
+        if (header) {
+          header.style.width = `${startWidth}px`
+          header.style.minWidth = `${startWidth}px`
+          header.style.maxWidth = `${startWidth}px`
+        }
+        setResizedWidths(prev => ({ ...prev, [resizingColumn]: startWidth }))
+      } else {
+        onColumnResize?.(resizingColumn, tempWidth || startWidth)
       }
 
       // Reset resize state

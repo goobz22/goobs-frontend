@@ -27,7 +27,12 @@
 import React, { type ReactElement, type ReactNode } from 'react'
 import { useFormContext } from './context'
 import { useFormField } from './useFormField'
-import { humanize, zodTypeToFieldKind, type FieldKind } from './schema'
+import {
+  humanize,
+  valueForField,
+  zodTypeToFieldKind,
+  type FieldKind,
+} from './schema'
 import type { FieldTheme } from '../Field/Shell'
 import TextField from '../Field/Text'
 import DateField from '../Field/Date/DateField'
@@ -132,6 +137,7 @@ const AutoField: React.FC<AutoFieldProps> = ({
   options,
   theme,
 }) => {
+  const { schema } = useFormContext()
   const { value, onChange, onBlur, error, required } = useFormField(name)
   const errorProp = error ?? false
   // exactOptionalPropertyTypes: only carry `theme` when the caller set it, so
@@ -172,7 +178,8 @@ const AutoField: React.FC<AutoFieldProps> = ({
           name={name}
           label={label}
           value={asDate(value)}
-          onChange={next => onChange(next)}
+          // A schema that holds dates as text gets the picked day as text.
+          onChange={next => onChange(valueForField(schema, name, next))}
           error={errorProp}
           styles={fieldStyles}
         />

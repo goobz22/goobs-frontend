@@ -1,24 +1,12 @@
 'use client'
 
 import { useRef, useState, type KeyboardEvent } from 'react'
+import { formatDateForInput } from './formatDateForInput'
+
+export { formatDateForInput }
 
 /** The latest date a date input takes: without it the year accepts six digits. */
 export const DATE_INPUT_MAX = '9999-12-31'
-
-/**
- * A stored date as the text a native date input takes, '' for none or for a
- * date that is not one. The year always has four digits: the browser drops
- * the whole value when it is given "2-12-10".
- */
-export function formatDateForInput(date: Date | null | undefined): string {
-  if (!date) return ''
-  const d = new Date(date)
-  if (Number.isNaN(d.getTime())) return ''
-  const year = String(d.getFullYear()).padStart(4, '0')
-  const month = String(d.getMonth() + 1).padStart(2, '0')
-  const day = String(d.getDate()).padStart(2, '0')
-  return `${year}-${month}-${day}`
-}
 
 /**
  * What a date input's text means: a date, `null` for an empty input, or
@@ -33,28 +21,43 @@ export function parseDateInput(text: string): Date | null | undefined {
   return Number.isNaN(date.getTime()) ? undefined : date
 }
 
+const PLAIN_DAY = /^\d{4}-\d{2}-\d{2}$/
+
+/** A day a host keeps as a date: an instant at exactly midnight UTC. */
+const isMidnightUtc = (date: Date): boolean => date.getTime() % 86_400_000 === 0
+
 /**
  * A date a row holds: a date, a timestamp or text. The text "2026-12-10" is
- * that day where the person is: read by `new Date` it is midnight UTC, the day
- * before west of Greenwich.
+ * that day where the person is, and so is an instant at midnight UTC, which is
+ * what a host that keeps days as dates hands back: read by `new Date` both are
+ * the day before west of Greenwich.
  */
 export function readStoredDate(value: unknown): Date | null {
   if (value === undefined || value === null || value === '') return null
-  if (typeof value === 'number' || value instanceof Date) return new Date(value)
-  const text = String(value)
-  return parseDateInput(text) ?? new Date(text)
+  const day = typeof value === 'string' ? parseDateInput(value) : undefined
+  if (day) return day
+  const date =
+    typeof value === 'number' || value instanceof Date
+      ? new Date(value)
+      : new Date(String(value))
+  return isMidnightUtc(date)
+    ? new Date(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate())
+    : date
 }
 
 /**
  * The picked date as the row stores it. A row that held a plain day before
- * the edit (`stored`) gets one: the instant of its midnight is the day before
- * east of Greenwich. Any other row, an empty one too, gets an instant.
+ * the edit (`stored`) gets one, and a row that held a day as midnight UTC gets
+ * that: the instant of its own midnight is the day before east of Greenwich.
+ * Any other row, an empty one too, gets an instant.
  */
 export function writeStoredDate(date: Date | null, stored: unknown): string {
   if (!date) return ''
-  return /^\d{4}-\d{2}-\d{2}$/.test(String(stored))
-    ? formatDateForInput(date)
-    : date.toISOString()
+  const day = formatDateForInput(date)
+  if (PLAIN_DAY.test(String(stored))) return day
+  const heldAtMidnightUtc =
+    Boolean(stored) && isMidnightUtc(new Date(stored as string | number | Date))
+  return heldAtMidnightUtc ? `${day}T00:00:00.000Z` : date.toISOString()
 }
 
 /** A month a row holds as "MM/YY" or "MM/YYYY", or as any stored date. */
@@ -63,15 +66,7 @@ export function readStoredMonth(value: unknown): Date | null {
     /^(\d{1,2})\/(\d{2}|\d{4})$/.exec(String(value ?? '').trim()) ?? []
   if (!month || !year) {
     const date = readStoredDate(value)
-    if (!date || Number.isNaN(date.getTime())) return null
-    // An instant at midnight UTC is that day's date, not a moment: west of
-    // Greenwich its local month can be the one before.
-    const utcDay =
-      !/^\d{4}-\d{2}-\d{2}$/.test(String(value)) &&
-      date.getTime() % 86_400_000 === 0
-    return utcDay
-      ? new Date(date.getUTCFullYear(), date.getUTCMonth(), 1)
-      : date
+    return date && !Number.isNaN(date.getTime()) ? date : null
   }
   const short = Number(year)
   const full = year.length === 4 ? short : short + (short < 50 ? 2000 : 1900)

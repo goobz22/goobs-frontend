@@ -18,15 +18,11 @@
  *     (`optional` / `nullable` / `default`) exposing `def.innerType`.
  */
 
+import { formatDateForInput } from '../Field/Date/formatDateForInput'
+
 /** The field kinds AutoFields knows how to render. */
 export type FieldKind =
-  | 'text'
-  | 'email'
-  | 'number'
-  | 'date'
-  | 'enum'
-  | 'boolean'
-  | 'stringArray'
+  'text' | 'email' | 'number' | 'date' | 'enum' | 'boolean' | 'stringArray'
 
 /** Structural view of a zod object schema's `.shape`. */
 interface ZodObjectLike {
@@ -262,6 +258,8 @@ function fieldSchemaAtPath(schema: unknown, path: string): unknown {
  * (round 27): the schema says which it accepts. A number refused for its
  * value (out of range, not an integer) stays a number, so that error shows: a
  * schema that also takes strings let its string pass (round 30).
+ * A picked date under a schema that holds dates as text is stored the same way:
+ * as its day, or as its instant when the schema takes only that.
  * Defensive like the rest of this module: anything it cannot read stores
  * `value` unchanged, and it never throws.
  */
@@ -270,16 +268,23 @@ export function valueForField(
   name: string,
   value: unknown
 ): unknown {
-  if (typeof value !== 'number') return value
+  if (typeof value !== 'number' && !(value instanceof Date)) return value
   try {
     const fieldSchema = fieldSchemaAtPath(schema, name) as
-      | ZodFieldLike
-      | undefined
+      ZodFieldLike | undefined
     if (typeof fieldSchema?.safeParse !== 'function') return value
     const parsed = fieldSchema.safeParse(value)
     if (parsed.success || !refusedForType(parsed.error?.issues)) return value
-    const text = String(value)
-    return fieldSchema.safeParse(text).success ? text : value
+    const texts =
+      value instanceof Date
+        ? Number.isNaN(value.getTime())
+          ? []
+          : [formatDateForInput(value), value.toISOString()]
+        : [String(value)]
+    for (const text of texts) {
+      if (fieldSchema.safeParse(text).success) return text
+    }
+    return value
   } catch {
     return value
   }

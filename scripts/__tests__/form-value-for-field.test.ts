@@ -42,3 +42,12 @@ test('a number every union branch refuses for its type is stored as its string',
   expect(valueForField(field(z.union([z.object({ a: z.string() }), z.string()])), 'value', 3)).toBe('3')
   expect(valueForField(field(z.enum(['2025']).nullable()), 'value', 2025)).toBe('2025')
 })
+
+test('a picked date is stored as the text its schema holds', () => {
+  const day = new Date(2026, 11, 11)
+  expect(valueForField(field(z.iso.date()), 'value', day)).toBe('2026-12-11')
+  expect(valueForField(field(z.string().optional()), 'value', day)).toBe('2026-12-11')
+  expect(valueForField(field(z.iso.datetime()), 'value', day)).toBe(day.toISOString())
+  expect(valueForField(field(z.date()), 'value', day)).toBe(day)
+  expect(valueForField(field(z.coerce.date()), 'value', day)).toBe(day)
+})

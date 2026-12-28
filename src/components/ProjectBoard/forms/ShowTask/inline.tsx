@@ -2622,8 +2622,14 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                     label="Title"
                     value={titleField.value}
                     onChange={value => {
+                      // With the title filled in, a blank description is
+                      // the next thing Save would refuse.
                       if (editWrite.error === BLANK_TITLE)
-                        editWrite.setError(null)
+                        editWrite.setError(
+                          descriptionField.value.trim()
+                            ? null
+                            : BLANK_DESCRIPTION
+                        )
                       titleField.set(value)
                     }}
                     error={

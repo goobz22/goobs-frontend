@@ -166,6 +166,13 @@ test('a day held as text is that day west of Greenwich too', async () => {
     expect(readStoredDate(moment)?.getTime()).toBe(moment)
     expect(readStoredDate(new Date(moment))?.getTime()).toBe(moment)
     expect(readStoredDate('')).toBeNull()
+    // A host that keeps days as dates hands back midnight UTC: still that day.
+    for (const held of [
+      '2026-12-10T00:00:00.000Z',
+      new Date('2026-12-10'),
+      Date.UTC(2026, 11, 10),
+    ])
+      expect(formatDateForInput(readStoredDate(held))).toBe('2026-12-10')
     // A month held as an instant at midnight UTC is December there too.
     expect(
       formatDateForInput(readStoredMonth('2026-12-01T00:00:00.000Z'))
@@ -261,6 +268,10 @@ test('a picked day saves as that day east of Greenwich too', async () => {
     expect(writeStoredDate(picked, '')).toBe('2026-12-10T15:00:00.000Z')
     expect(writeStoredDate(picked, '2026-12-10T06:00:00.000Z')).toBe(
       '2026-12-10T15:00:00.000Z'
+    )
+    // A row that holds the day as midnight UTC keeps holding it that way.
+    expect(writeStoredDate(picked, '2026-12-10T00:00:00.000Z')).toBe(
+      '2026-12-11T00:00:00.000Z'
     )
     expect(writeStoredDate(null, '2026-12-10')).toBe('')
   } finally {
@@ -399,5 +410,12 @@ test('one finger resizes a column; a second one does not steer it', async () => 
   await pointer(document, 'pointerup', 8, 400)
   expect(widths).toEqual([])
   await pointer(document, 'pointerup', 7, 140)
+  expect(widths).toEqual([['name', 240]])
+  // A drag the system takes over is no resize.
+  await pointer(find('#handle'), 'pointerdown', 9, 100)
+  await pointer(document, 'pointermove', 9, 160)
+  expect(find('output').textContent).toBe('300')
+  await pointer(document, 'pointercancel', 9, 160)
+  expect(find('output').textContent).toBe('240')
   expect(widths).toEqual([['name', 240]])
 })
