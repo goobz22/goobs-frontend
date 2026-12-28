@@ -120,7 +120,7 @@ for (const reverse of [false, true]) {
     expect(calls).toEqual([])
   })
 }
-test('a new status starts at the host\'s own sub-status, and none can be picked instead', async () => {
+test("a new status starts at the host's own sub-status, and none can be picked instead", async () => {
   const calls: unknown[] = []
   await mount(
     props(value => {
@@ -261,7 +261,11 @@ async function clickElement(element: Element | null) {
 }
 const article = { _id: 'kb-reset', articleTitle: 'Reset password' }
 function withKnowledgebase(values: InlineShowTaskProps): InlineShowTaskProps {
-  return { ...values, knowledgebaseArticleOptions: [article], knowledgebaseArticles: [] }
+  return {
+    ...values,
+    knowledgebaseArticleOptions: [article],
+    knowledgebaseArticles: [],
+  }
 }
 async function linkArticleFromKnowledgebaseTab() {
   await click('Knowledgebase')
@@ -371,7 +375,11 @@ test('a case-history failure after a successful save is not reported as a failed
   await click('Save Resolution')
   expect(calls).toHaveLength(1)
   // The write succeeded: the editor closes instead of inviting a duplicate retry.
-  expect(Array.from(host!.querySelectorAll('button')).some(b => b.textContent?.includes('Save Resolution'))).toBe(false)
+  expect(
+    Array.from(host!.querySelectorAll('button')).some(b =>
+      b.textContent?.includes('Save Resolution')
+    )
+  ).toBe(false)
   expect(alertText()).toContain('saved')
   expect(alertText()).toContain('history service down')
 })
@@ -413,7 +421,10 @@ const notesEditors = [
   {
     kind: 'company',
     textarea: 'textarea[aria-label="Internal company notes"]',
-    withNotes: (values: InlineShowTaskProps, onUpdate: (id: string, notes: string) => Promise<void> | void) => ({
+    withNotes: (
+      values: InlineShowTaskProps,
+      onUpdate: (id: string, notes: string) => Promise<void> | void
+    ) => ({
       ...values,
       associatedCompanyId: 'company-1',
       companyInternalNotes: 'Old note',
@@ -423,7 +434,10 @@ const notesEditors = [
   {
     kind: 'customer',
     textarea: 'textarea[aria-label="Internal customer notes"]',
-    withNotes: (values: InlineShowTaskProps, onUpdate: (id: string, notes: string) => Promise<void> | void) => ({
+    withNotes: (
+      values: InlineShowTaskProps,
+      onUpdate: (id: string, notes: string) => Promise<void> | void
+    ) => ({
       ...values,
       associatedCustomerId: 'customer-1',
       customerInternalNotes: 'Old note',
@@ -435,26 +449,34 @@ const notesEditors = [
 for (const editor of notesEditors) {
   test(`a refused ${editor.kind}-notes save keeps the editor and the draft, and is announced`, async () => {
     await mount(
-      editor.withNotes(props(() => {}), async () => {
-        throw new Error('Notes refused')
-      })
+      editor.withNotes(
+        props(() => {}),
+        async () => {
+          throw new Error('Notes refused')
+        }
+      )
     )
     await click('Edit Note')
     typeInto(editor.textarea, 'New note')
     await act(async () => {})
     await click('Save Note')
     expect(alertText()).toContain('Notes refused')
-    expect(host!.querySelector<HTMLTextAreaElement>(editor.textarea)?.value).toBe('New note')
+    expect(
+      host!.querySelector<HTMLTextAreaElement>(editor.textarea)?.value
+    ).toBe('New note')
   })
 
   test(`a pending ${editor.kind}-notes save stays open, writes once, and the saved note shows before the host refreshes`, async () => {
     const writes: string[] = []
     let finish: (() => void) | undefined
     await mount(
-      editor.withNotes(props(() => {}), (_id, notes) => {
-        writes.push(notes)
-        return new Promise<void>(resolve => (finish = resolve))
-      })
+      editor.withNotes(
+        props(() => {}),
+        (_id, notes) => {
+          writes.push(notes)
+          return new Promise<void>(resolve => (finish = resolve))
+        }
+      )
     )
     await click('Edit Note')
     typeInto(editor.textarea, 'New note')
@@ -471,7 +493,9 @@ for (const editor of notesEditors) {
     // The host has not refreshed the notes prop: the saved note still shows.
     expect(host!.textContent).toContain('New note')
     await click('Edit Note')
-    expect(host!.querySelector<HTMLTextAreaElement>(editor.textarea)?.value).toBe('New note')
+    expect(
+      host!.querySelector<HTMLTextAreaElement>(editor.textarea)?.value
+    ).toBe('New note')
   })
 }
 
@@ -488,25 +512,35 @@ const editControlLabels = [
   'KB Articles',
 ]
 function editControl(label: string): HTMLElement {
-  const found = host!.querySelector<HTMLElement>(`[role="combobox"][aria-label="${label}"]`)
+  const found = host!.querySelector<HTMLElement>(
+    `[role="combobox"][aria-label="${label}"]`
+  )
   if (!found) throw new Error('Expected edit control: ' + label)
   return found
 }
 const isReadOnly = (control: HTMLElement) =>
-  control instanceof HTMLButtonElement ? control.disabled : control.tabIndex === -1
+  control instanceof HTMLButtonElement
+    ? control.disabled
+    : control.tabIndex === -1
 
 test('every edit control is read-only while a Save is pending', async () => {
   let finish: (() => void) | undefined
   await mount({
-    ...withKnowledgebase(props(() => new Promise<void>(resolve => (finish = resolve)))),
+    ...withKnowledgebase(
+      props(() => new Promise<void>(resolve => (finish = resolve)))
+    ),
     topicOptions: [{ _id: 'topic-1', topic: 'Billing' }],
   })
   await click('Edit')
-  expect(editControlLabels.filter(label => isReadOnly(editControl(label)))).toEqual([])
+  expect(
+    editControlLabels.filter(label => isReadOnly(editControl(label)))
+  ).toEqual([])
   await changeStatus()
   await click('Save')
   // A change made now would never be sent, yet would be kept as saved.
-  expect(editControlLabels.filter(label => !isReadOnly(editControl(label)))).toEqual([])
+  expect(
+    editControlLabels.filter(label => !isReadOnly(editControl(label)))
+  ).toEqual([])
   await act(async () => finish!())
 })
 
@@ -532,7 +566,10 @@ test('linking an article while editing keeps the unsaved article selection, and 
   expect(editControl('KB Articles').textContent).toContain('Reset password')
   await click('Save')
   expect(calls).toHaveLength(2)
-  expect([...(calls[1]!.articleIds as string[])].sort()).toEqual(['kb-reset', 'kb-rotate'])
+  expect([...(calls[1]!.articleIds as string[])].sort()).toEqual([
+    'kb-reset',
+    'kb-rotate',
+  ])
 })
 
 test('a refusal with no message is still announced', async () => {
@@ -666,7 +703,8 @@ test('a host refresh that lands while a save is pending wins over the value the 
   const base = {
     ...props(value => {
       calls.push(value as Record<string, unknown>)
-      if (calls.length === 1) return new Promise<void>(resolve => (finish = resolve))
+      if (calls.length === 1)
+        return new Promise<void>(resolve => (finish = resolve))
     }),
     regionOptions: [
       { _id: 'region-1', regionName: 'East' },
@@ -720,7 +758,8 @@ test('a write that settles after the form moved to another task never lands on t
   const first = withKnowledgebase(
     props(value => {
       calls.push(value as Record<string, unknown>)
-      if (calls.length === 1) return new Promise<void>(resolve => (finish = resolve))
+      if (calls.length === 1)
+        return new Promise<void>(resolve => (finish = resolve))
     })
   )
   await mount(first)
@@ -759,9 +798,13 @@ test('a late case-history failure from an earlier write never shows over a newer
   await linkArticleFromKnowledgebaseTab()
   await act(async () => buttonContaining('Unlink from Case').click())
   expect(history).toHaveLength(2)
-  await act(async () => history[0]!.reject(new Error('first history write failed')))
+  await act(async () =>
+    history[0]!.reject(new Error('first history write failed'))
+  )
   expect(alertText()).not.toContain('first history write failed')
-  await act(async () => history[1]!.reject(new Error('second history write failed')))
+  await act(async () =>
+    history[1]!.reject(new Error('second history write failed'))
+  )
   expect(alertText()).toContain('second history write failed')
 })
 
@@ -854,7 +897,10 @@ for (const action of [
 // Code review round 5 of goobs-frontend#87, and the multi-lens review.
 // ---------------------------------------------------------------------------
 type HistoryEntry = { updateType: string; description: string }
-function withHistory(values: InlineShowTaskProps, into: HistoryEntry[]): InlineShowTaskProps {
+function withHistory(
+  values: InlineShowTaskProps,
+  into: HistoryEntry[]
+): InlineShowTaskProps {
   return {
     ...values,
     onCaseUpdate: (_taskId: string, update: HistoryEntry) => {
@@ -882,14 +928,18 @@ test('two Save clicks in one turn write the task once', async () => {
 
 test('the resolution editor is read-only while its save is pending, and Cancel clears a refusal', async () => {
   let refuse: ((error: Error) => void) | undefined
-  await mount(props(() => new Promise<void>((_resolve, reject) => (refuse = reject))))
+  await mount(
+    props(() => new Promise<void>((_resolve, reject) => (refuse = reject)))
+  )
   await click('Resolution')
   await click('+ Add Resolution')
   typeInto('#resolution-writeup', 'Restarted service')
   await act(async () => {})
   await click('Save Resolution')
   // Text typed now would never be sent, yet would show as the saved resolution.
-  const writeup = host!.querySelector<HTMLTextAreaElement>('#resolution-writeup')!
+  const writeup = host!.querySelector<HTMLTextAreaElement>(
+    '#resolution-writeup'
+  )!
   expect(writeup.readOnly || writeup.disabled).toBe(true)
   for (const label of [
     'Reason for Case Being Opened',
@@ -949,8 +999,12 @@ test('a meeting write that settles after the form moved to another task stays wi
   let refuse: ((error: Error) => void) | undefined
   const first = {
     ...props(() => {}),
-    meetings: [bookingRequest, { ...bookingRequest, _id: 'meeting-2', taskId: 'ticket-other' }],
-    onCancelMeeting: () => new Promise<void>((_resolve, reject) => (refuse = reject)),
+    meetings: [
+      bookingRequest,
+      { ...bookingRequest, _id: 'meeting-2', taskId: 'ticket-other' },
+    ],
+    onCancelMeeting: () =>
+      new Promise<void>((_resolve, reject) => (refuse = reject)),
   }
   await mount(first)
   await click('Scheduling')
@@ -1063,7 +1117,9 @@ test('a knowledge-base link on article titles that match several articles is ref
     knowledgebaseArticles: ['Reset password'],
   })
   await click('Knowledgebase (1)')
-  await clickElement(host!.querySelector('[aria-label^="View article: Rotate keys"]'))
+  await clickElement(
+    host!.querySelector('[aria-label^="View article: Rotate keys"]')
+  )
   await act(async () => buttonContaining('Link to Case').click())
   expect(calls).toEqual([])
   expect(alertText()).toContain('more than one article')
@@ -1134,7 +1190,9 @@ test('another task never shows or saves the last task resolution', async () => {
   expect(host!.textContent).not.toContain('Restarted service')
   expect(hasButton('+ Add Resolution')).toBe(true)
   await click('+ Add Resolution')
-  expect(host!.querySelector<HTMLTextAreaElement>('#resolution-writeup')?.value).toBe('')
+  expect(
+    host!.querySelector<HTMLTextAreaElement>('#resolution-writeup')?.value
+  ).toBe('')
 })
 
 test("a stored resolution is shown, and edited from the host's values", async () => {
@@ -1152,9 +1210,9 @@ test("a stored resolution is shown, and edited from the host's values", async ()
   expect(host!.textContent).toContain('Stored fix')
   expect(host!.textContent).toContain('Hardware failure')
   await click('Edit Resolution')
-  expect(host!.querySelector<HTMLTextAreaElement>('#resolution-writeup')?.value).toBe(
-    'Stored fix'
-  )
+  expect(
+    host!.querySelector<HTMLTextAreaElement>('#resolution-writeup')?.value
+  ).toBe('Stored fix')
   typeInto('#resolution-writeup', 'Stored fix, verified')
   await act(async () => {})
   await click('Save Resolution')
@@ -1175,9 +1233,10 @@ test('a comment draft never follows the form to another task', async () => {
   typeInto('textarea[placeholder^="Add a"]', 'Draft reply for the first task')
   await act(async () => {})
   await rerender(otherTask(values))
-  expect(host!.querySelector<HTMLTextAreaElement>('textarea[placeholder^="Add a"]')?.value).toBe(
-    ''
-  )
+  expect(
+    host!.querySelector<HTMLTextAreaElement>('textarea[placeholder^="Add a"]')
+      ?.value
+  ).toBe('')
 })
 
 test('the meeting form never follows the form to another task', async () => {
@@ -1199,7 +1258,9 @@ test('a knowledge-base search never follows the form to another task', async () 
   await mount(values)
   await click('Knowledgebase')
   const search = () =>
-    host!.querySelector<HTMLInputElement>('input[placeholder^="Search by title"]')
+    host!.querySelector<HTMLInputElement>(
+      'input[placeholder^="Search by title"]'
+    )
   const setValue = Object.getOwnPropertyDescriptor(
     HTMLInputElement.prototype,
     'value'
@@ -1237,30 +1298,46 @@ test('a stored sub-status of another parent is never written back beside this pa
 })
 
 test('storedTaskStatusPair accepts a stored sub-status only under its own parent', async () => {
-  const { storedTaskStatusPair } = await import(
-    '../../src/components/ProjectBoard/utils/storedTaskStatusPair'
-  )
-  const base = { statuses, subStatuses: children, status: 'Open', subStatus: 'Ready' }
+  const { storedTaskStatusPair } =
+    await import('../../src/components/ProjectBoard/utils/storedTaskStatusPair')
+  const base = {
+    statuses,
+    subStatuses: children,
+    status: 'Open',
+    subStatus: 'Ready',
+  }
   // Mismatched id, a label that resolves under the parent: the label wins.
   expect(
-    storedTaskStatusPair({ ...base, statusId: 'open', substatusId: 'closed-ready' })
+    storedTaskStatusPair({
+      ...base,
+      statusId: 'open',
+      substatusId: 'closed-ready',
+    })
   ).toEqual({ statusId: 'open', substatusId: 'open-ready' })
   // Mismatched id, no label: nothing identifies it.
   expect(
-    storedTaskStatusPair({ ...base, subStatus: '', statusId: 'open', substatusId: 'closed-ready' })
+    storedTaskStatusPair({
+      ...base,
+      subStatus: '',
+      statusId: 'open',
+      substatusId: 'closed-ready',
+    })
   ).toEqual({ statusId: 'open', substatusId: '' })
   // A matching id is kept.
   expect(
-    storedTaskStatusPair({ ...base, statusId: 'closed', substatusId: 'closed-ready' })
+    storedTaskStatusPair({
+      ...base,
+      statusId: 'closed',
+      substatusId: 'closed-ready',
+    })
   ).toEqual({ statusId: 'closed', substatusId: 'closed-ready' })
 })
 
 // Code review round 12 of goobs-frontend#87: a stored status id the catalog
 // does not have counts as no id, like a stale sub-status id.
 test('storedTaskStatusPair falls back to the label for a status id the catalog does not have', async () => {
-  const { storedTaskStatusPair } = await import(
-    '../../src/components/ProjectBoard/utils/storedTaskStatusPair'
-  )
+  const { storedTaskStatusPair } =
+    await import('../../src/components/ProjectBoard/utils/storedTaskStatusPair')
   expect(
     storedTaskStatusPair({
       statuses,
@@ -1274,7 +1351,12 @@ test('storedTaskStatusPair falls back to the label for a status id the catalog d
 
 test("history names a value this form cleared as None, not the host's stale label", async () => {
   const history: HistoryEntry[] = []
-  await mount(withHistory(props(() => {}), history))
+  await mount(
+    withHistory(
+      props(() => {}),
+      history
+    )
+  )
   // Save 1: a new status clears the sub-status; the host does not refresh.
   await click('Edit')
   await choose('Status', 'Open')
@@ -1447,7 +1529,9 @@ test('a comment edit still saving on one task never blocks an edit on another', 
 /** The All Articles grid cards marked linked (the Linked section carries no data-linked). */
 const linkedGridCards = (title: string) =>
   Array.from(
-    host!.querySelectorAll(`[data-linked="true"][aria-label^="View article: ${title}"]`)
+    host!.querySelectorAll(
+      `[data-linked="true"][aria-label^="View article: ${title}"]`
+    )
   )
 
 test('the article grid shows a link the form just saved, before the host refreshes', async () => {
@@ -1692,7 +1776,10 @@ test("a Save re-sends the form's own earlier write the host has not shown yet", 
   await click('Edit')
   await choose('Queue', 'Support')
   await click('Save')
-  expect(calls[1]).toEqual({ regionId: 'region-west', schedulingQueueId: 'queue-1' })
+  expect(calls[1]).toEqual({
+    regionId: 'region-west',
+    schedulingQueueId: 'queue-1',
+  })
 })
 
 test('a customer Save writes nothing: a customer has no editor here', async () => {
@@ -1770,7 +1857,10 @@ test('a topic the catalog cannot name, dropped by a Save, is recorded as removed
   await click('Edit')
   await choose('Topics', 'Network')
   await click('Save')
-  expect(sortedIds(calls[0]?.topicIds)).toEqual(['topic-billing', 'topic-network'])
+  expect(sortedIds(calls[0]?.topicIds)).toEqual([
+    'topic-billing',
+    'topic-network',
+  ])
   expect(history.map(entry => entry.description).at(-1)).toBe(
     'Changed topics from "Billing, Legacy" to "Billing, Network"'
   )
@@ -1797,7 +1887,9 @@ test('an article title the catalog cannot name, dropped by a Save, is recorded a
   const described = history.map(entry => entry.description)
   expect(described).toContain('Removed knowledge base article: Retired guide')
   expect(described).toContain('Attached knowledge base article: Rotate keys')
-  expect(described).not.toContain('Removed knowledge base article: Reset password')
+  expect(described).not.toContain(
+    'Removed knowledge base article: Reset password'
+  )
 })
 
 // Code review round 14 of goobs-frontend#87: Queue and Status, like Region,
@@ -2002,9 +2094,15 @@ for (const editor of notesEditors) {
     const writes: string[] = []
     const history: HistoryEntry[] = []
     await mount(
-      editor.withNotes(withHistory(props(() => {}), history), (_id, notes) => {
-        writes.push(notes)
-      })
+      editor.withNotes(
+        withHistory(
+          props(() => {}),
+          history
+        ),
+        (_id, notes) => {
+          writes.push(notes)
+        }
+      )
     )
     await click('Edit Note')
     await click('Save Note')
@@ -2156,9 +2254,12 @@ test("a meeting form's prompt is gone after a task switch and return", async () 
 // of the same company, with no editor open to retry from.
 for (const editor of notesEditors) {
   test(`a ${editor.kind}-notes refusal seen before a task switch is gone after it`, async () => {
-    const values = editor.withNotes(props(() => {}), async () => {
-      throw new Error('Notes refused')
-    })
+    const values = editor.withNotes(
+      props(() => {}),
+      async () => {
+        throw new Error('Notes refused')
+      }
+    )
     await mount(values)
     await click('Edit Note')
     typeInto(editor.textarea, 'New note')
@@ -2208,10 +2309,13 @@ test('a comment refused after a task switch comes back with its text and message
   await rerender(values)
   expect(allAlerts()).toContain('Comment refused')
   expect(
-    host!.querySelector<HTMLTextAreaElement>('textarea[placeholder^="Add a"]')?.value
+    host!.querySelector<HTMLTextAreaElement>('textarea[placeholder^="Add a"]')
+      ?.value
   ).toBe('Internal note on the first task')
   // Back in its own section.
-  expect(button('Internal Comments (0)').getAttribute('aria-pressed')).toBe('true')
+  expect(button('Internal Comments (0)').getAttribute('aria-pressed')).toBe(
+    'true'
+  )
 })
 
 test('a comment edit refused after a task switch comes back open with its text and message', async () => {
@@ -2242,7 +2346,9 @@ test('a comment edit refused after a task switch comes back open with its text a
   await rerender(values)
   expect(allAlerts()).toContain('Edit refused')
   expect(
-    host!.querySelector<HTMLTextAreaElement>('textarea[aria-label="Edit comment"]')?.value
+    host!.querySelector<HTMLTextAreaElement>(
+      'textarea[aria-label="Edit comment"]'
+    )?.value
   ).toBe('Edited reply')
 })
 
@@ -2364,7 +2470,9 @@ test('a comment edit refused while another comment is open still says so', async
   // Back on the task, another comment's editor is open when the refusal lands.
   await act(async () => editOf('Reply comment-2').click())
   expect(
-    host!.querySelector<HTMLTextAreaElement>('textarea[aria-label="Edit comment"]')?.value
+    host!.querySelector<HTMLTextAreaElement>(
+      'textarea[aria-label="Edit comment"]'
+    )?.value
   ).toBe('Reply comment-2')
   await act(async () => refuse!(new Error('Edit refused')))
   expect(allAlerts()).toContain('Edit refused')
@@ -2505,7 +2613,11 @@ test('the meeting form is read-only while its write is pending, and closes when 
     )
   )
   expect(controls.length).toBe(9)
-  expect(controls.filter(control => !control.disabled).map(control => control.id || control.name)).toEqual([])
+  expect(
+    controls
+      .filter(control => !control.disabled)
+      .map(control => control.id || control.name)
+  ).toEqual([])
   await act(async () => finish!())
   expect(host!.querySelector('#meeting-title')).toBeNull()
 })
@@ -2620,7 +2732,9 @@ test("a late reschedule never leaves another booking's reschedule", async () => 
   // Read-only while pending, like the schedule form.
   expect(
     Array.from(
-      host!.querySelectorAll<HTMLInputElement>('input[type="date"], input[type="time"]')
+      host!.querySelectorAll<HTMLInputElement>(
+        'input[type="date"], input[type="time"]'
+      )
     ).map(input => input.disabled)
   ).toEqual([true, true])
   await click('Cancel')
@@ -2714,9 +2828,15 @@ test('an internal draft never appears in the public composer', async () => {
   typeInto('textarea[placeholder^="Add a"]', 'Internal only')
   await act(async () => {})
   await click('External Comments (0)')
-  expect(host!.querySelector<HTMLTextAreaElement>('textarea[placeholder^="Add a"]')?.value).toBe('')
+  expect(
+    host!.querySelector<HTMLTextAreaElement>('textarea[placeholder^="Add a"]')
+      ?.value
+  ).toBe('')
   await click('Internal Comments (0)')
-  expect(host!.querySelector<HTMLTextAreaElement>('textarea[placeholder^="Add a"]')?.value).toBe('Internal only')
+  expect(
+    host!.querySelector<HTMLTextAreaElement>('textarea[placeholder^="Add a"]')
+      ?.value
+  ).toBe('Internal only')
 })
 
 test('an internal note refused after a switch to External stays internal', async () => {
@@ -2736,10 +2856,18 @@ test('an internal note refused after a switch to External stays internal', async
   await click('External Comments (0)')
   await act(async () => refuse!(new Error('Note refused')))
   // Shown under External, the message names the section it was for.
-  expect(allAlerts()).toContain('Your internal note was not saved: Note refused')
-  expect(host!.querySelector<HTMLTextAreaElement>('textarea[placeholder^="Add a"]')?.value).toBe('')
+  expect(allAlerts()).toContain(
+    'Your internal note was not saved: Note refused'
+  )
+  expect(
+    host!.querySelector<HTMLTextAreaElement>('textarea[placeholder^="Add a"]')
+      ?.value
+  ).toBe('')
   await click('Internal Comments (0)')
-  expect(host!.querySelector<HTMLTextAreaElement>('textarea[placeholder^="Add a"]')?.value).toBe('Internal only')
+  expect(
+    host!.querySelector<HTMLTextAreaElement>('textarea[placeholder^="Add a"]')
+      ?.value
+  ).toBe('Internal only')
 })
 
 // Each section's draft tracks its own typing: a note typed on while it posts
@@ -2762,7 +2890,10 @@ test('an internal note typed on while it posts keeps the new text', async () => 
   await click('Add Internal Note')
   typeInto('textarea[placeholder^="Add a"]', 'First and more')
   await act(async () => accept!())
-  expect(host!.querySelector<HTMLTextAreaElement>('textarea[placeholder^="Add a"]')?.value).toBe('First and more')
+  expect(
+    host!.querySelector<HTMLTextAreaElement>('textarea[placeholder^="Add a"]')
+      ?.value
+  ).toBe('First and more')
 })
 
 test('a posted internal note clears though the public draft changed meanwhile', async () => {
@@ -2782,9 +2913,15 @@ test('a posted internal note clears though the public draft changed meanwhile', 
   await click('External Comments (0)')
   typeInto('textarea[placeholder^="Add a"]', 'Public draft')
   await act(async () => accept!())
-  expect(host!.querySelector<HTMLTextAreaElement>('textarea[placeholder^="Add a"]')?.value).toBe('Public draft')
+  expect(
+    host!.querySelector<HTMLTextAreaElement>('textarea[placeholder^="Add a"]')
+      ?.value
+  ).toBe('Public draft')
   await click('Internal Comments (0)')
-  expect(host!.querySelector<HTMLTextAreaElement>('textarea[placeholder^="Add a"]')?.value).toBe('')
+  expect(
+    host!.querySelector<HTMLTextAreaElement>('textarea[placeholder^="Add a"]')
+      ?.value
+  ).toBe('')
 })
 
 // Code review round 32 of goobs-frontend#87: a label-only host names a pick
@@ -2873,7 +3010,10 @@ test('a host that shows a write by its shared label has caught up on it', async 
   // while the second is pending; then the second lands.
   await rerender({ ...base, schedulingQueue: 'Support' })
   await act(async () => finish!())
-  expect(calls).toEqual([{ schedulingQueueId: 'q2' }, { schedulingQueueId: 'b1' }])
+  expect(calls).toEqual([
+    { schedulingQueueId: 'q2' },
+    { schedulingQueueId: 'b1' },
+  ])
   expect(sidebarValue('Queue')).toBe('Billing')
 })
 
@@ -2899,7 +3039,10 @@ test('a saved pick between same-named queues can be picked again', async () => {
   await click('Edit')
   await chooseId('Queue', 'q2')
   await click('Save')
-  expect(calls).toEqual([{ schedulingQueueId: 'q2' }, { schedulingQueueId: 'q2' }])
+  expect(calls).toEqual([
+    { schedulingQueueId: 'q2' },
+    { schedulingQueueId: 'q2' },
+  ])
 })
 
 // With an earlier write still waiting for the host, a later pick the host's
@@ -3110,7 +3253,7 @@ test('a blank title or description is refused and the draft is kept', async () =
   expect(alertText()).toContain('A task needs a title.')
   // The refused field itself says so, and stops once it is typed in.
   const invalid = () =>
-    [...host!.querySelectorAll('[aria-invalid="true"]')].length
+    host!.querySelectorAll(':is(input, textarea)[aria-invalid="true"]').length
   expect(invalid()).toBe(1)
   await retype('Title', 'Closed task ')
   expect(invalid()).toBe(0)
