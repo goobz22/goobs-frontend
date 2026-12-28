@@ -150,7 +150,7 @@ const cases: [string, () => Promise<void>][] = [
       await row.waitFor()
       assert.equal(await page.getByText('0', { exact: true }).count(), 0)
       const before = await row.boundingBox()
-      await row.getByRole('checkbox').check({ force: true })
+      await row.locator('td[data-field-name]').first().click()
       await page.getByText('selected', { exact: true }).first().waitFor()
       const after = await row.boundingBox()
       assert.equal(after?.y, before?.y)
