@@ -651,7 +651,7 @@
    two stack and the page scrolls, as the task details view already does. */
 @media (max-width: 767px) {
   .root {
-    flex-direction: column;
+    flex-flow: column nowrap;
     height: auto;
     overflow: visible;
   }

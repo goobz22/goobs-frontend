@@ -151,7 +151,11 @@ const cases: [string, () => Promise<void>][] = [
       assert.equal(await page.getByText('0', { exact: true }).count(), 0)
       const before = await row.boundingBox()
       await row.locator('td[data-field-name]').first().click()
-      await page.getByText('selected', { exact: true }).first().waitFor()
+      await page
+        .getByText('selected', { exact: true })
+        .filter({ visible: true })
+        .first()
+        .waitFor()
       const after = await row.boundingBox()
       assert.equal(after?.y, before?.y)
     },
