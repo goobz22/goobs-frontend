@@ -104,6 +104,8 @@
    -------------------------------------------------------------------------- */
 
 .menu {
+  /* The placer's max-height is the whole budget, border included. */
+  box-sizing: border-box;
   position: fixed;
   background-color: var(--goobs-sacred-surface);
   border: 1px solid var(--goobs-gold-a40);

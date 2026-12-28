@@ -6,7 +6,7 @@ import RichEditor from '../../RichEditor'
 import MarkdownEditor from '../../MarkdownEditor'
 import SimpleEditor from '../../SimpleEditor'
 import Button, { ButtonGroup } from '../../../Button'
-import type { ComplexTextEditorStyles } from '../../theme'
+import type { ComplexTextEditorStyles, EditorFieldAria } from '../../theme'
 import cssStyles from '../../ComplexTextEditor.module.css'
 import { convertValue } from '../../utils/conversion'
 
@@ -23,6 +23,8 @@ interface ComplexToolbarProps {
   ariaLabel?: string | undefined
   /** Id of the visible label element to associate with the editing surface. */
   ariaLabelledBy?: string | undefined
+  /** Required / error state of the field, put on the editing surface itself. */
+  fieldAria?: EditorFieldAria | undefined
   /** Stable id for the currently-rendered editing surface — applied as its `id` so the visible `<label htmlFor>` can target it. */
   editorId?: string | undefined
 }
@@ -43,6 +45,7 @@ const ComplexToolbar: React.FC<ComplexToolbarProps> = ({
   styles,
   ariaLabel,
   ariaLabelledBy,
+  fieldAria,
   editorId,
 }) => {
   // Screen-reader announcement channel for the mode switch. Sighted users see
@@ -88,7 +91,8 @@ const ComplexToolbar: React.FC<ComplexToolbarProps> = ({
               backgroundColor: 'transparent',
               borderColor: 'transparent',
               boxShadow: 'none',
-              padding: '0',
+              // No padding here: the group copies its styles onto each button,
+              // and a zero made the three labels read as one word.
               margin: '0',
             }}
           >
@@ -121,6 +125,7 @@ const ComplexToolbar: React.FC<ComplexToolbarProps> = ({
           minRows={minRows}
           ariaLabel={ariaLabel}
           ariaLabelledBy={ariaLabelledBy}
+          fieldAria={fieldAria}
           editorId={editorId}
           {...(styles ? { styles } : {})}
         />
@@ -133,6 +138,7 @@ const ComplexToolbar: React.FC<ComplexToolbarProps> = ({
           minRows={minRows}
           ariaLabel={ariaLabel}
           ariaLabelledBy={ariaLabelledBy}
+          fieldAria={fieldAria}
           editorId={editorId}
           {...(styles ? { styles } : {})}
         />
@@ -145,6 +151,7 @@ const ComplexToolbar: React.FC<ComplexToolbarProps> = ({
           minRows={minRows}
           ariaLabel={ariaLabel}
           ariaLabelledBy={ariaLabelledBy}
+          fieldAria={fieldAria}
           editorId={editorId}
           {...(styles ? { styles } : {})}
         />

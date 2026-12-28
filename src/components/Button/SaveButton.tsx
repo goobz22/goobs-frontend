@@ -10,7 +10,12 @@
  * `action="save"` + `variant="primary"` and deriving `disabled` from the
  * validity / pending state every save button in the app shares:
  *
- *     <SaveButton valid={form.isValid} pending={form.isSubmitting} onSave={save} />
+ *     <SaveButton
+ *       valid={form.isValid}
+ *       pending={form.isSubmitting}
+ *       outcome={failed ? 'error' : 'success'}
+ *       onSave={save}
+ *     />
  *
  * Behaviour:
  *   - `disabled = !valid || pending` — the button is only clickable when the
@@ -22,7 +27,7 @@
  *   - A polite `role="status"` live region announces the busy lifecycle to
  *     assistive tech (WCAG 4.1.3): `pendingLabel` when a save starts and, when
  *     `pending` returns to `false`, the label for the OUTCOME the caller
- *     reports via the optional `outcome` prop — `completedLabel` only for
+ *     reports via the required `outcome` prop — `completedLabel` only for
  *     `'success'`, `unknownLabel` for an unreported outcome, and `failedLabel`
  *     for `'error'`. `failedLabel` defaults to `''` — a FAILED save must NOT
  *     announce "Save complete", and the failure itself is announced by the
@@ -91,10 +96,12 @@ export interface SaveButtonProps extends Omit<
    * that clears `pending`: `'success'` when the save resolves, `'error'` when
    * it rejects.
    *
-   * `undefined` means "unknown" and is the default: the completion edge then
-   * announces `unknownLabel`. Finishing an attempt cannot imply a saved write.
+   * REQUIRED, so a save button cannot forget to say how its save ended.
+   * `undefined` means "unknown" (no save has ended yet, or its result is not
+   * known) and has to be passed on purpose: the completion edge then announces
+   * `unknownLabel`. Finishing an attempt cannot imply a saved write.
    */
-  outcome?: 'success' | 'error'
+  outcome: 'success' | 'error' | undefined
   /**
    * Neutral end-of-attempt announcement when no outcome is reported. Default
    * `'Save attempt finished'` while `completedLabel` is its default, else `''`:

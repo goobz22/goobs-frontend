@@ -127,6 +127,8 @@
    -------------------------------------------------------------------------- */
 
 .menu {
+  /* The placer's max-height is the whole budget, border included. */
+  box-sizing: border-box;
   position: fixed;
   z-index: 999999;
   max-height: 200px;

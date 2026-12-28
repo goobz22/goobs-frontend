@@ -122,9 +122,7 @@ for (const scenario of [
           createElement(SaveButton, {
             valid: true,
             pending,
-            ...(finished && scenario.outcome !== undefined
-              ? { outcome: scenario.outcome }
-              : {}),
+            outcome: finished ? scenario.outcome : undefined,
             ...(scenario.failedLabel === undefined
               ? {}
               : { failedLabel: scenario.failedLabel }),
@@ -187,7 +185,12 @@ for (const [name, extra, warns] of [
       const render = (pending: boolean) =>
         act(() => {
           root!.render(
-            createElement(SaveButton, { valid: true, pending, ...extra })
+            createElement(SaveButton, {
+              valid: true,
+              pending,
+              outcome: undefined,
+              ...extra,
+            })
           )
         })
       render(false)

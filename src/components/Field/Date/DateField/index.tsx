@@ -5,6 +5,8 @@ import cssStyles from './DateField.module.css'
 import FieldShell, { type FieldStyleOverrides } from '../../Shell'
 import { useFieldBinding } from '../../Shell/useFieldBinding'
 import { fieldIdentity } from '../../Shell/identity'
+import { DATE_INPUT_MAX, useDateInputText } from '../dateInput'
+import { useLatestRef } from '../../../../utils/useLatestRef'
 
 export interface DateFieldProps {
   label?: string
@@ -77,48 +79,19 @@ const DateField: React.FC<DateFieldProps> = ({
   const required = styles?.required || false
   const inputRef = useRef<HTMLInputElement>(null)
 
-  const formatDateForInput = (date: Date | null): string => {
-    if (!date) return ''
-    const d = new Date(date)
-    const year = d.getFullYear()
-    const month = String(d.getMonth() + 1).padStart(2, '0')
-    const day = String(d.getDate()).padStart(2, '0')
-    return `${year}-${month}-${day}`
-  }
-
-  const handleDateChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const dateString = e.target.value
-    if (dateString) {
-      const date = new Date(dateString + 'T00:00:00')
-      onChange(date)
-    } else {
-      onChange(null)
-    }
-  }
+  const { text, change, leave } = useDateInputText(value, onChange)
 
   // Listen for native 'input' events from browser-automation tools that
   // bypass React's synthetic-event system. Without this, agent-driven
   // input doesn't sync into the controlled value.
+  const changeRef = useLatestRef(change)
   useEffect(() => {
     const el = inputRef.current
     if (!el) return
-
-    const handleNativeInput = (e: Event) => {
-      const target = e.target as HTMLInputElement
-      const dateString = target.value
-      if (dateString !== formatDateForInput(value || null)) {
-        if (dateString) {
-          const date = new Date(dateString + 'T00:00:00')
-          onChange(date)
-        } else {
-          onChange(null)
-        }
-      }
-    }
-
+    const handleNativeInput = () => changeRef.current(el.value)
     el.addEventListener('input', handleNativeInput)
     return () => el.removeEventListener('input', handleNativeInput)
-  }, [onChange, value])
+  }, [changeRef])
 
   // DateField-local input style overrides. FieldShell handles layout
   // overrides on the outer wrapper; per-input overrides (height,
@@ -154,9 +127,13 @@ const DateField: React.FC<DateFieldProps> = ({
           {...fieldIdentity(name, dataFieldName)}
           type="date"
           className={cssStyles.input}
-          value={formatDateForInput(value || null)}
-          onChange={handleDateChange}
-          onBlur={bindingOnBlur}
+          max={DATE_INPUT_MAX}
+          value={text}
+          onChange={e => change(e.target.value)}
+          onBlur={() => {
+            leave()
+            bindingOnBlur?.()
+          }}
           disabled={disabled}
           required={required}
           style={

@@ -45,6 +45,7 @@ import {
 } from './useWriteBoundary'
 import { refusalMessage } from '../../../../utils/refusalMessage'
 import { useLatestRef } from '../../../../utils/useLatestRef'
+import { memberName, sameSpacing } from '../../utils/memberName'
 import cssStyles from './ShowTask.module.css'
 
 /**
@@ -75,6 +76,10 @@ const activateOnKey = (handler: () => void) => (event: React.KeyboardEvent) => {
  * goobs-frontend#87). Pinned by scripts/__tests__/task-edit-payload-type.test.ts.
  */
 export type InlineShowTaskEdit = {
+  /** Trimmed, and never empty: a blank title is refused in the form. */
+  title?: string
+  /** Trimmed, and never empty: a blank description is refused in the form. */
+  description?: string
   statusId?: string
   /** Omitted when only the parent changed. An empty string is an explicit clear. */
   substatusId?: string
@@ -162,13 +167,13 @@ export interface InlineShowTaskProps {
    * only the keys this write is about, and the host must keep the stored
    * value of every key it leaves out (never blank it). A sidebar Save sends
    * the fields the user changed, plus each one holding this form's own write
-   * the host has not shown yet (`statusId`/`substatusId`,
+   * the host has not shown yet (`title`, `description`,
+   * `statusId`/`substatusId`,
    * `schedulingQueueId`, `regionId`, `teamMemberId` with `teamMember` (the
    * name, left out when the list cannot name the id), `nextActionDate`,
    * `topicIds`, `articleIds`); a knowledge-base link sends `{ articleIds }`;
-   * the resolution save sends the four `resolution*` fields. Title and
-   * description have no editor here and are never sent, and a sidebar Save
-   * with nothing changed makes no call at all. Resolve when the
+   * the resolution save sends the four `resolution*` fields. A Save with
+   * nothing changed makes no call at all. Resolve when the
    * write is saved; reject (or throw) to refuse it, and the form keeps the
    * draft and shows the error.
    */
@@ -587,6 +592,10 @@ const sameResolution = (a: ResolutionValues, b: ResolutionValues) =>
 
 const AMBIGUOUS_ARTICLE_LINKS =
   "This task's knowledge-base articles are named by a title that matches more than one article, so its links cannot be changed here."
+/** A long text cut to one line of case history. */
+const summary = (text: string) =>
+  text.substring(0, 100) + (text.length > 100 ? '...' : '')
+
 /**
  * The host labels a write of a label-built list drops: those that name no
  * catalog row (a deleted or renamed one), which the list leaves out. None when
@@ -604,6 +613,10 @@ const droppedLabels = (
   sends && !own && !storedIds?.length
     ? labels.filter(label => !names.includes(label))
     : []
+
+// The create form requires both, so an edit cannot blank them.
+const BLANK_TITLE = 'A task needs a title.'
+const BLANK_DESCRIPTION = 'A task needs a description.'
 
 // The sidebar Save's refusals for a list built from a label that names
 // several catalog rows (see listNamedAmbiguously).
@@ -647,18 +660,6 @@ const RESOLUTION_RECURRING: DropdownOption[] = [
   { value: 'Related to Previous Case', _id: 'related' },
   { value: 'Unknown', _id: 'unknown' },
 ]
-/** `text` with its spacing normalized: trimmed, each run of space one space. */
-const sameSpacing = (text: string) => text.trim().replace(/\s+/g, ' ')
-
-/**
- * A member's shown name; either part may be missing (both are optional).
- * Spacing is normalized, so a host label built as `${first} ${last}` ("Sam "
- * for a member with no last name) still names its member (code review round
- * 27 of goobs-frontend#87).
- */
-const memberName = (member: RawEmployee) =>
-  sameSpacing([member.firstName, member.lastName].filter(Boolean).join(' '))
-
 /**
  * A comment post or edit refused after the user left its task: the task
  * switch reset the draft, and the refusal has no editor to show in. Kept per
@@ -931,9 +932,8 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
   // One draft per section: text typed as an internal note never sits in the
   // public composer, where one Send posted it to the customer (code review
   // round 30 of goobs-frontend#87; the base branch shared one draft too).
-  const [commentDrafts, setCommentDrafts] = useState<
-    Readonly<Record<CommentSection, string>>
-  >(NO_COMMENT_DRAFTS)
+  const [commentDrafts, setCommentDrafts] =
+    useState<Readonly<Record<CommentSection, string>>>(NO_COMMENT_DRAFTS)
   const setCommentDraft = (section: CommentSection, text: string) =>
     setCommentDrafts(drafts => ({ ...drafts, [section]: text }))
   const [editingCommentId, setEditingCommentId] = useState<string | null>(null)
@@ -1157,7 +1157,16 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     sameIds,
     JSON.stringify([storedArticleIds, knowledgebaseArticles])
   )
+  const titleField = useEditableField(taskTitle, taskId)
+  const descriptionField = useEditableField(description, taskId)
+  // Trimmed, as the create form saves them. Only spaces added is no change.
+  const editedText = (field: typeof titleField) => {
+    const text = field.value.trim()
+    return field.dirty && text !== field.stored.trim() ? text : undefined
+  }
   const editFields = [
+    titleField,
+    descriptionField,
     statusField,
     queueField,
     regionField,
@@ -1246,6 +1255,8 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
       knowledgebaseArticleOptions.map(a => a.articleTitle)
     )
   type TaskFieldValues = {
+    title: string
+    description: string
     status: TaskStatusSelection
     queueId: string
     regionId: string
@@ -1269,6 +1280,10 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
       field: { ownWrite: boolean }
     ) => changed[key] === true || field.ownWrite
     return {
+      ...(writable('title', titleField) ? { title: values.title } : {}),
+      ...(writable('description', descriptionField)
+        ? { description: values.description }
+        : {}),
       ...(writable('status', statusField)
         ? {
             statusId: values.status.statusId,
@@ -1747,7 +1762,15 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     if (!canWriteTask) return
     // The exact values this Save sends. On success these, and nothing typed
     // later, become the stored values (the editors are read-only meanwhile).
+    const newTitle = editedText(titleField)
+    const newDescription = editedText(descriptionField)
+    if (newTitle === '' || newDescription === '') {
+      editWrite.setError(newTitle === '' ? BLANK_TITLE : BLANK_DESCRIPTION)
+      return
+    }
     const sent: TaskFieldValues = {
+      title: newTitle ?? titleField.stored,
+      description: newDescription ?? descriptionField.stored,
       status: statusField.value,
       queueId: queueField.value,
       regionId: regionField.value,
@@ -1760,6 +1783,8 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     // an untouched field keeps following the host (and one left out of the
     // write as a guess must not be shown as saved either).
     const changed = {
+      title: newTitle !== undefined,
+      description: newDescription !== undefined,
       status: statusField.dirty,
       queueId: queueField.dirty,
       regionId: regionField.dirty,
@@ -1792,6 +1817,8 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     // host refresh that lands mid-write, so a change made elsewhere is not
     // logged as this user's and an optimistic host does not hide theirs.
     const was = {
+      title: titleField.stored,
+      description: descriptionField.stored,
       status: statusField.stored,
       queueId: queueField.stored,
       regionId: regionField.stored,
@@ -1811,6 +1838,8 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     // The host's values as this write starts: a newer host value wins over
     // what this write sent (useEditableField's commit).
     const since = {
+      title: titleField.writeStart,
+      description: descriptionField.writeStart,
       status: statusField.writeStart,
       queueId: queueField.writeStart,
       regionId: regionField.writeStart,
@@ -1841,6 +1870,11 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
       () => onEdit(payload),
       context => {
         if (context.current) setIsEditMode(false)
+        if (changed.title) titleField.commit(sent.title, { since: since.title })
+        if (changed.description)
+          descriptionField.commit(sent.description, {
+            since: since.description,
+          })
         if (changed.status)
           statusField.commit(sent.status, { since: since.status })
         if (changed.queueId)
@@ -1880,6 +1914,26 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
             : id
               ? (label(id) ?? hostLabel)
               : hostLabel || 'None'
+
+        if (changed.title)
+          logCaseUpdate(
+            context.report,
+            'field_update',
+            `Changed title from "${was.title}" to "${sent.title}"`,
+            'title',
+            was.title,
+            sent.title
+          )
+
+        if (changed.description)
+          logCaseUpdate(
+            context.report,
+            'field_update',
+            'Updated the description',
+            'description',
+            summary(was.description) || 'None',
+            summary(sent.description)
+          )
 
         if (sent.status.statusId !== was.status.statusId) {
           const oldStatus = wasLabel(
@@ -1959,7 +2013,8 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
         if (sent.teamMemberId !== was.teamMemberId) {
           const memberLabel = (id: string, hostLabel: string, own: boolean) =>
             id
-              ? (teamMemberLabel(id) ?? (own ? 'Unknown' : hostLabel || 'Unknown'))
+              ? (teamMemberLabel(id) ??
+                (own ? 'Unknown' : hostLabel || 'Unknown'))
               : own || !hostLabel
                 ? 'Unassigned'
                 : hostLabel
@@ -2154,9 +2209,14 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                   // (code review round 20 of goobs-frontend#87: it kept an
                   // empty child, which Save wrote over the stored one). The
                   // Dropdown reports no pick of the option already selected.
-                  const storedChild = value === statusField.stored.statusId
-                    ? statusField.stored.substatusId : undefined
-                  statusField.set({ statusId: value, substatusId: value === '' ? '' : storedChild })
+                  const storedChild =
+                    value === statusField.stored.statusId
+                      ? statusField.stored.substatusId
+                      : undefined
+                  statusField.set({
+                    statusId: value,
+                    substatusId: value === '' ? '' : storedChild,
+                  })
                 }}
                 styles={{
                   theme: styles?.theme || 'light',
@@ -2407,9 +2467,6 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
   )
 
   const renderDetailsTab = () => {
-    const notesSummary = (notes: string) =>
-      notes.substring(0, 100) + (notes.length > 100 ? '...' : '')
-
     // Saves company notes (updates the company record, NOT task comments).
     // The editor closes and history is logged only once the write succeeds.
     const handleSaveCompanyNotes = async () => {
@@ -2437,7 +2494,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
             `Updated company internal notes`,
             'companyInternalNotes',
             previous || '(empty)',
-            notesSummary(next)
+            summary(next)
           )
         }
       )
@@ -2468,7 +2525,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
             `Updated customer internal notes`,
             'customerInternalNotes',
             previous || '(empty)',
-            notesSummary(next)
+            summary(next)
           )
         }
       )
@@ -2512,15 +2569,52 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
               Details
             </div>
 
-            <div className={cssStyles.fieldRow}>
-              <div className={cssStyles.fieldLabel}>Title</div>
-              <div className={cssStyles.fieldValue}>{taskTitle}</div>
-            </div>
+            {isEditMode && canEditCompanyFields ? (
+              <>
+                <div className={cssStyles.editFieldWrap}>
+                  <TextField
+                    label="Title"
+                    value={titleField.value}
+                    onChange={value => titleField.set(value)}
+                    styles={{
+                      theme: styles?.theme || 'light',
+                      required: true,
+                      disabled: editWrite.pending,
+                    }}
+                  />
+                </div>
+                <div className={cssStyles.editFieldWrap}>
+                  <TextField
+                    label="Description"
+                    multiline
+                    minRows={6}
+                    value={descriptionField.value}
+                    onChange={value => descriptionField.set(value)}
+                    styles={{
+                      theme: styles?.theme || 'light',
+                      required: true,
+                      disabled: editWrite.pending,
+                    }}
+                  />
+                </div>
+              </>
+            ) : (
+              <>
+                <div className={cssStyles.fieldRow}>
+                  <div className={cssStyles.fieldLabel}>Title</div>
+                  <div className={cssStyles.fieldValue}>
+                    {titleField.stored}
+                  </div>
+                </div>
 
-            <div className={cssStyles.fieldRow}>
-              <div className={cssStyles.fieldLabel}>Description</div>
-              <div className={cssStyles.fieldValue}>{description}</div>
-            </div>
+                <div className={cssStyles.fieldRow}>
+                  <div className={cssStyles.fieldLabel}>Description</div>
+                  <div className={cssStyles.fieldValue}>
+                    {descriptionField.stored}
+                  </div>
+                </div>
+              </>
+            )}
 
             {shownTopics.length > 0 && (
               <div className={cssStyles.fieldRow}>
@@ -2798,7 +2892,9 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
         const message = refusalMessage(error, 'Reply could not be saved')
         if (commentTask.current !== forTask) {
           // The user left the task: kept for their return.
-          keepLateCommentRefusal(forTask, { edit: { commentId, text, message } })
+          keepLateCommentRefusal(forTask, {
+            edit: { commentId, text, message },
+          })
         } else if (
           taskVisit.current !== visit &&
           editingCommentIdRef.current === null
@@ -3320,7 +3416,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
 
   // Meeting form reset helper
   const resetMeetingForm = () => {
-    setMeetingTitle(`Meeting: ${taskTitle}`)
+    setMeetingTitle(`Meeting: ${titleField.stored}`)
     setMeetingAttendeeName('')
     setMeetingAttendeeEmail('')
     setMeetingDate(null)
@@ -4063,10 +4159,10 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 value={rescheduleDate}
                 onChange={date => setRescheduleDate(date)}
                 styles={{
-                theme: 'sacred',
-                marginBottom: '0',
-                disabled: meetingWrite.pending,
-              }}
+                  theme: 'sacred',
+                  marginBottom: '0',
+                  disabled: meetingWrite.pending,
+                }}
               />
               <TimeField
                 label="New Time *"
@@ -4087,10 +4183,10 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                   { value: '120', _id: '120' },
                 ]}
                 styles={{
-                theme: 'sacred',
-                marginBottom: '0',
-                disabled: meetingWrite.pending,
-              }}
+                  theme: 'sacred',
+                  marginBottom: '0',
+                  disabled: meetingWrite.pending,
+                }}
               />
             </div>
           </div>
@@ -4296,7 +4392,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
               <button
                 data-action="add"
                 onClick={() => {
-                  setMeetingTitle(`Meeting: ${taskTitle}`)
+                  setMeetingTitle(`Meeting: ${titleField.stored}`)
                   goToSchedulingView('form')
                 }}
                 className={cx(

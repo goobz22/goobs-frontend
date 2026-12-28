@@ -647,6 +647,42 @@
    REDUCED MOTION (WCAG 2.3.3) — drop the tab/card/button transitions for
    users who ask their OS for less motion.
    -------------------------------------------------------------------------- */
+/* Phone: the sidebar's fixed 280px left the form no room beside it, so the
+   two stack and the page scrolls, as the task details view already does. */
+@media (max-width: 767px) {
+  .root {
+    flex-direction: column;
+    height: auto;
+    overflow: visible;
+  }
+
+  .sidebar {
+    width: 100%;
+    box-sizing: border-box;
+    overflow: visible;
+    border-inline-end: 0;
+    border-bottom: 1px solid var(--at-border);
+  }
+
+  .mainContent {
+    flex: none;
+    width: 100%;
+    overflow: visible;
+  }
+
+  .tabsContainer {
+    flex-wrap: wrap;
+  }
+
+  .contentArea {
+    padding: 1rem;
+  }
+
+  .twoColumnGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .tab,
   .articleCard,

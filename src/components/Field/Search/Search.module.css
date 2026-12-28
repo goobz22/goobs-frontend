@@ -141,6 +141,11 @@
    silently reduced below the proven value. The hint stays visibly lighter
    than entered text (which uses --search-text-color/--field-text).
    -------------------------------------------------------------------------- */
+/* A hint longer than its field ends in an ellipsis, never in half a letter. */
+.input:placeholder-shown {
+  text-overflow: ellipsis;
+}
+
 .input::placeholder {
   color: var(--goobs-sacred-text-muted);
   opacity: 1;

@@ -9,11 +9,7 @@ import FieldShell, {
   useTypeahead,
 } from '../../Shell'
 import { useFieldBinding } from '../../Shell/useFieldBinding'
-import {
-  heldOptionId,
-  resolveOptionId,
-  resolveOptionValue,
-} from '../optionId'
+import { heldOptionId, resolveOptionId, resolveOptionValue } from '../optionId'
 
 export interface DropdownOption {
   value: string | number
@@ -51,7 +47,7 @@ export interface DropdownProps {
   showIdColumns?: boolean
   helperText?: string
   /** Error message rendered below the trigger; sets aria-invalid. */
-  error?: string | boolean
+  error?: string | boolean | undefined
   /** Stable test selector — emitted as `data-field` on the wrapper. */
   dataField?: string
   /** Stable test selector — emitted as `data-field-name` on the wrapper. */

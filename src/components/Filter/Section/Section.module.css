@@ -139,6 +139,15 @@
    REDUCED MOTION (WCAG 2.3.3) — drop the chevron spin transition for users
    who have asked the OS to minimise motion.
    -------------------------------------------------------------------------- */
+/* Phone: a filter's search hint is drawn a little smaller, so the usual ones
+   fit. Only the hint: what a person types keeps its size. */
+@media (max-width: 480px) {
+  .searchCell input::placeholder {
+    font-size: 0.75em;
+    letter-spacing: 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .chevron {
     transition: none;

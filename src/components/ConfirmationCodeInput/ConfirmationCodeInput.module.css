@@ -307,8 +307,13 @@
   width: 1.25rem;
   height: 1.25rem;
   border-radius: 50%;
-  background-color: var(--cci-status-bg);
+  /* No verdict yet: no colour, so nothing reads as an error before it is one. */
+  background-color: transparent;
   transition: var(--cci-transition);
+}
+
+.statusIndicator[data-valid='false'] {
+  background-color: var(--cci-status-bg);
 }
 
 .statusIndicator[data-valid='true'] {

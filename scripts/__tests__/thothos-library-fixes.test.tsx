@@ -1,0 +1,248 @@
+/**
+ * Faults ThothOS had to work around, fixed in the library: the half-typed year
+ * of a date field, the "0 select" of a table with nothing selected, "Code is
+ * invalid" before a code is typed, the phone card's expand button outside a
+ * gridcell, and a column resize that ignored touch (ThothOS #5101, #1722,
+ * #4202). How they look on a phone is in scripts/test-phone-layout.ts.
+ */
+import { afterAll, afterEach, expect, test } from 'bun:test'
+import { GlobalRegistrator } from '@happy-dom/global-registrator'
+import { unregisterDom } from './dom'
+GlobalRegistrator.register()
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+const { act, createElement, useState } = await import('react')
+const { createRoot } = await import('react-dom/client')
+const { default: DateField } =
+  await import('../../src/components/Field/Date/DateField')
+const { default: ManageRow } =
+  await import('../../src/components/DataGrid/ManageRow')
+const { default: ConfirmationCodeInputs } =
+  await import('../../src/components/ConfirmationCodeInput')
+const { default: DataGrid } = await import('../../src/components/DataGrid')
+const { useColumnResize } =
+  await import('../../src/components/DataGrid/utils/useColumnResize')
+import type { ReactElement } from 'react'
+import type { ColumnDef } from '../../src/components/DataGrid/types'
+
+let host: HTMLDivElement | undefined
+let root: ReturnType<typeof createRoot> | undefined
+afterEach(() => {
+  if (root) act(() => root!.unmount())
+  host?.remove()
+  root = undefined
+  host = undefined
+})
+afterAll(unregisterDom)
+
+async function mount(element: ReactElement): Promise<HTMLDivElement> {
+  host ??= document.body.appendChild(document.createElement('div'))
+  root ??= createRoot(host)
+  await act(async () => root!.render(element))
+  return host
+}
+function find<T extends Element>(selector: string): T {
+  const found = host!.querySelector<T>(selector)
+  if (!found) throw new Error('Expected ' + selector)
+  return found
+}
+
+/** What a browser does for each keystroke: set the value, fire `input`. */
+async function typeInto(input: HTMLInputElement, value: string) {
+  const setter = Object.getOwnPropertyDescriptor(
+    HTMLInputElement.prototype,
+    'value'
+  )!.set!
+  await act(async () => {
+    setter.call(input, value)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+}
+
+test('a year typed digit by digit stays in the date field and is reported once', async () => {
+  const reported: (Date | null)[] = []
+  const Harness = () => {
+    const [value, setValue] = useState<Date | null>(new Date(2025, 11, 10))
+    return createElement(DateField, {
+      label: 'Due date',
+      value,
+      onChange: (date: Date | null) => {
+        reported.push(date)
+        setValue(date)
+      },
+    })
+  }
+  await mount(createElement(Harness))
+  const input = find<HTMLInputElement>('input[type="date"]')
+  expect(input.value).toBe('2025-12-10')
+  expect(input.max).toBe('9999-12-31')
+  for (const partial of ['0002-12-10', '0020-12-10', '0202-12-10']) {
+    await typeInto(input, partial)
+    expect(input.value).toBe(partial)
+  }
+  expect(reported).toEqual([])
+  await typeInto(input, '2026-12-10')
+  expect(reported).toEqual([new Date(2026, 11, 10)])
+  expect(input.value).toBe('2026-12-10')
+})
+
+test('a date field left with an unfinished year shows the stored date again', async () => {
+  await mount(
+    createElement(DateField, {
+      label: 'Due date',
+      value: new Date(2025, 11, 10),
+      onChange: () => {},
+    })
+  )
+  const input = find<HTMLInputElement>('input[type="date"]')
+  await typeInto(input, '0020-12-10')
+  await act(async () => {
+    input.dispatchEvent(new FocusEvent('focusout', { bubbles: true }))
+  })
+  expect(input.value).toBe('2025-12-10')
+})
+
+test('clearing a date field reports no date', async () => {
+  const reported: (Date | null)[] = []
+  await mount(
+    createElement(DateField, {
+      label: 'Due date',
+      value: new Date(2025, 11, 10),
+      onChange: (date: Date | null) => {
+        reported.push(date)
+      },
+    })
+  )
+  await typeInto(find('input[type="date"]'), '')
+  expect(reported).toEqual([null])
+})
+
+const toolbar = (selectedRows: string[], onAdd?: () => void) =>
+  createElement(ManageRow, {
+    selectedRows,
+    handleClose: () => {},
+    onDelete: () => {},
+    ...(onAdd && { onAdd }),
+  } as React.ComponentProps<typeof ManageRow>)
+
+test('a table with nothing selected shows Add and no count', async () => {
+  await mount(toolbar([], () => {}))
+  const bar = find('[data-grid-managerow]')
+  expect(bar.textContent?.trim()).toBe('Add')
+  expect(bar.getAttribute('data-empty')).toBeNull()
+})
+
+test('a table with nothing selected and no Add shows no toolbar', async () => {
+  await mount(toolbar([]))
+  const bar = find('[data-grid-managerow]')
+  expect(bar.textContent).toBe('')
+  expect(bar.getAttribute('data-empty')).toBe('true')
+  await mount(toolbar(['a', 'b']))
+  expect(bar.textContent).toBe('2selected')
+  expect(bar.getAttribute('data-empty')).toBeNull()
+})
+
+const code = (value: string, isValid?: boolean) =>
+  createElement(ConfirmationCodeInputs, {
+    isValid,
+    value,
+    codeLength: 6,
+    onChange: () => {},
+    onDisableVerification: () => {},
+  })
+const verdict = () => find('[role="group"] [role="status"]')
+
+test('a code still being typed is not called invalid', async () => {
+  await mount(code('', false))
+  expect(verdict().textContent).toBe('')
+  expect(verdict().getAttribute('data-valid')).toBeNull()
+  await mount(code('12345', false))
+  expect(verdict().textContent).toBe('')
+  // Complete, but the caller has not checked it.
+  await mount(code('123456'))
+  expect(verdict().textContent).toBe('')
+  await mount(code('123456', false))
+  expect(verdict().textContent).toBe('Code is invalid')
+  await mount(code('123456', true))
+  expect(verdict().textContent).toBe('Code is valid')
+})
+
+test('every control of a phone table card sits in a gridcell', async () => {
+  const columns: ColumnDef[] = Array.from({ length: 7 }, (_, index) => ({
+    field: `f${index}`,
+    headerName: `Field ${index}`,
+  }))
+  const matchMedia = window.matchMedia.bind(window)
+  window.matchMedia = query =>
+    Object.assign(matchMedia(query), { matches: /max-width/.test(query) })
+  try {
+    await mount(
+      createElement(DataGrid, {
+        columns,
+        rows: [
+          Object.fromEntries([
+            ['_id', 'r1'],
+            ...columns.map(({ field }) => [field, field + ' value']),
+          ]) as { _id: string },
+        ],
+      } as unknown as React.ComponentProps<typeof DataGrid>)
+    )
+    const card = find('[role="row"][data-row-id], [role="row"]')
+    const buttons = [...card.querySelectorAll('button')]
+    expect(buttons.map(button => button.dataset['action'])).toContain('toggle')
+    expect(
+      buttons.filter(button => !button.closest('[role="gridcell"]'))
+    ).toEqual([])
+  } finally {
+    window.matchMedia = matchMedia
+  }
+})
+
+test('one finger resizes a column; a second one does not steer it', async () => {
+  const widths: [string, number][] = []
+  const columns: ColumnDef[] = [
+    { field: 'name', headerName: 'Name', width: 200, computedWidth: 200 },
+  ]
+  const Harness = () => {
+    const { updatedColumns, getResizeHandleProps } = useColumnResize({
+      columns,
+      onColumnResize: (field, width) => {
+        widths.push([field, width])
+      },
+    })
+    return createElement(
+      'div',
+      null,
+      createElement('div', {
+        ...getResizeHandleProps('name'),
+        id: 'handle',
+      }),
+      createElement('output', null, String(updatedColumns[0]?.width))
+    )
+  }
+  await mount(createElement(Harness))
+  const pointer = async (
+    target: EventTarget,
+    type: string,
+    pointerId: number,
+    clientX: number
+  ) =>
+    act(async () => {
+      target.dispatchEvent(
+        new PointerEvent(type, {
+          bubbles: true,
+          pointerId,
+          clientX,
+          pointerType: 'touch',
+        })
+      )
+    })
+  await pointer(find('#handle'), 'pointerdown', 7, 100)
+  await pointer(document, 'pointermove', 8, 400)
+  expect(find('output').textContent).toBe('200')
+  await pointer(document, 'pointermove', 7, 140)
+  expect(find('output').textContent).toBe('240')
+  await pointer(document, 'pointerup', 8, 400)
+  expect(widths).toEqual([])
+  await pointer(document, 'pointerup', 7, 140)
+  expect(widths).toEqual([['name', 240]])
+})

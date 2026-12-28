@@ -6,8 +6,8 @@
  * the resolution save its four fields. The payload was typed `any`, so a host
  * that built a full update from it (`updateTask({ title: data.title, ... })`)
  * compiled, and blanked every field a write left out (code review round 20).
- * Typed, every key is optional and only the keys the form sends exist: reading
- * `data.title` no longer compiles, and a host must keep what a key leaves out.
+ * Typed, every key is optional and only the keys the form sends exist: a host
+ * cannot treat `data.title` as always there, and must keep what is left out.
  *
  * The assertions are TYPE-level: `bun run typecheck` (tsconfig.scripts.json)
  * fails if the payload is `any` again, gains or loses a key, or a key stops
@@ -28,6 +28,8 @@ type DetailEdit = Parameters<InlineShowTaskProps['onEdit']>[0]
 type BoardEdit = Parameters<ProjectBoardProps['onEdit']>[0]
 
 type SentKeys =
+  | 'title'
+  | 'description'
   | 'statusId'
   | 'substatusId'
   | 'schedulingQueueId'

@@ -131,7 +131,18 @@
   font-size: var(--goobs-text-md);
   transition: var(--goobs-transition-slow);
   white-space: nowrap;
-  min-width: fit-content;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* A label longer than the row ends in an ellipsis instead of widening it. */
+.summary > * {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .summary[data-menu='true'] {

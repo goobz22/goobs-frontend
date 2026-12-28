@@ -361,10 +361,12 @@ test('an asynchronous case-history rejection is reported, never left unhandled',
 // Internal notes editors (company and customer records) share the task
 // write boundary: awaited, single-flight, refusal kept with the draft.
 function typeInto(selector: string, text: string) {
-  const area = host!.querySelector<HTMLTextAreaElement>(selector)
-  if (!area) throw new Error('Expected textarea: ' + selector)
+  const area = host!.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+    selector
+  )
+  if (!area) throw new Error('Expected text field: ' + selector)
   const setValue = Object.getOwnPropertyDescriptor(
-    HTMLTextAreaElement.prototype,
+    Object.getPrototypeOf(area),
     'value'
   )!.set!
   // Inside act, so the editor's state update lands before the next assertion
@@ -3005,4 +3007,97 @@ test('a stale sub-status is not offered under another parent', async () => {
   await clickElement(editControl('Substatus'))
   expect(offered).not.toContain('Gone')
   expect(offered).toContain('Ready')
+})
+
+// Title and description are task fields like the rest (ThothOS #5174).
+const detailText = (label: 'Title' | 'Description') => {
+  const field = Array.from(host!.querySelectorAll('label'))
+    .find(node => node.textContent?.startsWith(label))
+    ?.getAttribute('for')
+  if (!field) throw new Error('Expected a field labelled ' + label)
+  return `[id="${field}"]`
+}
+async function retype(label: 'Title' | 'Description', text: string) {
+  typeInto(detailText(label), text)
+  await act(async () => {})
+}
+
+test('staff edit the title and description; only those are written, trimmed, and shown', async () => {
+  const calls: unknown[] = []
+  const history: unknown[] = []
+  await mount({
+    ...props(value => {
+      calls.push(value)
+    }),
+    onCaseUpdate: (_taskId: string, update: unknown) => {
+      history.push(update)
+    },
+  })
+  await click('Edit')
+  await retype('Title', '  Printer offline ')
+  await retype('Description', 'It stopped at noon.\nThe light is red.')
+  await click('Save')
+  expect(calls).toEqual([
+    {
+      title: 'Printer offline',
+      description: 'It stopped at noon.\nThe light is red.',
+    },
+  ])
+  // Shown at once, before the host has refreshed its props.
+  expect(host!.textContent).toContain('Printer offline')
+  expect(host!.textContent).not.toContain('Retained description')
+  expect(history).toEqual([
+    {
+      updateType: 'field_update',
+      description: 'Changed title from "Closed task" to "Printer offline"',
+      fieldChanged: 'title',
+      oldValue: 'Closed task',
+      newValue: 'Printer offline',
+    },
+    {
+      updateType: 'field_update',
+      description: 'Updated the description',
+      fieldChanged: 'description',
+      oldValue: 'Retained description',
+      newValue: 'It stopped at noon.\nThe light is red.',
+    },
+  ])
+})
+
+test('a blank title or description is refused and the draft is kept', async () => {
+  const calls: unknown[] = []
+  await mount(
+    props(value => {
+      calls.push(value)
+    })
+  )
+  await click('Edit')
+  await retype('Title', '   ')
+  await click('Save')
+  expect(alertText()).toContain('A task needs a title.')
+  await retype('Title', 'Closed task ')
+  await retype('Description', '')
+  await click('Save')
+  expect(alertText()).toContain('A task needs a description.')
+  expect(calls).toEqual([])
+  // Spaces alone are no change: with the description back, nothing is written.
+  await retype('Description', 'Retained description')
+  await click('Save')
+  expect(calls).toEqual([])
+  expect(button('Edit')).toBeTruthy()
+})
+
+test('Cancel drops an edited title', async () => {
+  await mount(props(() => {}))
+  await click('Edit')
+  await retype('Title', 'Something else')
+  await click('Cancel')
+  expect(host!.textContent).toContain('Closed task')
+  expect(host!.textContent).not.toContain('Something else')
+})
+
+test('a customer gets no title or description editor', async () => {
+  await mount({ ...props(() => {}), variant: 'customer' })
+  if (host!.querySelector('[data-action="edit"]')) await click('Edit')
+  expect(() => detailText('Title')).toThrow()
 })

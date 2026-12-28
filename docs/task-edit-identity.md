@@ -24,8 +24,10 @@ library tests.
   that fills a left-out key from a lagging copy would undo it)
   (`fieldsForWrite`). An untouched field is never written: neither a value
   the props have not refreshed, which would undo a change made elsewhere, nor
-  a guess from labels. Title and description have no editor here and are
-  never sent. A Save with nothing to write makes no write at all (an empty
+  a guess from labels. Title and description are edited in the Details tab
+  beside the sidebar fields, by staff only, and are sent trimmed; blanking
+  either is refused with its draft kept, and spaces alone are no change.
+  A Save with nothing to write makes no write at all (an empty
   payload would still reach a host, as `{ _id }` on the board), so a
   customer's Save writes nothing. The Resolution and notes Saves follow the
   same rule: unchanged, they close the editor with no write and no history

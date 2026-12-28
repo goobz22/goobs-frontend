@@ -10,6 +10,7 @@ import {
   buildToolbarOverrideStyle,
   buildTransitionOverride,
   type ComplexTextEditorStyles,
+  type EditorFieldAria,
 } from '../theme'
 import cssStyles from '../ComplexTextEditor.module.css'
 import { sanitizeHtml } from '../utils/conversion'
@@ -35,6 +36,8 @@ export interface RichTextEditorProps {
   ariaLabel?: string | undefined
   /** Id of the visible label element to associate with the editable surface. */
   ariaLabelledBy?: string | undefined
+  /** Required / error state of the field, put on the editing surface itself. */
+  fieldAria?: EditorFieldAria | undefined
   /** Stable id for this editing surface — the visible `<label htmlFor>` targets it so clicking the label associates with the editor. */
   editorId?: string | undefined
 }
@@ -46,6 +49,7 @@ function RichTextEditor({
   styles: editorStyles,
   ariaLabel,
   ariaLabelledBy,
+  fieldAria,
   editorId,
 }: RichTextEditorProps) {
   const accordion = editorStyles?.accordionMode || false
@@ -282,6 +286,7 @@ function RichTextEditor({
           role="textbox"
           aria-multiline="true"
           {...(editorId && { id: editorId })}
+          {...fieldAria}
           {...(ariaLabelledBy
             ? { 'aria-labelledby': ariaLabelledBy }
             : ariaLabel

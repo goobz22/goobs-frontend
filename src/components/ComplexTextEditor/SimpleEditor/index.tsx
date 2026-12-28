@@ -2,7 +2,7 @@
 
 'use client'
 import React, { useRef, useEffect } from 'react'
-import type { ComplexTextEditorStyles } from '../theme'
+import type { ComplexTextEditorStyles, EditorFieldAria } from '../theme'
 import cssStyles from '../ComplexTextEditor.module.css'
 
 type SimpleEditorProps = {
@@ -15,6 +15,8 @@ type SimpleEditorProps = {
   ariaLabel?: string | undefined
   /** Id of the visible label element to associate with the textarea. */
   ariaLabelledBy?: string | undefined
+  /** Required / error state of the field, put on the editing surface itself. */
+  fieldAria?: EditorFieldAria | undefined
   /** Stable id for this editing surface — the visible `<label htmlFor>` targets it so clicking the label focuses the textarea. */
   editorId?: string | undefined
 }
@@ -27,6 +29,7 @@ const SimpleEditor: React.FC<SimpleEditorProps> = ({
   styles,
   ariaLabel,
   ariaLabelledBy,
+  fieldAria,
   editorId,
 }) => {
   const textareaRef = useRef<HTMLTextAreaElement>(null)
@@ -65,6 +68,7 @@ const SimpleEditor: React.FC<SimpleEditorProps> = ({
       className={cssStyles.simpleTextarea}
       data-theme={styles?.theme || 'light'}
       {...(editorId && { id: editorId })}
+      {...fieldAria}
       {...(ariaLabelledBy
         ? { 'aria-labelledby': ariaLabelledBy }
         : ariaLabel

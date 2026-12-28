@@ -18,6 +18,7 @@ interface ColumnHeaderRowProps {
   handleHeaderCheckboxChange: React.ChangeEventHandler<HTMLInputElement>
   columns: ColumnDef[]
   getResizeHandleProps: (columnField: string) => {
+    onPointerDown: (e: React.PointerEvent) => void
     onMouseDown: (e: React.MouseEvent) => void
     style: React.CSSProperties
   }
@@ -63,6 +64,7 @@ const ColumnHeaderRow: React.FC<ColumnHeaderRowProps> = ({
   columns,
   getResizeHandleProps,
   resizeColumnBy,
+  isResizing,
   resizingColumn,
   styles,
   onColumnSort,
@@ -286,7 +288,9 @@ const ColumnHeaderRow: React.FC<ColumnHeaderRowProps> = ({
             scope="col"
             aria-sort={ariaSort}
             style={headerCellStyle}
-            draggable
+            // Off while a column is being resized: a finger resting on the
+            // handle would otherwise pick the header up.
+            draggable={!isResizing}
             onDragStart={() => onColumnDragStart?.(col.field)}
             onDragOver={onColumnDragOver}
             onDrop={() => onColumnDrop?.(col.field)}

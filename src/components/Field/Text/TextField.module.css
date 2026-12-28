@@ -74,6 +74,11 @@
   box-sizing: border-box;
 }
 
+/* A hint longer than its field ends in an ellipsis, never in half a letter. */
+.input:placeholder-shown {
+  text-overflow: ellipsis;
+}
+
 .input::placeholder {
   color: var(--goobs-white-a50);
 }
