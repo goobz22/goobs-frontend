@@ -67,7 +67,7 @@ const marked = () =>
     control =>
       host!
         .querySelector(`label[for="${control.id}"]`)
-        ?.textContent?.replace('*', '')
+        ?.textContent?.replaceAll('*', '')
         .trim() ?? control.getAttribute('aria-label')
   )
 const submit = async () =>
