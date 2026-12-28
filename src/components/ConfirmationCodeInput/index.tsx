@@ -27,7 +27,8 @@ export interface ConfirmationCodeInputsProps {
   /**
    * The verdict on the typed code. Leave it `undefined` while the code has not
    * been checked. `false` is shown and announced only once every digit is in:
-   * a code still being typed is not a wrong code.
+   * a code still being typed is not a wrong code. A caller that clears the
+   * code after a refusal says so itself.
    */
   isValid?: boolean | undefined
   codeLength?: number

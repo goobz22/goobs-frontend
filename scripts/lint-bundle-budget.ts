@@ -69,6 +69,8 @@ export const COMPONENT_GZIP_BASELINES: Record<string, number> = {
   'components/Form/index.js': 24_990,
   'components/ProjectBoard/index.js': 74_810,
   'components/DataGrid/index.js': 137_560,
+  // The whole library, for growth in a component not listed above.
+  'goobs-frontend.es.js': 512_690,
 }
 export const gzipCeiling = (baseline: number): number =>
   Math.floor(baseline * 1.1)

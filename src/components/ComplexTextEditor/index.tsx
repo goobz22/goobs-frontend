@@ -15,6 +15,7 @@ import SimpleEditor from './SimpleEditor'
 import Accordion from '../Accordion'
 import { useFieldBinding } from '../Field/Shell/useFieldBinding'
 import { useOptionalFormContext } from '../Form/context'
+import { deriveRequiredFromSchema } from '../Form/schema'
 import type { ComplexTextEditorStyles, EditorFieldAria } from './theme'
 import cssStyles from './ComplexTextEditor.module.css'
 import { fieldIdentity } from '../Field/Shell/identity'
@@ -38,7 +39,10 @@ export interface ComplexTextEditorProps {
   onChange?: (value: string) => void
   /** Helper text to display below the editor. */
   helperText?: React.ReactNode
-  /** Marks the field required: the indicator beside the label, `aria-required` on the editor. */
+  /**
+   * Marks the field required: the indicator beside the label, `aria-required`
+   * on the editor. Left out, a field bound by `name` follows the form's schema.
+   */
   required?: boolean | undefined
   /** Error message, shown in place of `helperText`; sets `aria-invalid` on the editor. */
   error?: string | undefined
@@ -66,7 +70,7 @@ const ComplexTextEditor: React.FC<ComplexTextEditorProps> = ({
   minRows = 5,
   onChange,
   helperText,
-  required,
+  required: requiredProp,
   error,
   dataFieldName,
   name,
@@ -87,6 +91,12 @@ const ComplexTextEditor: React.FC<ComplexTextEditorProps> = ({
     value: valueProp,
     onChange,
   })
+  // Left out, it follows the form's schema, as in every other bound field.
+  const required =
+    requiredProp ??
+    (formContext && name
+      ? deriveRequiredFromSchema(formContext.schema, name)
+      : false)
   const isBound = boundOnChange !== undefined && boundValue !== undefined
 
   // Extract settings from styles

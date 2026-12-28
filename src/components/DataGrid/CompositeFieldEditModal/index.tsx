@@ -312,7 +312,10 @@ const CompositeFieldEditModal: React.FC<CompositeFieldEditModalProps> = ({
               onChange={(newValue: Date | null) =>
                 handleFieldChange(
                   fieldConfig.field,
-                  writeStoredDate(newValue, rowData[fieldConfig.field])
+                  writeStoredDate(
+                    newValue,
+                    rowData[fieldConfig.field] ?? fieldConfig.defaultValue
+                  )
                 )
               }
               ariaLabel={fieldConfig.label || fieldConfig.field}

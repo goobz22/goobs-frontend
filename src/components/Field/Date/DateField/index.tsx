@@ -3,9 +3,12 @@
 import React, { useRef, useEffect } from 'react'
 import cssStyles from './DateField.module.css'
 import FieldShell, { type FieldStyleOverrides } from '../../Shell'
-import { useFieldBinding } from '../../Shell/useFieldBinding'
+import {
+  useFieldBinding,
+  type FieldBindingAdapter,
+} from '../../Shell/useFieldBinding'
 import { fieldIdentity } from '../../Shell/identity'
-import { DATE_INPUT_MAX, useDateInputText } from '../dateInput'
+import { DATE_INPUT_MAX, readStoredDate, useDateInputText } from '../dateInput'
 import { useLatestRef } from '../../../../utils/useLatestRef'
 
 export interface DateFieldProps {
@@ -44,6 +47,12 @@ export interface DateFieldProps {
   }
 }
 
+/** A form can hold a plain day as text: "2026-12-10" is that day here too. */
+const storedDateAdapter: FieldBindingAdapter<Date | null> = {
+  valueFromStore: readStoredDate,
+  payloadToStore: date => date,
+}
+
 const DateField: React.FC<DateFieldProps> = ({
   label,
   ariaLabel,
@@ -69,6 +78,7 @@ const DateField: React.FC<DateFieldProps> = ({
     name,
     value: valueProp,
     onChange: onChangeProp,
+    adapter: storedDateAdapter,
   })
   const value = rebindValue
   // onChange is required on DateFieldProps, so it is always defined when

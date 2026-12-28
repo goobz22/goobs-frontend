@@ -43,7 +43,7 @@ describe('initial bundle payloads', () => {
 
 describe("one component's transfer closure", () => {
   const largest = gzipCeiling(
-    Math.max(...Object.values(COMPONENT_GZIP_BASELINES))
+    COMPONENT_GZIP_BASELINES['components/DataGrid/index.js']!
   )
   // Each case writes into its own folder, removed when the case ends.
   const base = resolve(import.meta.dir, '../../.runner/bundle-budget-fixtures')

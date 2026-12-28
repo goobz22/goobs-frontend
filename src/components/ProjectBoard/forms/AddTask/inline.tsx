@@ -348,7 +348,7 @@ export const InlineAddTask: React.FC<InlineAddTaskProps> = ({
     () => [
       { value: '', _id: '' },
       ...teamMemberOptions.map(member => ({
-        value: memberName(member),
+        value: memberName(member) || 'No name',
         _id: member._id,
       })),
     ],

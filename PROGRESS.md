@@ -31,7 +31,8 @@
 - **Months in the phone add card** are saved as `MM/YY`, as every other grid
   editor saves them; it saved a whole day.
 - **QRCode** gives no verdict on a code the host has not checked.
-- **ComplexTextEditor:** `required` and `error`.
+- **ComplexTextEditor:** `required` and `error`; bound by `name` it takes both
+  from the form. **DateField** bound by `name` reads a plain day held as text.
 - Cards, accordions, dropdown menus, the editor's mode switch and search hints
   stay inside a phone's width (ThothOS #1706).
 

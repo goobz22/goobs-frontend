@@ -176,6 +176,44 @@ test('a day held as text is that day west of Greenwich too', async () => {
   }
 })
 
+test('a field bound to a form shows a plain day held as text, and is required as the schema says', async () => {
+  const { z } = await import('zod')
+  const { default: Form } = await import('../../src/components/Form')
+  const { default: DateField } =
+    await import('../../src/components/Field/Date/DateField')
+  const { default: ComplexTextEditor } =
+    await import('../../src/components/ComplexTextEditor')
+  const zone = process.env['TZ']
+  process.env['TZ'] = 'America/Chicago'
+  try {
+    await mount(
+      createElement(
+        Form,
+        {
+          schema: z.object({ due: z.string(), notes: z.string().min(1) }),
+          initialValues: { due: '2026-12-10', notes: '' },
+          onSubmit: () => {},
+        } as unknown as React.ComponentProps<typeof Form>,
+        createElement(DateField, {
+          name: 'due',
+        } as React.ComponentProps<typeof DateField>),
+        createElement(ComplexTextEditor, {
+          name: 'notes',
+          label: 'Notes',
+          editorType: 'simple',
+        } as React.ComponentProps<typeof ComplexTextEditor>)
+      )
+    )
+    expect(find<HTMLInputElement>('input[type="date"]').value).toBe(
+      '2026-12-10'
+    )
+    expect(find('textarea').getAttribute('aria-required')).toBe('true')
+  } finally {
+    if (zone === undefined) delete process.env['TZ']
+    else process.env['TZ'] = zone
+  }
+})
+
 test('a month is read and written the same way by every grid editor', async () => {
   const { formatDateForInput, readStoredMonth, writeStoredMonth } =
     await import('../../src/components/Field/Date/dateInput')

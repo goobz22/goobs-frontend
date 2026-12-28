@@ -311,10 +311,12 @@
 
 .headerActions {
   display: flex;
+  /* Never narrower than one row because of a long title, which wraps its own
+     text; the buttons wrap only in a card narrower than that row. */
+  flex-shrink: 0;
   flex-wrap: wrap;
   gap: 4px;
   align-items: center;
-  min-width: 0;
   max-width: 100%;
   position: relative;
   z-index: 1;
