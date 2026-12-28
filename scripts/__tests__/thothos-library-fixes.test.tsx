@@ -239,6 +239,8 @@ test('one finger resizes a column; a second one does not steer it', async () => 
   await pointer(find('#handle'), 'pointerdown', 7, 100)
   await pointer(document, 'pointermove', 8, 400)
   expect(find('output').textContent).toBe('200')
+  // Nor does a second finger that lands on a handle take the drag over.
+  await pointer(find('#handle'), 'pointerdown', 8, 300)
   await pointer(document, 'pointermove', 7, 140)
   expect(find('output').textContent).toBe('240')
   await pointer(document, 'pointerup', 8, 400)

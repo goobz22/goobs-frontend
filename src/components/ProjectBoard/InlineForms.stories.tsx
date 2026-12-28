@@ -570,9 +570,13 @@ export const AddTaskValidationError: Story = {
     ).toBeInTheDocument()
     // The banner is exposed as a live region (role="alert") so screen readers
     // announce the missing-field summary the moment it renders (WCAG 4.1.3).
-    await expect(canvas.getByRole('alert')).toHaveTextContent(
-      /Please fill in all required fields/
-    )
+    await expect(
+      canvas
+        .getByText(/Please fill in all required fields/)
+        .closest('[role="alert"]')
+    ).not.toBeNull()
+    // Each empty field says so itself as well.
+    await expect(canvas.getByRole('textbox', { name: /Title/ })).toBeInvalid()
     await expect(args.onAdd).not.toHaveBeenCalled()
   },
 }

@@ -62,6 +62,8 @@ export function useColumnResize({
   const handlePointerDown = useCallback(
     (e: React.PointerEvent, columnField: string) => {
       e.stopPropagation()
+      // One drag at a time: a second finger on another handle changes nothing.
+      if (activePointerRef.current !== null) return
 
       const column = updatedColumns.find(col => col.field === columnField)
       if (!column) return

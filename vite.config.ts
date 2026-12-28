@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite'
+import { defineConfig, normalizePath } from 'vite'
 import react from '@vitejs/plugin-react'
 import dts from 'vite-plugin-dts'
 import { resolve } from 'path'
@@ -15,6 +15,9 @@ import pkg from './package.json' with { type: 'json' }
  * - `--mode umd`: the single file for a script tag, everything inlined.
  */
 const ENTRY = resolve(import.meta.dirname, 'src/index.ts')
+/** Compared with forward slashes: on Windows `resolve` answers backslashes. */
+const isEntry = (id: string | null) =>
+  id !== null && normalizePath(id) === normalizePath(ENTRY)
 const PEERS = [/^react(\/.*)?$/, /^react-dom(\/.*)?$/, /^next(\/.*)?$/]
 const DEPENDENCIES = Object.keys(pkg.dependencies).map(
   name => new RegExp(`^${name.replaceAll('.', '\\.')}(/.*)?$`)
@@ -41,7 +44,7 @@ export default defineConfig(({ mode }) => {
           for (const chunk of Object.values(bundle)) {
             // Not on the index: marked there, a server page that imports one
             // component is given every component. It only re-exports.
-            if (chunk.type !== 'chunk' || chunk.facadeModuleId === ENTRY)
+            if (chunk.type !== 'chunk' || isEntry(chunk.facadeModuleId))
               continue
             // A source file's own directive is already in its output.
             if (!/^['"]use client['"]/.test(chunk.code))
@@ -89,7 +92,7 @@ export default defineConfig(({ mode }) => {
               preserveModules: true,
               preserveModulesRoot: 'src',
               entryFileNames: chunk =>
-                chunk.facadeModuleId === ENTRY
+                isEntry(chunk.facadeModuleId)
                   ? 'goobs-frontend.es.js'
                   : '[name].js',
             },

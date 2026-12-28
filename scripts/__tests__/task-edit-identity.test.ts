@@ -120,6 +120,39 @@ for (const reverse of [false, true]) {
     expect(calls).toEqual([])
   })
 }
+test('a new status starts at the host\'s own sub-status, and none can be picked instead', async () => {
+  const calls: unknown[] = []
+  await mount(
+    props(value => {
+      calls.push(value)
+    })
+  )
+  await click('Edit')
+  await changeStatus()
+  expect(editControl('Substatus').textContent).toContain(
+    'Default for this status'
+  )
+  await clickElement(editControl('Substatus'))
+  await clickElement(
+    document.querySelector<HTMLElement>('[role="option"][data-option-id=""]')!
+  )
+  await click('Save')
+  expect(calls).toEqual([{ statusId: 'open', substatusId: '' }])
+})
+test('a new status left at its default sends no sub-status', async () => {
+  const calls: unknown[] = []
+  await mount(
+    props(value => {
+      calls.push(value)
+    })
+  )
+  await click('Edit')
+  await changeStatus()
+  await choose('Substatus', 'Ready')
+  await choose('Substatus', 'Default for this status')
+  await click('Save')
+  expect(calls).toEqual([{ statusId: 'open' }])
+})
 test('Cancel and reopening retains the actual child instead of the first same-named child', async () => {
   const calls: unknown[] = []
   await mount(
@@ -3075,9 +3108,15 @@ test('a blank title or description is refused and the draft is kept', async () =
   await retype('Title', '   ')
   await click('Save')
   expect(alertText()).toContain('A task needs a title.')
+  // The refused field itself says so, and stops once it is typed in.
+  const invalid = () =>
+    [...host!.querySelectorAll('[aria-invalid="true"]')].length
+  expect(invalid()).toBe(1)
   await retype('Title', 'Closed task ')
+  expect(invalid()).toBe(0)
   await retype('Description', '')
   await click('Save')
+  expect(invalid()).toBe(1)
   expect(alertText()).toContain('A task needs a description.')
   expect(calls).toEqual([])
   // Spaces alone are no change: with the description back, nothing is written.

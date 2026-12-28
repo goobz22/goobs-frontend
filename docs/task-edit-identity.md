@@ -50,6 +50,10 @@ library tests.
   `{ articleIds }`: no other field rides along, so props the host has not
   refreshed are never written back over a change made elsewhere (a host
   keeps every key a payload leaves out).
+- A `statusId` without a `substatusId` is the one exception: the user picked a
+  new status and left its sub-status at "Default for this status", so the
+  stored sub-status belongs to the old status. The host picks the new status's
+  own, or clears it. `substatusId: ''` is the user's choice of none.
 - Only fields the user changed become the form's own writes
   (`useEditableField.commit`). An untouched field keeps following the host,
   so a value left out of a write is never displayed as saved. A host value

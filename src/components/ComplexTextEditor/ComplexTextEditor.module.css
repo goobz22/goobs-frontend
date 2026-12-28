@@ -440,8 +440,9 @@
   --ct-simple-shadow: 0 0 8px var(--goobs-gold-a10);
 }
 
-/* An invalid field, in any of the three editing surfaces. */
+/* An invalid field, in any of the three editing surfaces, focused or not. */
 .simpleTextarea[aria-invalid='true'],
+.simpleTextarea[aria-invalid='true']:focus,
 .editorArea:has([aria-invalid='true']) {
   border-color: var(--goobs-danger);
 }

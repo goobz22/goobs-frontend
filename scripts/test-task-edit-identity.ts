@@ -108,8 +108,6 @@ try {
           await page.getByRole('option', { name: 'Open', exact: true }).click()
           const substatus = page.getByRole('combobox', { name: 'Substatus', exact: true })
           await substatus.click()
-          await page.getByRole('option', { name: 'Ready', exact: true }).click()
-          await substatus.click()
           await page.locator('[role="option"][data-option-id=""]').click()
           await save().click()
           assert.deepEqual(await calls(), [

@@ -165,7 +165,11 @@ export interface InlineShowTaskProps {
   /**
    * Writes a change to the task. Every payload is a PARTIAL update: it holds
    * only the keys this write is about, and the host must keep the stored
-   * value of every key it leaves out (never blank it). A sidebar Save sends
+   * value of every key it leaves out (never blank it). One pair is the
+   * exception: a `statusId` that comes without a `substatusId` is a new status
+   * whose sub-status nobody chose, so the stored sub-status belongs to the old
+   * one and the host picks the new status's own (or clears it). An empty
+   * `substatusId` is the user's choice of none. A sidebar Save sends
    * the fields the user changed, plus each one holding this form's own write
    * the host has not shown yet (`title`, `description`,
    * `statusId`/`substatusId`,
@@ -615,6 +619,8 @@ const droppedLabels = (
     : []
 
 // The create form requires both, so an edit cannot blank them.
+/** The Substatus choice shown after a new status until the user makes one. */
+const HOST_CHOICE = '__host_choice__'
 const BLANK_TITLE = 'A task needs a title.'
 const BLANK_DESCRIPTION = 'A task needs a description.'
 
@@ -1319,7 +1325,11 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     }
   }
   const editedStatusId = statusField.value.statusId
-  const editedSubStatusId = statusField.value.substatusId ?? ''
+  // Under a new parent no child is chosen yet: the host picks one. That is its
+  // own choice in the list, apart from the blank one, so "none" can be picked.
+  const isNewStatus = statusField.value.statusId !== statusField.stored.statusId
+  const editedSubStatusId =
+    statusField.value.substatusId ?? (isNewStatus ? HOST_CHOICE : '')
   const editedQueueId = queueField.value
   const editedRegionId = regionField.value
   const editedTeamMemberId = teamMemberField.value
@@ -1699,6 +1709,9 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     () =>
       withStoredChoice(
         [
+          ...(isNewStatus
+            ? [{ value: 'Default for this status', _id: HOST_CHOICE }]
+            : []),
           { value: '', _id: '' },
           ...filteredSubStatusOptions.map(subStatus => ({
             value: subStatus.subStatus,
@@ -1708,7 +1721,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
         storedChildShown,
         subStatus
       ),
-    [filteredSubStatusOptions, storedChildShown, subStatus]
+    [filteredSubStatusOptions, storedChildShown, subStatus, isNewStatus]
   )
 
   // A stored member the list no longer has (a deactivated employee) is
@@ -2235,7 +2248,8 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
 
           {/* Substatus - Editable in edit mode */}
           {isEditMode && canEditCompanyFields
-            ? subStatusDropdownOptions.length > 1 && (
+            ? (filteredSubStatusOptions.length > 0 ||
+                storedChildShown !== '') && (
                 <div className={cssStyles.editFieldWrap}>
                   <Dropdown
                     label="Substatus"
@@ -2244,7 +2258,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                     onChange={value =>
                       statusField.set({
                         statusId: editedStatusId,
-                        substatusId: value,
+                        substatusId: value === HOST_CHOICE ? undefined : value,
                       })
                     }
                     styles={{
@@ -2575,7 +2589,14 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                   <TextField
                     label="Title"
                     value={titleField.value}
-                    onChange={value => titleField.set(value)}
+                    onChange={value => {
+                      if (editWrite.error === BLANK_TITLE)
+                        editWrite.setError(null)
+                      titleField.set(value)
+                    }}
+                    error={
+                      editWrite.error === BLANK_TITLE ? BLANK_TITLE : undefined
+                    }
                     styles={{
                       theme: styles?.theme || 'light',
                       required: true,
@@ -2589,7 +2610,16 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                     multiline
                     minRows={6}
                     value={descriptionField.value}
-                    onChange={value => descriptionField.set(value)}
+                    onChange={value => {
+                      if (editWrite.error === BLANK_DESCRIPTION)
+                        editWrite.setError(null)
+                      descriptionField.set(value)
+                    }}
+                    error={
+                      editWrite.error === BLANK_DESCRIPTION
+                        ? BLANK_DESCRIPTION
+                        : undefined
+                    }
                     styles={{
                       theme: styles?.theme || 'light',
                       required: true,
