@@ -22,6 +22,9 @@
   the old one. The list offers "Default for this status" beside the blank, and
   the blank still sends `''`, as does a new status that has no sub-statuses. A
   new task without a sub-status sends an empty one, not the status's id.
+- **Dates held as text** ("2026-12-10") show that day in every time zone in the
+  DataGrid's editors, and the phone add card saves it.
+- **QRCode** gives no verdict on a code the host has not checked.
 - **ComplexTextEditor:** `required` and `error`.
 - Cards, accordions, dropdown menus, the editor's mode switch and search hints
   stay inside a phone's width (ThothOS #1706).

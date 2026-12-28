@@ -1168,8 +1168,9 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
   const descriptionField = useEditableField(description, taskId)
   // Trimmed, as the create form saves them. Only spaces added is no change.
   const editedText = (field: typeof titleField) => {
+    if (!field.dirty) return undefined
     const text = field.value.trim()
-    return field.dirty && text !== field.stored.trim() ? text : undefined
+    return text === field.stored.trim() ? undefined : text
   }
   const editFields = [
     titleField,
@@ -1328,9 +1329,10 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
   const editedStatusId = statusField.value.statusId
   // Under a new parent no child is chosen yet: the host picks one. That is its
   // own choice in the list, apart from the blank one, so "none" can be picked.
-  const isNewStatus = statusField.value.statusId !== statusField.stored.statusId
-  const editedSubStatusId =
-    statusField.value.substatusId ?? (isNewStatus ? HOST_CHOICE : '')
+  const offersHostChoice =
+    statusField.value.statusId !== statusField.stored.statusId ||
+    statusField.stored.substatusId === undefined
+  const editedSubStatusId = statusField.value.substatusId ?? HOST_CHOICE
   const editedQueueId = queueField.value
   const editedRegionId = regionField.value
   const editedTeamMemberId = teamMemberField.value
@@ -1710,7 +1712,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     () =>
       withStoredChoice(
         [
-          ...(isNewStatus
+          ...(offersHostChoice
             ? [{ value: DEFAULT_SUBSTATUS, _id: HOST_CHOICE }]
             : []),
           { value: '', _id: '' },
@@ -1722,7 +1724,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
         storedChildShown,
         subStatus
       ),
-    [filteredSubStatusOptions, storedChildShown, subStatus, isNewStatus]
+    [filteredSubStatusOptions, storedChildShown, subStatus, offersHostChoice]
   )
 
   // A stored member the list no longer has (a deactivated employee) is
@@ -1968,8 +1970,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
         }
 
         if (
-          sent.status.substatusId !== undefined &&
-          sent.status.substatusId !== (was.status.substatusId ?? '')
+          (sent.status.substatusId ?? '') !== (was.status.substatusId ?? '')
         ) {
           const oldSubStatus =
             was.status.substatusId === undefined
@@ -1980,7 +1981,10 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                   subStatus,
                   wasOwn.status
                 )
-          const newSubStatus = nowLabel(sent.status.substatusId, subStatusLabel)
+          const newSubStatus =
+            sent.status.substatusId === undefined
+              ? DEFAULT_SUBSTATUS
+              : nowLabel(sent.status.substatusId, subStatusLabel)
           logCaseUpdate(
             context.report,
             'substatus_change',
@@ -2646,7 +2650,9 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
 
                 <div className={cssStyles.fieldRow}>
                   <div className={cssStyles.fieldLabel}>Description</div>
-                  <div className={cssStyles.fieldValue}>
+                  <div
+                    className={`${cssStyles.fieldValue} ${cssStyles.multilineValue}`}
+                  >
                     {descriptionField.stored}
                   </div>
                 </div>

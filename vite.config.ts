@@ -43,8 +43,12 @@ export default defineConfig(({ mode }) => {
         generateBundle(_options, bundle) {
           for (const chunk of Object.values(bundle)) {
             // Not on the index: marked there, a server page that imports one
-            // component is given every component. It only re-exports.
-            if (chunk.type !== 'chunk' || isEntry(chunk.facadeModuleId))
+            // component is given every component. It only re-exports. (The
+            // UMD file is the entry too, but holds the components.)
+            if (
+              chunk.type !== 'chunk' ||
+              (!umd && isEntry(chunk.facadeModuleId))
+            )
               continue
             // A source file's own directive is already in its output.
             if (!/^['"]use client['"]/.test(chunk.code))

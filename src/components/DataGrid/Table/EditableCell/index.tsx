@@ -5,6 +5,7 @@ import { ColumnDef, type DataGridStyles } from '../../types'
 // Field component imports
 import TextField from '../../../Field/Text'
 import DateField from '../../../Field/Date/DateField'
+import { readStoredDate } from '../../../Field/Date/dateInput'
 import SearchableSimple, {
   type DropdownOption,
 } from '../../../Field/Dropdown/SearchableSimple'
@@ -185,7 +186,7 @@ const EditableCell: React.FC<EditableCellProps> = ({
           style={{ width: '100%' }}
         >
           <DateField
-            value={editingValue ? new Date(editingValue) : null}
+            value={readStoredDate(editingValue)}
             onChange={(newValue: Date | null) =>
               onEditingValueChange(newValue ? newValue.toISOString() : '')
             }

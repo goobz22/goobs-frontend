@@ -286,6 +286,11 @@
   overflow-wrap: break-word;
 }
 
+/* Keeps the line breaks the person typed. */
+.multilineValue {
+  white-space: pre-wrap;
+}
+
 .root[data-mobile='true'] .fieldValue {
   text-align: start;
   max-width: 100%;

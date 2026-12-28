@@ -9,6 +9,7 @@ import type { CompositeFieldConfig, RowData, DataGridStyles } from '../types'
 // Field component imports - same as EditableCell
 import TextField from '../../Field/Text'
 import DateField from '../../Field/Date/DateField'
+import { readStoredDate } from '../../Field/Date/dateInput'
 import TimeField from '../../Field/Time/TimeField'
 import SearchableSimple, {
   type DropdownOption,
@@ -174,9 +175,7 @@ const CompositeFieldEditModal: React.FC<CompositeFieldEditModalProps> = ({
   const fieldStyles = useMemo(
     () => ({
       theme: (isSacredTheme ? 'sacred' : 'light') as
-        | 'light'
-        | 'dark'
-        | 'sacred',
+        'light' | 'dark' | 'sacred',
       fontSize: '14px',
       height: '45px',
       minHeight: '45px',
@@ -259,7 +258,9 @@ const CompositeFieldEditModal: React.FC<CompositeFieldEditModalProps> = ({
               minRows={fieldConfig.minRows || 4}
               styles={{
                 theme: isSacredTheme ? 'sacred' : 'light',
-                backgroundColor: isSacredTheme ? 'var(--goobs-black-a80)' : 'white',
+                backgroundColor: isSacredTheme
+                  ? 'var(--goobs-black-a80)'
+                  : 'white',
                 borderColor: isSacredTheme ? 'var(--goobs-gold-a50)' : '#ccc',
               }}
             />
@@ -302,7 +303,7 @@ const CompositeFieldEditModal: React.FC<CompositeFieldEditModalProps> = ({
         case 'date':
           return fieldContainer(
             <DateField
-              value={value ? new Date(value) : null}
+              value={readStoredDate(value)}
               onChange={(newValue: Date | null) =>
                 handleFieldChange(
                   fieldConfig.field,

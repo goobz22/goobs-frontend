@@ -139,6 +139,22 @@ test('a new status starts at the host\'s own sub-status, and none can be picked 
   await click('Save')
   expect(calls).toEqual([{ statusId: 'open', substatusId: '' }])
 })
+test('history says a new status left its sub-status to the default', async () => {
+  const history: HistoryEntry[] = []
+  await mount(withHistory(props(() => {}), history))
+  await click('Edit')
+  await changeStatus()
+  await click('Save')
+  expect(history.map(entry => entry.description)).toEqual([
+    'Changed status from "Closed" to "Open"',
+    'Changed sub-status from "Ready" to "Default for this status"',
+  ])
+  // Before the host shows its choice, none can still be picked.
+  await click('Edit')
+  expect(editControl('Substatus').textContent).toContain(
+    'Default for this status'
+  )
+})
 test('a new status that has no sub-statuses clears the old one', async () => {
   const calls: unknown[] = []
   await mount({

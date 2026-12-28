@@ -34,6 +34,16 @@ export function parseDateInput(text: string): Date | null | undefined {
 }
 
 /**
+ * A date a row holds as text. "2026-12-10" is that day where the person is:
+ * read by `new Date` it is midnight UTC, the day before west of Greenwich.
+ */
+export function readStoredDate(value: unknown): Date | null {
+  if (!value) return null
+  const text = String(value)
+  return parseDateInput(text) ?? new Date(text)
+}
+
+/**
  * The text of one native date input. A year that is still being typed stays
  * in the input and is not reported; the finished date is. Leaving the input
  * with an unfinished year shows the stored date again, and so does Enter,

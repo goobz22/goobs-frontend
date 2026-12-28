@@ -150,6 +150,25 @@ test('clearing a date field reports no date', async () => {
   expect(reported).toEqual([null])
 })
 
+test('a day held as text is that day west of Greenwich too', async () => {
+  const { formatDateForInput, readStoredDate } =
+    await import('../../src/components/Field/Date/dateInput')
+  const zone = process.env['TZ']
+  process.env['TZ'] = 'America/Chicago'
+  try {
+    expect(new Date('2026-12-10').getDate()).toBe(9)
+    expect(formatDateForInput(readStoredDate('2026-12-10'))).toBe('2026-12-10')
+    // A moment stays the moment it is.
+    expect(readStoredDate('2026-12-10T06:00:00.000Z')?.toISOString()).toBe(
+      '2026-12-10T06:00:00.000Z'
+    )
+    expect(readStoredDate('')).toBeNull()
+  } finally {
+    if (zone === undefined) delete process.env['TZ']
+    else process.env['TZ'] = zone
+  }
+})
+
 const toolbar = (selectedRows: string[], onAdd?: () => void) =>
   createElement(ManageRow, {
     selectedRows,
