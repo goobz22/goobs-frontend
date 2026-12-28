@@ -1330,13 +1330,21 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
         : {}),
     }
   }
-  const editedStatusId = statusField.value.statusId
+  // A draft that left the sub-status to the host says nothing more once the
+  // host shows that status with a sub-status of its own (a colleague's, or its
+  // default): saving it would make the host pick again over that one.
+  const statusSettled =
+    statusField.value.substatusId === undefined &&
+    statusField.stored.substatusId !== undefined &&
+    statusField.value.statusId === statusField.stored.statusId
+  const editedStatus = statusSettled ? statusField.stored : statusField.value
+  const editedStatusId = editedStatus.statusId
   // Under a new parent no child is chosen yet: the host picks one. That is its
   // own choice in the list, apart from the blank one, so "none" can be picked.
   const offersHostChoice =
-    statusField.value.statusId !== statusField.stored.statusId ||
+    editedStatusId !== statusField.stored.statusId ||
     statusField.stored.substatusId === undefined
-  const editedSubStatusId = statusField.value.substatusId ?? HOST_CHOICE
+  const editedSubStatusId = editedStatus.substatusId ?? HOST_CHOICE
   const editedQueueId = queueField.value
   const editedRegionId = regionField.value
   const editedTeamMemberId = teamMemberField.value
@@ -1794,7 +1802,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     const sent: TaskFieldValues = {
       title: newTitle ?? titleField.stored,
       description: newDescription ?? descriptionField.stored,
-      status: statusField.value,
+      status: editedStatus,
       queueId: queueField.value,
       regionId: regionField.value,
       teamMemberId: teamMemberField.value,
@@ -1808,7 +1816,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     const changed = {
       title: newTitle !== undefined,
       description: newDescription !== undefined,
-      status: statusField.dirty,
+      status: statusField.dirty && !statusSettled,
       queueId: queueField.dirty,
       regionId: regionField.dirty,
       teamMemberId: teamMemberField.dirty,

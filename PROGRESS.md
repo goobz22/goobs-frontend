@@ -25,7 +25,10 @@
   new task without a sub-status sends an empty one, not the status's id.
 - **Dates held as text** ("2026-12-10") show that day in every time zone in the
   DataGrid's editors. A row that holds a plain day gets a plain day back, where
-  the editors saved an instant that is the day before east of Greenwich.
+  the editors saved an instant that is the day before east of Greenwich. Any
+  other row, an empty one too, gets an instant as before.
+- **Months in the phone add card** are saved as `MM/YY`, as every other grid
+  editor saves them; it saved a whole day.
 - **QRCode** gives no verdict on a code the host has not checked.
 - **ComplexTextEditor:** `required` and `error`.
 - Cards, accordions, dropdown menus, the editor's mode switch and search hints

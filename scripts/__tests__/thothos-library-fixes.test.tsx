@@ -211,9 +211,8 @@ test('a picked day saves as that day east of Greenwich too', async () => {
   try {
     const picked = parseDateInput('2026-12-11')!
     expect(writeStoredDate(picked, '2026-12-10')).toBe('2026-12-11')
-    // So does a row that held none.
-    expect(writeStoredDate(picked, '')).toBe('2026-12-11')
-    // A row that holds instants keeps getting one.
+    // A row that holds instants, or nothing yet, gets an instant.
+    expect(writeStoredDate(picked, '')).toBe('2026-12-10T15:00:00.000Z')
     expect(writeStoredDate(picked, '2026-12-10T06:00:00.000Z')).toBe(
       '2026-12-10T15:00:00.000Z'
     )

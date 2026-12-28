@@ -297,6 +297,12 @@ const ComplexTextEditor: React.FC<ComplexTextEditorProps> = ({
     )
   }
 
+  const requiredMark = required && (
+    <span className={cssStyles.requiredIndicator} aria-hidden="true">
+      *
+    </span>
+  )
+
   // Render label if provided and not in accordion mode
   const labelElement = label && !accordion && (
     <label
@@ -308,11 +314,7 @@ const ComplexTextEditor: React.FC<ComplexTextEditorProps> = ({
       {...(labelStyle && { style: labelStyle })}
     >
       {label}
-      {required && (
-        <span className={cssStyles.requiredIndicator} aria-hidden="true">
-          *
-        </span>
-      )}
+      {requiredMark}
     </label>
   )
 
@@ -370,7 +372,12 @@ const ComplexTextEditor: React.FC<ComplexTextEditorProps> = ({
         onBlur={() => boundOnBlur?.()}
       >
         <Accordion
-          summary={summaryText}
+          summary={
+            <>
+              {summaryText}
+              {requiredMark}
+            </>
+          }
           details={createEditorContent()}
           expanded={accordionExpanded}
           onChange={handleAccordionChange}

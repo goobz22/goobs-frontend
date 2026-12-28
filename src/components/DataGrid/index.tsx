@@ -625,7 +625,8 @@ function DataGridContent({
           setEditingValue(isMultiselect ? '[]' : '')
         } else if (
           currentValue instanceof Date ||
-          (column?.type === 'date' && typeof currentValue === 'number')
+          ((column?.creationField?.type || column?.type) === 'date' &&
+            typeof currentValue === 'number')
         ) {
           // The editors read a date as text; an invalid one has none.
           const date = new Date(currentValue)

@@ -1334,6 +1334,31 @@ test('a status left to the host is not sent again by a later Save of another fie
   expect(calls).toEqual([{ statusId: 'open' }, { schedulingQueueId: 'queue-1' }])
 })
 
+test('a new status the host already shows with its own sub-status is not saved over it', async () => {
+  const calls: unknown[] = []
+  const values = props(value => {
+    calls.push(value)
+  })
+  await mount(values)
+  await click('Edit')
+  await choose('Status', 'Open')
+  // A colleague moves the task there meanwhile, and picks its sub-status.
+  await act(async () =>
+    root!.render(
+      createElement(InlineShowTask, {
+        ...values,
+        status: 'Open',
+        statusId: 'open',
+        subStatus: 'Ready',
+        substatusId: 'open-ready',
+      })
+    )
+  )
+  expect(editControl('Substatus').textContent).toContain('Ready')
+  await click('Save')
+  expect(calls).toEqual([])
+})
+
 test('history records none picked in place of the default sub-status', async () => {
   const history: HistoryEntry[] = []
   await mount(withHistory(props(() => {}), history))

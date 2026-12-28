@@ -39,22 +39,22 @@ export function parseDateInput(text: string): Date | null | undefined {
  * before west of Greenwich.
  */
 export function readStoredDate(value: unknown): Date | null {
-  if (!value) return null
+  if (value === undefined || value === null || value === '') return null
   if (typeof value === 'number' || value instanceof Date) return new Date(value)
   const text = String(value)
   return parseDateInput(text) ?? new Date(text)
 }
 
 /**
- * The picked date as the row stores it: a plain day, unless `stored`, the
- * row's own value before the edit, is an instant. A plain day saved as the
- * instant of its midnight is the day before east of Greenwich.
+ * The picked date as the row stores it. A row that held a plain day before
+ * the edit (`stored`) gets one: the instant of its midnight is the day before
+ * east of Greenwich. Any other row, an empty one too, gets an instant.
  */
 export function writeStoredDate(date: Date | null, stored: unknown): string {
   if (!date) return ''
-  const holdsInstant =
-    Boolean(stored) && !/^\d{4}-\d{2}-\d{2}$/.test(String(stored))
-  return holdsInstant ? date.toISOString() : formatDateForInput(date)
+  return /^\d{4}-\d{2}-\d{2}$/.test(String(stored))
+    ? formatDateForInput(date)
+    : date.toISOString()
 }
 
 /** A month a row holds as "MM/YY" or "MM/YYYY", or as any stored date. */

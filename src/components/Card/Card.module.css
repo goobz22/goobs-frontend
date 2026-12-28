@@ -203,7 +203,6 @@
 }
 
 .title {
-  flex: 1 1 auto;
   min-width: 0;
   margin: 0;
   font-size: clamp(0.95rem, 2.5vw, 1.05rem);
@@ -216,7 +215,7 @@
 /* In the header row, a small basis: a long title wraps its own text beside the
    icon, and only moves to its own line when there is no room for this much. */
 .header > .title {
-  flex-basis: 8rem;
+  flex: 1 1 8rem;
 }
 
 .title a {

@@ -447,7 +447,7 @@
   border-color: var(--goobs-danger);
 }
 
-.label .requiredIndicator {
+.requiredIndicator {
   color: var(--goobs-danger);
   font-weight: var(--goobs-weight-semibold);
   margin-inline-start: 2px;
