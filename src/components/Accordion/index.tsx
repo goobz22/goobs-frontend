@@ -276,6 +276,9 @@ const Accordion: FC<AccordionProps> = props => {
   // A native element gives Enter/Space (button) or Enter (link) activation, tab
   // order, and `disabled` semantics for free. (The old <div role="button"> had
   // an onClick but NO key handler, so it was unreachable by keyboard.)
+  // Text needs an element of its own to end in an ellipsis inside the flex row.
+  const summaryLabel =
+    typeof summary === 'string' ? <span>{summary}</span> : summary
   let summaryContent: ReactNode
   if (!isMenuType) {
     const triggerButton = (
@@ -294,7 +297,7 @@ const Accordion: FC<AccordionProps> = props => {
         aria-controls={hasPanel ? panelId : undefined}
       >
         {arrowIconSvg}
-        {summary}
+        {summaryLabel}
       </button>
     )
     // Optional real heading wrapper (an accordion section header IS a heading).
@@ -323,7 +326,7 @@ const Accordion: FC<AccordionProps> = props => {
         'aria-current': isActive ? 'page' : undefined,
         'aria-disabled': disabled ? 'true' : undefined,
       },
-      summary
+      summaryLabel
     )
   } else {
     summaryContent = (
@@ -340,7 +343,7 @@ const Accordion: FC<AccordionProps> = props => {
         disabled={disabled}
         aria-current={isActive ? 'page' : undefined}
       >
-        {summary}
+        {summaryLabel}
       </button>
     )
   }

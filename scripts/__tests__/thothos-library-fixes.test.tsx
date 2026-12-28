@@ -101,6 +101,40 @@ test('a date field left with an unfinished year shows the stored date again', as
   expect(input.value).toBe('2025-12-10')
 })
 
+test('Enter on an unfinished year brings the stored date back and saves nothing', async () => {
+  let entered = 0
+  await mount(
+    createElement(
+      'div',
+      { onKeyDown: () => entered++ },
+      createElement(DateField, {
+        label: 'Due date',
+        value: new Date(2025, 11, 10),
+        onChange: () => {},
+      })
+    )
+  )
+  const input = find<HTMLInputElement>('input[type="date"]')
+  const enter = async () => {
+    const event = new KeyboardEvent('keydown', {
+      key: 'Enter',
+      bubbles: true,
+      cancelable: true,
+    })
+    await act(async () => {
+      input.dispatchEvent(event)
+    })
+    return event.defaultPrevented
+  }
+  await typeInto(input, '0026-12-10')
+  expect(await enter()).toBe(true)
+  expect(input.value).toBe('2025-12-10')
+  expect(entered).toBe(0)
+  // With a finished date Enter is the form's own again.
+  expect(await enter()).toBe(false)
+  expect(entered).toBe(1)
+})
+
 test('clearing a date field reports no date', async () => {
   const reported: (Date | null)[] = []
   await mount(

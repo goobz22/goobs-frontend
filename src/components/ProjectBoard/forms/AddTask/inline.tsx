@@ -402,7 +402,7 @@ export const InlineAddTask: React.FC<InlineAddTaskProps> = ({
       // A customer does not triage: status / sub-status go out empty and the server stamps the
       // company's own defaults.
       statusId: isCustomer ? '' : selectedStatusId,
-      substatusId: isCustomer ? '' : selectedSubStatusId || selectedStatusId,
+      substatusId: isCustomer ? '' : selectedSubStatusId,
       schedulingQueueId: '',
       topicIds: isCustomer ? [] : selectedTopicIds,
       articleIds: isCustomer ? [] : selectedArticleIds,

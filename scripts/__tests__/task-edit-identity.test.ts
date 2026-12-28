@@ -139,6 +139,19 @@ test('a new status starts at the host\'s own sub-status, and none can be picked 
   await click('Save')
   expect(calls).toEqual([{ statusId: 'open', substatusId: '' }])
 })
+test('a new status that has no sub-statuses clears the old one', async () => {
+  const calls: unknown[] = []
+  await mount({
+    ...props(value => {
+      calls.push(value)
+    }),
+    subStatusOptions: children.filter(child => child.statusId !== 'open'),
+  })
+  await click('Edit')
+  await changeStatus()
+  await click('Save')
+  expect(calls).toEqual([{ statusId: 'open', substatusId: '' }])
+})
 test('a new status left at its default sends no sub-status', async () => {
   const calls: unknown[] = []
   await mount(
@@ -1272,10 +1285,10 @@ test('storedTaskStatusPair falls back to the label for a status id the catalog d
   ).toEqual({ statusId: 'open', substatusId: 'open-ready' })
 })
 
-test("history names a value this form cleared as None, not the host's stale label", async () => {
+test("history names a sub-status this form left to the host as the default, not the host's stale label", async () => {
   const history: HistoryEntry[] = []
   await mount(withHistory(props(() => {}), history))
-  // Save 1: a new status clears the sub-status; the host does not refresh.
+  // Save 1: a new status leaves its sub-status to the host; the host does not refresh.
   await click('Edit')
   await choose('Status', 'Open')
   await click('Save')
@@ -1284,7 +1297,7 @@ test("history names a value this form cleared as None, not the host's stale labe
   await choose('Substatus', 'Ready')
   await click('Save')
   expect(history.map(entry => entry.description).at(-1)).toBe(
-    'Changed sub-status from "None" to "Ready"'
+    'Changed sub-status from "Default for this status" to "Ready"'
   )
 })
 
@@ -3003,7 +3016,7 @@ test('a status label that names two statuses holds neither, and a saved pick is 
   await click('Edit')
   await chooseId('Queue', 'q1')
   await click('Save')
-  expect(calls[0]).toEqual({ statusId: 'open-a' })
+  expect(calls[0]).toEqual({ statusId: 'open-a', substatusId: '' })
   expect(calls[1]).toEqual({ schedulingQueueId: 'q1' })
 })
 

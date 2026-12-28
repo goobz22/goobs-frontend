@@ -79,7 +79,7 @@ const DateField: React.FC<DateFieldProps> = ({
   const required = styles?.required || false
   const inputRef = useRef<HTMLInputElement>(null)
 
-  const { text, change, leave } = useDateInputText(value, onChange)
+  const { text, change, leave, keyDown } = useDateInputText(value, onChange)
 
   // Listen for native 'input' events from browser-automation tools that
   // bypass React's synthetic-event system. Without this, agent-driven
@@ -131,6 +131,7 @@ const DateField: React.FC<DateFieldProps> = ({
           max={DATE_INPUT_MAX}
           value={text}
           onChange={e => change(e.target.value, e.nativeEvent)}
+          onKeyDown={keyDown}
           onBlur={() => {
             leave()
             bindingOnBlur?.()

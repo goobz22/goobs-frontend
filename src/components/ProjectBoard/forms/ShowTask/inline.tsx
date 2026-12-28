@@ -621,6 +621,7 @@ const droppedLabels = (
 // The create form requires both, so an edit cannot blank them.
 /** The Substatus choice shown after a new status until the user makes one. */
 const HOST_CHOICE = '__host_choice__'
+const DEFAULT_SUBSTATUS = 'Default for this status'
 const BLANK_TITLE = 'A task needs a title.'
 const BLANK_DESCRIPTION = 'A task needs a description.'
 
@@ -1710,7 +1711,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
       withStoredChoice(
         [
           ...(isNewStatus
-            ? [{ value: 'Default for this status', _id: HOST_CHOICE }]
+            ? [{ value: DEFAULT_SUBSTATUS, _id: HOST_CHOICE }]
             : []),
           { value: '', _id: '' },
           ...filteredSubStatusOptions.map(subStatus => ({
@@ -1968,14 +1969,17 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
 
         if (
           sent.status.substatusId !== undefined &&
-          sent.status.substatusId !== was.status.substatusId
+          sent.status.substatusId !== (was.status.substatusId ?? '')
         ) {
-          const oldSubStatus = wasLabel(
-            was.status.substatusId ?? '',
-            subStatusLabel,
-            subStatus,
-            wasOwn.status
-          )
+          const oldSubStatus =
+            was.status.substatusId === undefined
+              ? DEFAULT_SUBSTATUS
+              : wasLabel(
+                  was.status.substatusId,
+                  subStatusLabel,
+                  subStatus,
+                  wasOwn.status
+                )
           const newSubStatus = nowLabel(sent.status.substatusId, subStatusLabel)
           logCaseUpdate(
             context.report,
@@ -2216,7 +2220,8 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                 options={statusDropdownOptions}
                 value={editedStatusId}
                 onChange={value => {
-                  // A new parent leaves the child to the host until a choice is made.
+                  // A new parent leaves the child to the host until a choice is
+                  // made; one that has no children clears it.
                   // The stored parent picked again brings back its stored
                   // child, so a status picked away and back is no change
                   // (code review round 20 of goobs-frontend#87: it kept an
@@ -2225,10 +2230,12 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                   const storedChild =
                     value === statusField.stored.statusId
                       ? statusField.stored.substatusId
-                      : undefined
+                      : subStatusOptions.some(sub => sub.statusId === value)
+                        ? undefined
+                        : ''
                   statusField.set({
                     statusId: value,
-                    substatusId: value === '' ? '' : storedChild,
+                    substatusId: storedChild,
                   })
                 }}
                 styles={{

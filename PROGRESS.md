@@ -20,7 +20,8 @@
 - **Changed for hosts:** a new status sends no `substatusId` until the user picks
   one (it sent an empty one), so the host picks the new status's own or clears
   the old one. The list offers "Default for this status" beside the blank, and
-  the blank still sends `''`.
+  the blank still sends `''`, as does a new status that has no sub-statuses. A
+  new task without a sub-status sends an empty one, not the status's id.
 - **ComplexTextEditor:** `required` and `error`.
 - Cards, accordions, dropdown menus, the editor's mode switch and search hints
   stay inside a phone's width (ThothOS #1706).

@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef, useState } from 'react'
+import { useRef, useState, type KeyboardEvent } from 'react'
 
 /** The latest date a date input takes: without it the year accepts six digits. */
 export const DATE_INPUT_MAX = '9999-12-31'
@@ -36,8 +36,9 @@ export function parseDateInput(text: string): Date | null | undefined {
 /**
  * The text of one native date input. A year that is still being typed stays
  * in the input and is not reported; the finished date is. Leaving the input
- * with an unfinished year shows the stored date again, so the input never
- * shows a date the host does not have.
+ * with an unfinished year shows the stored date again, and so does Enter,
+ * which then saves nothing: a form or a table cell never saves the stored date
+ * while the input shows another.
  */
 export function useDateInputText(
   value: Date | null | undefined,
@@ -69,5 +70,11 @@ export function useDateInputText(
       report(date)
     },
     leave: () => setDraft(null),
+    keyDown: (event: KeyboardEvent) => {
+      if (event.key !== 'Enter' || draft === null) return
+      event.preventDefault()
+      event.stopPropagation()
+      setDraft(null)
+    },
   }
 }

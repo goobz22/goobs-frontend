@@ -221,6 +221,7 @@ const DateRange: React.FC<DateRangeProps> = ({
                   onChange={e =>
                     startInput.change(e.target.value, e.nativeEvent)
                   }
+                  onKeyDown={startInput.keyDown}
                   onBlur={startInput.leave}
                   disabled={disabled}
                   required={required}
@@ -252,6 +253,7 @@ const DateRange: React.FC<DateRangeProps> = ({
                 max={DATE_INPUT_MAX}
                 value={endInput.text}
                 onChange={e => endInput.change(e.target.value, e.nativeEvent)}
+                onKeyDown={endInput.keyDown}
                 onBlur={endInput.leave}
                 disabled={disabled}
                 required={required}
