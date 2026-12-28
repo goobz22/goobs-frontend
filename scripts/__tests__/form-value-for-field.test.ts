@@ -7,6 +7,7 @@
  */
 import { expect, test } from 'bun:test'
 import { z } from 'zod'
+import { dateForField } from '../../src/components/Field/Date/dateForField'
 import { valueForField } from '../../src/components/Form/schema'
 
 const field = (schema: z.ZodType) => z.object({ value: schema })
@@ -43,11 +44,30 @@ test('a number every union branch refuses for its type is stored as its string',
   expect(valueForField(field(z.enum(['2025']).nullable()), 'value', 2025)).toBe('2025')
 })
 
-test('a picked date is stored as the text its schema holds', () => {
+test('a picked date is stored as its schema and the held value have it', () => {
   const day = new Date(2026, 11, 11)
-  expect(valueForField(field(z.iso.date()), 'value', day)).toBe('2026-12-11')
-  expect(valueForField(field(z.string().optional()), 'value', day)).toBe('2026-12-11')
-  expect(valueForField(field(z.iso.datetime()), 'value', day)).toBe(day.toISOString())
-  expect(valueForField(field(z.date()), 'value', day)).toBe(day)
-  expect(valueForField(field(z.coerce.date()), 'value', day)).toBe(day)
+  const store = (schema: z.ZodType, held?: unknown) =>
+    dateForField(field(schema), 'value', day, held)
+  expect(store(z.iso.date(), '2026-12-10')).toBe('2026-12-11')
+  expect(store(z.string().optional())).toBe('2026-12-11')
+  expect(store(z.string(), '2026-12-10T06:30:00.000Z')).toBe(day.toISOString())
+  expect(store(z.iso.datetime())).toBe(day.toISOString())
+  // A host that holds days as midnight UTC gets the picked day that way.
+  expect(store(z.iso.datetime(), '2026-12-10T00:00:00.000Z')).toBe('2026-12-11T00:00:00.000Z')
+  expect(store(z.date())).toBe(day)
+  expect(store(z.coerce.date(), '2026-12-10')).toBe(day)
+})
+
+test('a cleared date is what the schema takes for nothing', () => {
+  const clear = (schema: z.ZodType) => dateForField(field(schema), 'value', null, '2026-12-10')
+  expect(clear(z.string())).toBe('')
+  expect(clear(z.iso.date().optional())).toBeUndefined()
+  expect(clear(z.date().nullable())).toBeNull()
+  // Required: nothing fits, so the schema's own error shows.
+  expect(clear(z.iso.date())).toBeNull()
+})
+
+test('a time bound to text is left alone: only a date field stores a day', () => {
+  const time = new Date(2026, 11, 11, 14, 30)
+  expect(valueForField(field(z.string()), 'value', time)).toBe(time)
 })

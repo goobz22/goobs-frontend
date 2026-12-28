@@ -1,13 +1,15 @@
 'use client'
 
-import React, { useRef, useEffect } from 'react'
+import React, { useRef, useEffect, useMemo } from 'react'
 import cssStyles from './DateField.module.css'
 import FieldShell, { type FieldStyleOverrides } from '../../Shell'
 import {
   useFieldBinding,
   type FieldBindingAdapter,
 } from '../../Shell/useFieldBinding'
+import { useOptionalFormContext } from '../../../Form/context'
 import { fieldIdentity } from '../../Shell/identity'
+import { dateForField } from '../dateForField'
 import { DATE_INPUT_MAX, readStoredDate, useDateInputText } from '../dateInput'
 import { useLatestRef } from '../../../../utils/useLatestRef'
 
@@ -47,12 +49,6 @@ export interface DateFieldProps {
   }
 }
 
-/** A form can hold a plain day as text: "2026-12-10" is that day here too. */
-const storedDateAdapter: FieldBindingAdapter<Date | null> = {
-  valueFromStore: readStoredDate,
-  payloadToStore: date => date,
-}
-
 const DateField: React.FC<DateFieldProps> = ({
   label,
   ariaLabel,
@@ -70,6 +66,18 @@ const DateField: React.FC<DateFieldProps> = ({
   // Outside a form (or with an explicit value) this is a byte-for-byte
   // pass-through of the caller's props. The bound results take the bare
   // value/onChange/bindingOnBlur names so all downstream code is unchanged.
+  // A form can hold the date as text, and gets the picked one back that way.
+  const form = useOptionalFormContext()
+  const adapter = useMemo<FieldBindingAdapter<Date | null>>(
+    () => ({
+      valueFromStore: readStoredDate,
+      payloadToStore: date =>
+        form && name
+          ? dateForField(form.schema, name, date, form.engine.getValue(name))
+          : date,
+    }),
+    [form, name]
+  )
   const {
     value: rebindValue,
     onChange: rebindOnChange,
@@ -78,7 +86,7 @@ const DateField: React.FC<DateFieldProps> = ({
     name,
     value: valueProp,
     onChange: onChangeProp,
-    adapter: storedDateAdapter,
+    adapter,
   })
   const value = rebindValue
   // onChange is required on DateFieldProps, so it is always defined when

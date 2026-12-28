@@ -27,15 +27,11 @@
 import React, { type ReactElement, type ReactNode } from 'react'
 import { useFormContext } from './context'
 import { useFormField } from './useFormField'
-import {
-  humanize,
-  valueForField,
-  zodTypeToFieldKind,
-  type FieldKind,
-} from './schema'
+import { humanize, zodTypeToFieldKind, type FieldKind } from './schema'
 import type { FieldTheme } from '../Field/Shell'
 import TextField from '../Field/Text'
 import DateField from '../Field/Date/DateField'
+import { dateForField } from '../Field/Date/dateForField'
 import { readStoredDate } from '../Field/Date/dateInput'
 import InternalIncrementNumberField from '../Field/Number/InternalIncrement'
 import Dropdown, { type DropdownOption } from '../Field/Dropdown/Regular'
@@ -112,7 +108,6 @@ function asString(value: unknown): string {
 
 /** Coerce an engine value to a `Date | null` for the DateField. */
 function asDate(value: unknown): Date | null {
-  if (value instanceof Date) return value
   const parsed = readStoredDate(value)
   return parsed && !Number.isNaN(parsed.getTime()) ? parsed : null
 }
@@ -179,7 +174,7 @@ const AutoField: React.FC<AutoFieldProps> = ({
           label={label}
           value={asDate(value)}
           // A schema that holds dates as text gets the picked day as text.
-          onChange={next => onChange(valueForField(schema, name, next))}
+          onChange={next => onChange(dateForField(schema, name, next, value))}
           error={errorProp}
           styles={fieldStyles}
         />

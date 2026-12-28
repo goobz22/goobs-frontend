@@ -2626,9 +2626,9 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                       // the next thing Save would refuse.
                       if (editWrite.error === BLANK_TITLE)
                         editWrite.setError(
-                          descriptionField.value.trim()
-                            ? null
-                            : BLANK_DESCRIPTION
+                          editedText(descriptionField) === ''
+                            ? BLANK_DESCRIPTION
+                            : null
                         )
                       titleField.set(value)
                     }}

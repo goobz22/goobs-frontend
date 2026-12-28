@@ -57,6 +57,10 @@ export default defineConfig(({ mode }) => {
         },
       },
     ],
+    // A page that loads the UMD file by a script tag has no `process`.
+    ...(umd && {
+      define: { 'process.env.NODE_ENV': JSON.stringify('production') },
+    }),
     build: {
       lib: {
         // ESM config (`"type": "module"`): `__dirname` is a CJS global that Vite's
