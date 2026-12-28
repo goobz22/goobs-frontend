@@ -618,10 +618,10 @@ const droppedLabels = (
     ? labels.filter(label => !names.includes(label))
     : []
 
-// The create form requires both, so an edit cannot blank them.
 /** The Substatus choice shown after a new status until the user makes one. */
 const HOST_CHOICE = '__host_choice__'
 const DEFAULT_SUBSTATUS = 'Default for this status'
+// The create form requires both, so an edit cannot blank them.
 const BLANK_TITLE = 'A task needs a title.'
 const BLANK_DESCRIPTION = 'A task needs a description.'
 
@@ -1292,7 +1292,11 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
       ...(writable('description', descriptionField)
         ? { description: values.description }
         : {}),
-      ...(writable('status', statusField)
+      // A status still waiting for the host's own sub-status is sent only by
+      // the Save that changes it: sent again, it would make the host pick anew
+      // over a sub-status chosen since.
+      ...(writable('status', statusField) &&
+      (changed.status === true || values.status.substatusId !== undefined)
         ? {
             statusId: values.status.statusId,
             ...(values.status.substatusId === undefined
@@ -1969,8 +1973,12 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
           )
         }
 
+        // Under the same status, "none" in place of the host's default is a
+        // change; under a new one both only say that no sub-status was picked.
         if (
-          (sent.status.substatusId ?? '') !== (was.status.substatusId ?? '')
+          sent.status.statusId === was.status.statusId
+            ? sent.status.substatusId !== was.status.substatusId
+            : (sent.status.substatusId ?? '') !== (was.status.substatusId ?? '')
         ) {
           const oldSubStatus =
             was.status.substatusId === undefined
@@ -2594,7 +2602,9 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
               Details
             </div>
 
-            {isEditMode && canEditCompanyFields ? (
+            {/* A customer with write access edits their own words too: these
+                are the only fields the Edit button opens for one. */}
+            {isEditMode && canWriteTask ? (
               <>
                 <div className={cssStyles.editFieldWrap}>
                   <TextField

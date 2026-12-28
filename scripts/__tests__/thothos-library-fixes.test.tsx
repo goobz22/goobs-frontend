@@ -162,7 +162,29 @@ test('a day held as text is that day west of Greenwich too', async () => {
     expect(readStoredDate('2026-12-10T06:00:00.000Z')?.toISOString()).toBe(
       '2026-12-10T06:00:00.000Z'
     )
+    const moment = Date.UTC(2026, 11, 10, 6)
+    expect(readStoredDate(moment)?.getTime()).toBe(moment)
+    expect(readStoredDate(new Date(moment))?.getTime()).toBe(moment)
     expect(readStoredDate('')).toBeNull()
+  } finally {
+    if (zone === undefined) delete process.env['TZ']
+    else process.env['TZ'] = zone
+  }
+})
+
+test('a picked day saves as that day east of Greenwich too', async () => {
+  const { parseDateInput, writeStoredDate } =
+    await import('../../src/components/Field/Date/dateInput')
+  const zone = process.env['TZ']
+  process.env['TZ'] = 'Asia/Tokyo'
+  try {
+    const picked = parseDateInput('2026-12-11')!
+    expect(writeStoredDate(picked, '2026-12-10')).toBe('2026-12-11')
+    // A row that holds instants keeps getting one.
+    expect(writeStoredDate(picked, '2026-12-10T06:00:00.000Z')).toBe(
+      '2026-12-10T15:00:00.000Z'
+    )
+    expect(writeStoredDate(null, '2026-12-10')).toBe('')
   } finally {
     if (zone === undefined) delete process.env['TZ']
     else process.env['TZ'] = zone

@@ -15,15 +15,17 @@
   `isValid` may be left out (ThothOS #5101).
 - **New task form:** stacks on a phone, marks each empty required field, offers
   staff an assignee (ThothOS #1618, #5174).
-- **Task details:** staff edit the title and description; `onEdit` can carry
-  `title` and `description` (ThothOS #5174).
+- **Task details:** staff, and a customer with write access, edit the title and
+  description; `onEdit` can carry `title` and `description` (ThothOS #5174).
+  Those are the only fields Edit opens for a customer, who had none before.
 - **Changed for hosts:** a new status sends no `substatusId` until the user picks
   one (it sent an empty one), so the host picks the new status's own or clears
   the old one. The list offers "Default for this status" beside the blank, and
   the blank still sends `''`, as does a new status that has no sub-statuses. A
   new task without a sub-status sends an empty one, not the status's id.
 - **Dates held as text** ("2026-12-10") show that day in every time zone in the
-  DataGrid's editors, and the phone add card saves it.
+  DataGrid's editors. A row that holds a plain day gets a plain day back, where
+  the editors saved an instant that is the day before east of Greenwich.
 - **QRCode** gives no verdict on a code the host has not checked.
 - **ComplexTextEditor:** `required` and `error`.
 - Cards, accordions, dropdown menus, the editor's mode switch and search hints

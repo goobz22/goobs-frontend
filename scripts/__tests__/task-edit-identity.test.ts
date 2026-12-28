@@ -1317,6 +1317,40 @@ test("history names a sub-status this form left to the host as the default, not 
   )
 })
 
+test('a status left to the host is not sent again by a later Save of another field', async () => {
+  const calls: unknown[] = []
+  await mount({
+    ...props(value => {
+      calls.push(value)
+    }),
+    schedulingQueueOptions: [{ _id: 'queue-1', queueName: 'Support' }],
+  })
+  await click('Edit')
+  await choose('Status', 'Open')
+  await click('Save')
+  await click('Edit')
+  await choose('Queue', 'Support')
+  await click('Save')
+  expect(calls).toEqual([{ statusId: 'open' }, { schedulingQueueId: 'queue-1' }])
+})
+
+test('history records none picked in place of the default sub-status', async () => {
+  const history: HistoryEntry[] = []
+  await mount(withHistory(props(() => {}), history))
+  await click('Edit')
+  await choose('Status', 'Open')
+  await click('Save')
+  await click('Edit')
+  await clickElement(editControl('Substatus'))
+  await clickElement(
+    document.querySelector<HTMLElement>('[role="option"][data-option-id=""]')!
+  )
+  await click('Save')
+  expect(history.map(entry => entry.description).at(-1)).toContain(
+    'Changed sub-status from "Default for this status" to '
+  )
+})
+
 // ---------------------------------------------------------------------------
 // Code review round 8 of goobs-frontend#87.
 // ---------------------------------------------------------------------------
@@ -1724,7 +1758,7 @@ test("a Save re-sends the form's own earlier write the host has not shown yet", 
   expect(calls[1]).toEqual({ regionId: 'region-west', schedulingQueueId: 'queue-1' })
 })
 
-test('a customer Save writes nothing: a customer has no editor here', async () => {
+test('a customer Save with nothing changed writes nothing', async () => {
   const calls: Record<string, unknown>[] = []
   await mount({
     ...props(value => {
@@ -3164,8 +3198,22 @@ test('Cancel drops an edited title', async () => {
   expect(host!.textContent).not.toContain('Something else')
 })
 
-test('a customer gets no title or description editor', async () => {
-  await mount({ ...props(() => {}), variant: 'customer' })
-  if (host!.querySelector('[data-action="edit"]')) await click('Edit')
-  expect(() => detailText('Title')).toThrow()
+test('a customer with write access edits the title and description, and nothing else', async () => {
+  const calls: unknown[] = []
+  await mount({
+    ...props(value => {
+      calls.push(value)
+    }),
+    variant: 'customer',
+  })
+  await click('Edit')
+  expect(() => editControl('Status')).toThrow()
+  await retype('Description', 'It stopped again.')
+  await click('Save')
+  expect(calls).toEqual([{ description: 'It stopped again.' }])
+})
+
+test('a customer who may only read gets no Edit', async () => {
+  await mount({ ...props(() => {}), variant: 'customer', taskAccess: 'read' })
+  expect(hasButton('Edit')).toBe(false)
 })

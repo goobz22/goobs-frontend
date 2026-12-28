@@ -116,6 +116,9 @@ test('a refused submit marks each empty required field and focuses the first', a
   // Filled, a field loses its mark at once; the others keep theirs.
   await type('input', 'Printer offline')
   expect(marked()).toEqual(['Description', 'Severity', 'Status'])
+  expect(host!.textContent).toContain(
+    'Please fill in all required fields (Description, Severity, Status)'
+  )
   // The next refusal goes to the first field still empty.
   await submit()
   expect(document.activeElement?.tagName).toBe('TEXTAREA')

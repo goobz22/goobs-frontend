@@ -34,13 +34,26 @@ export function parseDateInput(text: string): Date | null | undefined {
 }
 
 /**
- * A date a row holds as text. "2026-12-10" is that day where the person is:
- * read by `new Date` it is midnight UTC, the day before west of Greenwich.
+ * A date a row holds: a date, a timestamp or text. The text "2026-12-10" is
+ * that day where the person is: read by `new Date` it is midnight UTC, the day
+ * before west of Greenwich.
  */
 export function readStoredDate(value: unknown): Date | null {
   if (!value) return null
+  if (typeof value === 'number' || value instanceof Date) return new Date(value)
   const text = String(value)
   return parseDateInput(text) ?? new Date(text)
+}
+
+/**
+ * The picked date as the row stores it. A row that holds a plain day keeps
+ * one: its midnight as an ISO instant is the day before east of Greenwich.
+ */
+export function writeStoredDate(date: Date | null, stored: unknown): string {
+  if (!date) return ''
+  return typeof stored === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(stored)
+    ? formatDateForInput(date)
+    : date.toISOString()
 }
 
 /**

@@ -207,9 +207,8 @@ export const InlineAddTask: React.FC<InlineAddTaskProps> = ({
   const [articleSearchTerm, setArticleSearchTerm] = useState('')
   const [viewingArticle, setViewingArticle] = useState<RawArticle | null>(null)
   const [teamMemberId, setTeamMemberId] = useState('')
-  // The summary as it stood at the last refused submit. Each field's own
-  // message follows the field: it goes the moment the field is filled.
-  const [validationError, setValidationError] = useState('')
+  // After a refused submit the summary and each field's own message follow
+  // the form: a field leaves both the moment it is filled.
   const [refusedSubmits, setRefusedSubmits] = useState(0)
   const rootRef = useRef<HTMLDivElement | null>(null)
   // A refused submit takes the person to the first field that needs them.
@@ -382,15 +381,12 @@ export const InlineAddTask: React.FC<InlineAddTaskProps> = ({
 
   const handleSubmit = () => {
     if (missing.length > 0) {
-      setValidationError(
-        `Please fill in all required fields (${missing.join(', ')})`
-      )
       setActiveTab('details')
       setRefusedSubmits(count => count + 1)
       return
     }
 
-    setValidationError('')
+    setRefusedSubmits(0)
 
     const assignee = isCustomer
       ? undefined
@@ -1096,9 +1092,9 @@ export const InlineAddTask: React.FC<InlineAddTaskProps> = ({
           {/* Validation Error — role="alert" so the missing-field summary is
               announced the moment it appears, without moving focus (WCAG
               4.1.3). */}
-          {validationError && (
+          {refusedSubmits > 0 && missing.length > 0 && (
             <div className={cssStyles.validationError} role="alert">
-              {validationError}
+              {`Please fill in all required fields (${missing.join(', ')})`}
             </div>
           )}
 

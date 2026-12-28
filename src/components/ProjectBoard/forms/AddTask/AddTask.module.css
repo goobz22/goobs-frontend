@@ -643,10 +643,6 @@
   background-color: #374151;
 }
 
-/* --------------------------------------------------------------------------
-   REDUCED MOTION (WCAG 2.3.3) — drop the tab/card/button transitions for
-   users who ask their OS for less motion.
-   -------------------------------------------------------------------------- */
 /* Phone: the sidebar's fixed 280px left the form no room beside it, so the
    two stack and the page scrolls, as the task details view already does. */
 @media (max-width: 767px) {
@@ -683,6 +679,10 @@
   }
 }
 
+/* --------------------------------------------------------------------------
+   REDUCED MOTION (WCAG 2.3.3) — drop the tab/card/button transitions for
+   users who ask their OS for less motion.
+   -------------------------------------------------------------------------- */
 @media (prefers-reduced-motion: reduce) {
   .tab,
   .articleCard,

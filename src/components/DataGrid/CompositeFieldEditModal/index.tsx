@@ -9,7 +9,7 @@ import type { CompositeFieldConfig, RowData, DataGridStyles } from '../types'
 // Field component imports - same as EditableCell
 import TextField from '../../Field/Text'
 import DateField from '../../Field/Date/DateField'
-import { readStoredDate } from '../../Field/Date/dateInput'
+import { readStoredDate, writeStoredDate } from '../../Field/Date/dateInput'
 import TimeField from '../../Field/Time/TimeField'
 import SearchableSimple, {
   type DropdownOption,
@@ -307,7 +307,7 @@ const CompositeFieldEditModal: React.FC<CompositeFieldEditModalProps> = ({
               onChange={(newValue: Date | null) =>
                 handleFieldChange(
                   fieldConfig.field,
-                  newValue ? newValue.toISOString() : ''
+                  writeStoredDate(newValue, value)
                 )
               }
               ariaLabel={fieldConfig.label || fieldConfig.field}

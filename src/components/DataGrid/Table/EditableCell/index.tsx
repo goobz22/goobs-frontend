@@ -5,7 +5,7 @@ import { ColumnDef, type DataGridStyles } from '../../types'
 // Field component imports
 import TextField from '../../../Field/Text'
 import DateField from '../../../Field/Date/DateField'
-import { readStoredDate } from '../../../Field/Date/dateInput'
+import { readStoredDate, writeStoredDate } from '../../../Field/Date/dateInput'
 import SearchableSimple, {
   type DropdownOption,
 } from '../../../Field/Dropdown/SearchableSimple'
@@ -188,7 +188,7 @@ const EditableCell: React.FC<EditableCellProps> = ({
           <DateField
             value={readStoredDate(editingValue)}
             onChange={(newValue: Date | null) =>
-              onEditingValueChange(newValue ? newValue.toISOString() : '')
+              onEditingValueChange(writeStoredDate(newValue, editingValue))
             }
             ariaLabel={column.headerName || column.field}
             styles={fieldStyles}
