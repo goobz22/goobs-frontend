@@ -110,9 +110,13 @@ const ComplexTextEditor: React.FC<ComplexTextEditorProps> = ({
   // <label> that labels no control.
   const editorId = `${reactId}-editor`
   const errorId = `${reactId}-error`
+  // The caller's error, or the form's own when the editor is bound by `name`.
+  const shownError =
+    error ??
+    (formContext && name ? formContext.engine.getError(name) : undefined)
   const fieldAria: EditorFieldAria = {
     ...(required && { 'aria-required': true }),
-    ...(error && { 'aria-invalid': true, 'aria-describedby': errorId }),
+    ...(shownError && { 'aria-invalid': true, 'aria-describedby': errorId }),
   }
   const hasVisibleLabel = Boolean(label) && !accordion
   const editorAriaLabelledBy = hasVisibleLabel ? labelId : undefined
@@ -320,7 +324,7 @@ const ComplexTextEditor: React.FC<ComplexTextEditorProps> = ({
 
   // Render helper text if provided.
   // The error takes the helper's place, and is announced when it appears.
-  const helperTextElement = error ? (
+  const helperTextElement = shownError ? (
     <div
       id={errorId}
       role="alert"
@@ -328,7 +332,7 @@ const ComplexTextEditor: React.FC<ComplexTextEditorProps> = ({
       {...(styles?.theme && { 'data-theme': styles.theme })}
       data-helper-type="error"
     >
-      {error}
+      {shownError}
     </div>
   ) : helperText ? (
     <div
@@ -341,12 +345,8 @@ const ComplexTextEditor: React.FC<ComplexTextEditorProps> = ({
     </div>
   ) : null
 
-  // Tier-1 root data flags. `data-filled` reflects any editor content;
-  // `data-error` surfaces the engine error when bound (this component renders
-  // no error UI of its own beyond caller-supplied helperText, per the contract).
+  // Tier-1 root data flags. `data-filled` reflects any editor content.
   const hasValue = value.length > 0
-  const engineError =
-    formContext && name ? formContext.engine.getError(name) : undefined
 
   if (accordion) {
     const summaryText = accordionSummary || label || 'Text Editor'
@@ -368,7 +368,7 @@ const ComplexTextEditor: React.FC<ComplexTextEditorProps> = ({
         data-component="ComplexTextEditor"
         {...fieldIdentity(name, dataFieldName)}
         data-filled={hasValue ? 'true' : undefined}
-        {...((error || engineError) && { 'data-error': 'true' })}
+        {...(shownError && { 'data-error': 'true' })}
         onBlur={() => boundOnBlur?.()}
       >
         <Accordion
@@ -387,7 +387,7 @@ const ComplexTextEditor: React.FC<ComplexTextEditorProps> = ({
           onChange={handleAccordionChange}
           styles={{ theme: styles?.theme || 'light' }}
         />
-        {error && helperTextElement}
+        {shownError && helperTextElement}
       </div>
     )
   }
@@ -397,7 +397,7 @@ const ComplexTextEditor: React.FC<ComplexTextEditorProps> = ({
       data-component="ComplexTextEditor"
       {...fieldIdentity(name, dataFieldName)}
       data-filled={hasValue ? 'true' : undefined}
-      {...((error || engineError) && { 'data-error': 'true' })}
+      {...(shownError && { 'data-error': 'true' })}
       onBlur={() => boundOnBlur?.()}
     >
       {labelElement}

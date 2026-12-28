@@ -325,11 +325,11 @@ function runCli(): void {
         chunk.file,
         chunk.source
       )) {
-        const loadedBy =
-          EAGER_PAYLOADS.find(payload => payload.dep === dep)?.loadedBy ??
-          'src/components/ComplexTextEditor/utils/conversion.ts'
+        const loadedBy = EAGER_PAYLOADS.find(
+          payload => payload.dep === dep
+        )?.loadedBy
         console.error(
-          `✗ ${chunk.file} eagerly loads ${dep} (marker ${JSON.stringify(marker)}). Load it with a dynamic import() instead — see ${loadedBy}.`
+          `✗ ${chunk.file} eagerly loads ${dep} (marker ${JSON.stringify(marker)}). Load it with a dynamic import() ${loadedBy ? `instead — see ${loadedBy}` : 'or add it to EAGER_PACKAGES with a reason'}.`
         )
         failed = true
       }

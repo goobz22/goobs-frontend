@@ -177,7 +177,6 @@
    -------------------------------------------------------------------------- */
 .header {
   display: flex;
-  flex-wrap: wrap;
   align-items: flex-start;
   gap: 8px;
   width: 100%;
@@ -212,10 +211,17 @@
   font-family: inherit;
 }
 
-/* Beside the header icon (1.5rem and the 8px gap) a long title wraps its own
-   text instead of moving to a line below it. */
-.headerIcon + .title {
-  max-width: calc(100% - 1.5rem - 8px);
+/* On a phone the actions move below a title they leave no room for. Beside the
+   header icon (1.5rem and the 8px gap) a long title still wraps its own text
+   instead of moving to a line below it. */
+@media (max-width: 480px) {
+  .header {
+    flex-wrap: wrap;
+  }
+
+  .headerIcon + .title {
+    max-width: calc(100% - 1.5rem - 8px);
+  }
 }
 
 .title a {

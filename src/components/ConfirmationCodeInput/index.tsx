@@ -390,8 +390,8 @@ const ConfirmationCodeInputs: FC<ConfirmationCodeInputsProps> = ({
 
   const digits = currentValue.padEnd(codeLength, '').split('')
   const allFieldsFilled = currentValue.length >= codeLength
-  // No verdict before the caller has one, or while digits are missing.
-  const showsValid = isValid === true && allFieldsFilled
+  // No verdict before the caller has one, and no "invalid" while digits are
+  // missing. "Valid" is the caller's word, also after it clears the code.
   const showsInvalid = isValid === false && allFieldsFilled
 
   // Tier-1 root data attributes shared by both render branches. `data-filled`
@@ -530,13 +530,11 @@ const ConfirmationCodeInputs: FC<ConfirmationCodeInputsProps> = ({
               not carried by colour alone (1.4.1). */}
           <div
             className={cssStyles.statusIndicator}
-            data-valid={
-              showsValid ? 'true' : showsInvalid ? 'false' : undefined
-            }
+            data-valid={isValid ? 'true' : showsInvalid ? 'false' : undefined}
             role="status"
           >
             <span className={cssStyles.srOnly}>
-              {showsValid
+              {isValid
                 ? 'Code is valid'
                 : showsInvalid
                   ? 'Code is invalid'

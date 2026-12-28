@@ -151,7 +151,7 @@ test('clearing a date field reports no date', async () => {
 })
 
 test('a day held as text is that day west of Greenwich too', async () => {
-  const { formatDateForInput, readStoredDate } =
+  const { formatDateForInput, readStoredDate, readStoredMonth } =
     await import('../../src/components/Field/Date/dateInput')
   const zone = process.env['TZ']
   process.env['TZ'] = 'America/Chicago'
@@ -166,6 +166,10 @@ test('a day held as text is that day west of Greenwich too', async () => {
     expect(readStoredDate(moment)?.getTime()).toBe(moment)
     expect(readStoredDate(new Date(moment))?.getTime()).toBe(moment)
     expect(readStoredDate('')).toBeNull()
+    // A month held as an instant at midnight UTC is December there too.
+    expect(
+      formatDateForInput(readStoredMonth('2026-12-01T00:00:00.000Z'))
+    ).toBe('2026-12-01')
   } finally {
     if (zone === undefined) delete process.env['TZ']
     else process.env['TZ'] = zone
@@ -181,6 +185,10 @@ test('a month is read and written the same way by every grid editor', async () =
   expect(formatDateForInput(readStoredMonth('12/2026'))).toBe('2026-12-01')
   // A whole day, as the phone card used to store it.
   expect(formatDateForInput(readStoredMonth('2026-12-01'))).toBe('2026-12-01')
+  // A year that two digits cannot carry keeps all four.
+  const far = new Date(2055, 5, 1)
+  expect(writeStoredMonth(far)).toBe('06/2055')
+  expect(readStoredMonth(writeStoredMonth(far))).toEqual(far)
   expect(readStoredMonth('soon')).toBeNull()
   expect(readStoredMonth('')).toBeNull()
 })
@@ -263,9 +271,6 @@ test('a code still being typed is not called invalid', async () => {
   expect(verdict().textContent).toBe('')
   expect(verdict().getAttribute('data-valid')).toBeNull()
   await mount(code('12345', false))
-  expect(verdict().textContent).toBe('')
-  // Nor valid: a digit deleted after a correct code ends that verdict.
-  await mount(code('12345', true))
   expect(verdict().textContent).toBe('')
   // Complete, but the caller has not checked it.
   await mount(code('123456'))

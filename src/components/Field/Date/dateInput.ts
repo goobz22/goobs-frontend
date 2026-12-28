@@ -63,18 +63,30 @@ export function readStoredMonth(value: unknown): Date | null {
     /^(\d{1,2})\/(\d{2}|\d{4})$/.exec(String(value ?? '').trim()) ?? []
   if (!month || !year) {
     const date = readStoredDate(value)
-    return date && !Number.isNaN(date.getTime()) ? date : null
+    if (!date || Number.isNaN(date.getTime())) return null
+    // An instant at midnight UTC is that day's date, not a moment: west of
+    // Greenwich its local month can be the one before.
+    const utcDay =
+      !/^\d{4}-\d{2}-\d{2}$/.test(String(value)) &&
+      date.getTime() % 86_400_000 === 0
+    return utcDay
+      ? new Date(date.getUTCFullYear(), date.getUTCMonth(), 1)
+      : date
   }
   const short = Number(year)
   const full = year.length === 4 ? short : short + (short < 50 ? 2000 : 1900)
   return new Date(full, Number(month) - 1, 1)
 }
 
-/** The picked month as a row stores it, "MM/YY". */
+/**
+ * The picked month as a row stores it: "MM/YY", or "MM/YYYY" for a year that
+ * two digits would read back as another century.
+ */
 export function writeStoredMonth(date: Date | null): string {
   if (!date) return ''
   const month = String(date.getMonth() + 1).padStart(2, '0')
-  return `${month}/${String(date.getFullYear()).slice(-2)}`
+  const year = date.getFullYear()
+  return `${month}/${year >= 1950 && year < 2050 ? String(year).slice(-2) : year}`
 }
 
 /**
