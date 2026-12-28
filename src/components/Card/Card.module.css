@@ -212,10 +212,10 @@
   font-family: inherit;
 }
 
-/* In the header row, a small basis: a long title wraps its own text beside the
-   icon, and only moves to its own line when there is no room for this much. */
-.header > .title {
-  flex: 1 1 8rem;
+/* Beside the header icon (1.5rem and the 8px gap) a long title wraps its own
+   text instead of moving to a line below it. */
+.headerIcon + .title {
+  max-width: calc(100% - 1.5rem - 8px);
 }
 
 .title a {

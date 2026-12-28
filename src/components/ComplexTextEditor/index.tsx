@@ -373,10 +373,14 @@ const ComplexTextEditor: React.FC<ComplexTextEditorProps> = ({
       >
         <Accordion
           summary={
-            <>
-              {summaryText}
-              {requiredMark}
-            </>
+            required ? (
+              <span>
+                {summaryText}
+                {requiredMark}
+              </span>
+            ) : (
+              summaryText
+            )
           }
           details={createEditorContent()}
           expanded={accordionExpanded}

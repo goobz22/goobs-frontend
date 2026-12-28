@@ -111,6 +111,23 @@ const EAGER_PAYLOADS: { marker: string; dep: string; loadedBy: string }[] = [
   },
 ]
 
+/**
+ * The packages a built file may import statically. They stay imports, so the
+ * size ceilings below do not count them: a new one is a weight on every page
+ * that draws the component, and is added here with a reason or deferred.
+ */
+const EAGER_PACKAGES = new Set([
+  'react',
+  'react-dom',
+  'react/jsx-runtime',
+  'date-fns',
+  'qrcode',
+  'lodash/cloneDeep.js',
+  'lodash/get.js',
+  'lodash/isEqual.js',
+  'lodash/set.js',
+])
+
 /** One eager-payload finding: which dep leaked into which entry chunk. */
 type PayloadFinding = { entry: string; dep: string; marker: string }
 
@@ -132,15 +149,12 @@ export function findEagerPayloads(
   const findings = EAGER_PAYLOADS.filter(({ marker }) =>
     source.includes(marker)
   ).map(({ marker, dep }) => ({ entry, dep, marker }))
-  const dependencies = [
-    ...EAGER_PAYLOADS.map(payload => payload.dep),
-    'entities',
-  ]
   for (const specifier of staticSpecifiers(source)) {
-    const dep = dependencies.find(
-      name => specifier === name || specifier.startsWith(name + '/')
-    )
-    if (dep && !findings.some(finding => finding.dep === dep)) {
+    if (/^\.\.?\//.test(specifier) || EAGER_PACKAGES.has(specifier)) continue
+    const dep =
+      EAGER_PAYLOADS.find(payload => specifier.startsWith(payload.dep + '/'))
+        ?.dep ?? specifier
+    if (!findings.some(finding => finding.dep === dep)) {
       findings.push({ entry, dep, marker: `static import ${specifier}` })
     }
   }
@@ -239,6 +253,13 @@ function runCli(): void {
     if (external.length !== 1 || external[0]?.dep !== 'entities')
       failures.push('eager external entity table was not detected')
 
+    const unknown = findEagerPayloads(
+      'unknown.js',
+      'import _ from "lodash";import React from "react";import "./sibling.js";'
+    )
+    if (unknown.length !== 1 || unknown[0]?.dep !== 'lodash')
+      failures.push('a package outside the allowed list was not detected')
+
     const clean = findEagerPayloads(
       'clean.js',
       'const load=()=>import("html2canvas");const p=()=>import("jspdf");const html=()=>import("sanitize-html");const text=()=>import("entities");'
@@ -255,7 +276,7 @@ function runCli(): void {
       process.exit(1)
     }
     console.log(
-      'lint-bundle-budget --selftest clean (3 planted payloads detected; deferred imports clean)'
+      'lint-bundle-budget --selftest clean (4 planted payloads detected; deferred imports clean)'
     )
     process.exit(0)
   }
@@ -297,7 +318,7 @@ function runCli(): void {
     }
     console.log(`  static closure of ${rel}: ${chunks.length} file(s)`)
     console.log(
-      `  eager-payload scan: ${EAGER_PAYLOADS.length} payload signatures + 5 static dependency names × ${chunks.length} file(s)`
+      `  eager-payload scan: ${EAGER_PAYLOADS.length} payload signatures + ${EAGER_PACKAGES.size} allowed packages × ${chunks.length} file(s)`
     )
     for (const chunk of chunks) {
       for (const { dep, marker } of findEagerPayloads(

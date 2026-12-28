@@ -6,9 +6,9 @@ import type { ColumnDef } from '../types'
 import { resolveOptionId } from '../../Field/Dropdown/optionId'
 import {
   DATE_INPUT_MAX,
+  formatDateForInput,
   readStoredDate,
   useDateInputText,
-  writeStoredDate,
 } from '../../Field/Date/dateInput'
 import cssStyles from '../DataGrid.module.css'
 
@@ -249,7 +249,7 @@ function CardField({
           id={inputId}
           inputRef={inputRef as React.RefObject<HTMLInputElement>}
           value={readStoredDate(editingValue)}
-          onChange={date => onEditingValueChange(writeStoredDate(date, value))}
+          onChange={date => onEditingValueChange(formatDateForInput(date))}
           onKeyDown={handleKeyDown}
         />
       )
