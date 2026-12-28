@@ -88,7 +88,8 @@ const DateField: React.FC<DateFieldProps> = ({
   useEffect(() => {
     const el = inputRef.current
     if (!el) return
-    const handleNativeInput = () => changeRef.current(el.value)
+    const handleNativeInput = (event: Event) =>
+      changeRef.current(el.value, event)
     el.addEventListener('input', handleNativeInput)
     return () => el.removeEventListener('input', handleNativeInput)
   }, [changeRef])
@@ -129,7 +130,7 @@ const DateField: React.FC<DateFieldProps> = ({
           className={cssStyles.input}
           max={DATE_INPUT_MAX}
           value={text}
-          onChange={e => change(e.target.value)}
+          onChange={e => change(e.target.value, e.nativeEvent)}
           onBlur={() => {
             leave()
             bindingOnBlur?.()

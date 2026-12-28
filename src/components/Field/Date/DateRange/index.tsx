@@ -131,8 +131,10 @@ const DateRange: React.FC<DateRangeProps> = ({
     const startEl = startInputRef.current
     const endEl = endInputRef.current
     if (!startEl || !endEl) return
-    const handleNativeStartInput = () => changeStart.current(startEl.value)
-    const handleNativeEndInput = () => changeEnd.current(endEl.value)
+    const handleNativeStartInput = (event: Event) =>
+      changeStart.current(startEl.value, event)
+    const handleNativeEndInput = (event: Event) =>
+      changeEnd.current(endEl.value, event)
     startEl.addEventListener('input', handleNativeStartInput)
     endEl.addEventListener('input', handleNativeEndInput)
     return () => {
@@ -216,7 +218,9 @@ const DateRange: React.FC<DateRangeProps> = ({
                   className={cssStyles.input}
                   max={DATE_INPUT_MAX}
                   value={startInput.text}
-                  onChange={e => startInput.change(e.target.value)}
+                  onChange={e =>
+                    startInput.change(e.target.value, e.nativeEvent)
+                  }
                   onBlur={startInput.leave}
                   disabled={disabled}
                   required={required}
@@ -247,7 +251,7 @@ const DateRange: React.FC<DateRangeProps> = ({
                 className={cssStyles.input}
                 max={DATE_INPUT_MAX}
                 value={endInput.text}
-                onChange={e => endInput.change(e.target.value)}
+                onChange={e => endInput.change(e.target.value, e.nativeEvent)}
                 onBlur={endInput.leave}
                 disabled={disabled}
                 required={required}

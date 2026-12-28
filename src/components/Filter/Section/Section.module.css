@@ -247,7 +247,8 @@
 /* Visible vertical divider between adjacent chip groups on the same row. */
 .chipCluster:not(:first-child) {
   padding-inline-start: clamp(10px, 2.5vw, 16px);
-  border-inline-start: 1px solid color-mix(in srgb, var(--fs-accent) 25%, transparent);
+  border-inline-start: 1px solid
+    color-mix(in srgb, var(--fs-accent) 25%, transparent);
 }
 
 .chipClusterLabel {

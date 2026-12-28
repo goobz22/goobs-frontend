@@ -1,7 +1,6 @@
 'use client'
 
-import { useState } from 'react'
-import { useLatestRef } from '../../../utils/useLatestRef'
+import { useRef, useState } from 'react'
 
 /** The latest date a date input takes: without it the year accepts six digits. */
 export const DATE_INPUT_MAX = '9999-12-31'
@@ -53,15 +52,14 @@ export function useDateInputText(
   }
   const text = draft ?? stored
   // One keystroke reaches the field twice, through its own `input` listener
-  // and through React's `onChange`. The second is dropped until the change
-  // has been rendered (each render brings a new, empty box), so a host hears
-  // of it once.
-  const handled = useLatestRef<{ text: string | null }>({ text: null })
+  // and through React's `onChange`, both holding the same browser event: the
+  // second is dropped, so a host hears of a date once.
+  const handled = useRef<Event | null>(null)
   return {
     text,
-    change: (next: string) => {
-      if (next === text || next === handled.current.text) return
-      handled.current.text = next
+    change: (next: string, event: Event) => {
+      if (next === text || event === handled.current) return
+      handled.current = event
       const date = parseDateInput(next)
       if (date === undefined) {
         setDraft(next)
