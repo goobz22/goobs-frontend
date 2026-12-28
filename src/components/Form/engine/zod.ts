@@ -22,9 +22,9 @@
  */
 
 import React, { useCallback, useMemo, useRef, useState } from 'react'
-import cloneDeep from 'lodash/cloneDeep'
-import get from 'lodash/get'
-import set from 'lodash/set'
+import cloneDeep from 'lodash/cloneDeep.js'
+import get from 'lodash/get.js'
+import set from 'lodash/set.js'
 import { emitDiag } from '../../../utils/diag'
 import { redactDiagnosticFields } from '../../../utils/security'
 import type { FormEngine } from '../context'

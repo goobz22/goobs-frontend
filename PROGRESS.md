@@ -1,3 +1,28 @@
+# 0.304.0: faults ThothOS worked around, and one file per component
+
+- **One file per module (ThothOS #8281).** The ES build no longer comes as one
+  file, so a page pays for the components it draws: a button is 2.7 KB gzip
+  instead of the whole library. The packages under `dependencies` stay imports.
+  `'use client'` is on every file but the index. Imports do not change:
+  `import { X } from 'goobs-frontend'`. The UMD file and the stylesheet are
+  still one file each.
+- **Breaking type:** `SaveButton` requires `outcome` (ThothOS #4495).
+- **DataGrid:** no "0 select" with nothing selected, a phone card's expand button
+  sits in a gridcell, columns resize by touch (ThothOS #5101, #1722, #4202).
+- **DateField, DateRange:** a half-typed year stays in the field and is not
+  reported (ThothOS #5101).
+- **ConfirmationCodeInput:** no verdict before the code is typed and checked;
+  `isValid` may be left out (ThothOS #5101).
+- **New task form:** stacks on a phone, marks each empty required field, offers
+  staff an assignee (ThothOS #1618, #5174).
+- **Task details:** staff edit the title and description; `onEdit` can carry
+  `title` and `description` (ThothOS #5174).
+- **ComplexTextEditor:** `required` and `error`.
+- Cards, accordions, dropdown menus, the editor's mode switch and search hints
+  stay inside a phone's width (ThothOS #1706).
+
+Not published. `npm publish` runs every gate first (`prepublishOnly`).
+
 # W-976 production security audit — 0.302.8
 
 Implementation and local verification are complete on 2026-10-07. The public
