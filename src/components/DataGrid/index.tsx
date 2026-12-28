@@ -623,6 +623,15 @@ function DataGridContent({
         // Convert value to editable string format based on type
         if (currentValue == null) {
           setEditingValue(isMultiselect ? '[]' : '')
+        } else if (
+          currentValue instanceof Date ||
+          (column?.type === 'date' && typeof currentValue === 'number')
+        ) {
+          // The editors read a date as text; an invalid one has none.
+          const date = new Date(currentValue)
+          setEditingValue(
+            Number.isNaN(date.getTime()) ? '' : date.toISOString()
+          )
         } else if (isMultiselect && Array.isArray(currentValue)) {
           // Multiselect values stored as JSON array string during editing
           setEditingValue(JSON.stringify(currentValue))

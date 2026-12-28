@@ -9,7 +9,8 @@ ambiguous or invalid explicit selections must not choose another record.
 The editor must await the host edit promise, prevent repeated saves/cancellation
 while pending, retain the draft and display a refusal, and close only after a
 successful save. Case-history success messages follow successful persistence.
-A customer has no field editor here, so a customer's Save writes nothing. Host
+A customer with write access edits only the title and description, so a host
+whose `onEdit` serves customers must accept and authorize those two. Host
 server validation and authorization remain required and are not established by
 library tests.
 
@@ -22,14 +23,15 @@ library tests.
   put back to its stored value is not changed), plus
   each one holding the form's own write the host has not shown yet (a host
   that fills a left-out key from a lagging copy would undo it)
-  (`fieldsForWrite`). An untouched field is never written: neither a value
+  (`fieldsForWrite`). The exception is a new status whose sub-status is left to
+  the host: only the Save that picks it sends it. An untouched field is never written: neither a value
   the props have not refreshed, which would undo a change made elsewhere, nor
   a guess from labels. Title and description are edited in the Details tab
-  beside the sidebar fields, by staff only, and are sent trimmed; blanking
+  beside the sidebar fields, by staff and by a customer with write access (who
+  has no other field editor), and are sent trimmed; blanking
   either is refused with its draft kept, and spaces alone are no change.
   A Save with nothing to write makes no write at all (an empty
-  payload would still reach a host, as `{ _id }` on the board), so a
-  customer's Save writes nothing. The Resolution and notes Saves follow the
+  payload would still reach a host, as `{ _id }` on the board). The Resolution and notes Saves follow the
   same rule: unchanged, they close the editor with no write and no history
   entry. Re-picking the option a dropdown already holds (the current status)
   is no change either: the Dropdown reports nothing, so the sub-status stays.

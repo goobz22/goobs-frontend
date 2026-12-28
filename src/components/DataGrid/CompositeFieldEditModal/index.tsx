@@ -9,7 +9,12 @@ import type { CompositeFieldConfig, RowData, DataGridStyles } from '../types'
 // Field component imports - same as EditableCell
 import TextField from '../../Field/Text'
 import DateField from '../../Field/Date/DateField'
-import { readStoredDate, writeStoredDate } from '../../Field/Date/dateInput'
+import {
+  readStoredDate,
+  readStoredMonth,
+  writeStoredDate,
+  writeStoredMonth,
+} from '../../Field/Date/dateInput'
 import TimeField from '../../Field/Time/TimeField'
 import SearchableSimple, {
   type DropdownOption,
@@ -307,7 +312,7 @@ const CompositeFieldEditModal: React.FC<CompositeFieldEditModalProps> = ({
               onChange={(newValue: Date | null) =>
                 handleFieldChange(
                   fieldConfig.field,
-                  writeStoredDate(newValue, value)
+                  writeStoredDate(newValue, rowData[fieldConfig.field])
                 )
               }
               ariaLabel={fieldConfig.label || fieldConfig.field}
@@ -315,45 +320,18 @@ const CompositeFieldEditModal: React.FC<CompositeFieldEditModalProps> = ({
             />
           )
 
-        case 'monthYear': {
-          // Parse MM/YY or MM/YYYY format to Date
-          let dateValue: Date | null = null
-          if (value) {
-            const parts = String(value).split('/')
-            if (parts.length === 2 && parts[0] && parts[1]) {
-              const month = parseInt(parts[0], 10)
-              const yearStr = parts[1]
-              let year = parseInt(yearStr, 10)
-
-              // Handle 2-digit year
-              if (yearStr.length === 2) {
-                year = year < 50 ? 2000 + year : 1900 + year
-              }
-
-              if (!isNaN(month) && !isNaN(year)) {
-                dateValue = new Date(year, month - 1, 1)
-              }
-            }
-          }
-
+        case 'monthYear':
           return fieldContainer(
             <DateField
-              value={dateValue}
-              onChange={(newValue: Date | null) => {
-                if (newValue) {
-                  const month = String(newValue.getMonth() + 1).padStart(2, '0')
-                  const year = String(newValue.getFullYear()).slice(-2)
-                  handleFieldChange(fieldConfig.field, `${month}/${year}`)
-                } else {
-                  handleFieldChange(fieldConfig.field, '')
-                }
-              }}
+              value={readStoredMonth(value)}
+              onChange={(newValue: Date | null) =>
+                handleFieldChange(fieldConfig.field, writeStoredMonth(newValue))
+              }
               variant="month-year"
               ariaLabel={fieldConfig.label || fieldConfig.field}
               styles={fieldStyles}
             />
           )
-        }
 
         case 'time': {
           // Convert string value to Date for TimeField
@@ -663,7 +641,14 @@ const CompositeFieldEditModal: React.FC<CompositeFieldEditModalProps> = ({
           )
       }
     },
-    [fieldValues, fieldErrors, fieldStyles, isSacredTheme, handleFieldChange]
+    [
+      fieldValues,
+      fieldErrors,
+      fieldStyles,
+      isSacredTheme,
+      handleFieldChange,
+      rowData,
+    ]
   )
 
   return (

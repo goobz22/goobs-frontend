@@ -3206,6 +3206,8 @@ test('a customer with write access edits the title and description, and nothing 
     }),
     variant: 'customer',
   })
+  // Their editors are in the Details tab, wherever Edit is pressed from.
+  await click('Comments')
   await click('Edit')
   expect(() => editControl('Status')).toThrow()
   await retype('Description', 'It stopped again.')

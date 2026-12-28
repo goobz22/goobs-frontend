@@ -440,7 +440,7 @@
   --ct-simple-shadow: 0 0 8px var(--goobs-gold-a10);
 }
 
-/* An invalid field, in any of the three editing surfaces, focused or not. */
+/* An invalid field, focused or not. The markdown one is below. */
 .simpleTextarea[aria-invalid='true'],
 .simpleTextarea[aria-invalid='true']:focus,
 .editorArea:has([aria-invalid='true']) {
@@ -483,6 +483,11 @@
   outline: none;
   resize: vertical;
   width: 100%;
+}
+
+/* It is the editing surface itself, without the border `.editorArea` has. */
+.markdownTextarea[aria-invalid='true'] {
+  border: 1px solid var(--goobs-danger);
 }
 
 .markdownTextarea[data-preview='true'] {

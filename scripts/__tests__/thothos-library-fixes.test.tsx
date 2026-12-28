@@ -172,6 +172,37 @@ test('a day held as text is that day west of Greenwich too', async () => {
   }
 })
 
+test('a month is read and written the same way by every grid editor', async () => {
+  const { formatDateForInput, readStoredMonth, writeStoredMonth } =
+    await import('../../src/components/Field/Date/dateInput')
+  const december = readStoredMonth('12/26')
+  expect(formatDateForInput(december)).toBe('2026-12-01')
+  expect(writeStoredMonth(december)).toBe('12/26')
+  expect(formatDateForInput(readStoredMonth('12/2026'))).toBe('2026-12-01')
+  // A whole day, as the phone card used to store it.
+  expect(formatDateForInput(readStoredMonth('2026-12-01'))).toBe('2026-12-01')
+  expect(readStoredMonth('soon')).toBeNull()
+  expect(readStoredMonth('')).toBeNull()
+})
+
+test('a cell cleared and then picked again still saves a plain day', async () => {
+  const { default: EditableCell } =
+    await import('../../src/components/DataGrid/Table/EditableCell')
+  const saved: string[] = []
+  await mount(
+    createElement(EditableCell, {
+      column: { field: 'due', headerName: 'Due', type: 'date' },
+      value: '2026-12-10',
+      editingValue: '',
+      onEditingValueChange: value => saved.push(value),
+      onSave: () => {},
+      onCancel: () => {},
+    } as React.ComponentProps<typeof EditableCell>)
+  )
+  await typeInto(find<HTMLInputElement>('input'), '2026-12-11')
+  expect(saved).toEqual(['2026-12-11'])
+})
+
 test('a picked day saves as that day east of Greenwich too', async () => {
   const { parseDateInput, writeStoredDate } =
     await import('../../src/components/Field/Date/dateInput')
@@ -180,6 +211,8 @@ test('a picked day saves as that day east of Greenwich too', async () => {
   try {
     const picked = parseDateInput('2026-12-11')!
     expect(writeStoredDate(picked, '2026-12-10')).toBe('2026-12-11')
+    // So does a row that held none.
+    expect(writeStoredDate(picked, '')).toBe('2026-12-11')
     // A row that holds instants keeps getting one.
     expect(writeStoredDate(picked, '2026-12-10T06:00:00.000Z')).toBe(
       '2026-12-10T15:00:00.000Z'
@@ -231,6 +264,9 @@ test('a code still being typed is not called invalid', async () => {
   expect(verdict().textContent).toBe('')
   expect(verdict().getAttribute('data-valid')).toBeNull()
   await mount(code('12345', false))
+  expect(verdict().textContent).toBe('')
+  // Nor valid: a digit deleted after a correct code ends that verdict.
+  await mount(code('12345', true))
   expect(verdict().textContent).toBe('')
   // Complete, but the caller has not checked it.
   await mount(code('123456'))

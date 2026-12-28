@@ -1776,6 +1776,8 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     editWrite.setError(null)
     editFields.forEach(field => field.reset())
     setIsEditMode(true)
+    // A customer's only editors, the title and description, are in this tab.
+    if (viewerIsCustomer) setActiveTab('details')
   }
 
   const handleSaveEdit = async () => {
@@ -1786,6 +1788,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     const newDescription = editedText(descriptionField)
     if (newTitle === '' || newDescription === '') {
       editWrite.setError(newTitle === '' ? BLANK_TITLE : BLANK_DESCRIPTION)
+      setActiveTab('details')
       return
     }
     const sent: TaskFieldValues = {
@@ -1813,8 +1816,8 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
       topicIds: topicsField.dirty,
       articleIds: articlesField.dirty,
     }
-    // Nothing changed (a customer has no editor here at all): there is
-    // nothing to write, so no write is made and the editor just closes. An
+    // Nothing changed: there is nothing to write, so no write is made and
+    // the editor just closes. An
     // empty payload would still reach the host as a write ({ _id } on the
     // board), which a host that fills left-out keys would apply.
     if (!Object.values(changed).some(Boolean)) {

@@ -628,7 +628,7 @@ export const DisabledMenuLink: Story = {
     await expect(enabled).not.toHaveAttribute('aria-disabled')
 
     // Disabled item: href dropped, announced disabled, no longer a link role.
-    const disabled = canvas.getByText('Disabled Link')
+    const disabled = canvas.getByText('Disabled Link').closest('a')
     await expect(disabled).not.toHaveAttribute('href')
     await expect(disabled).toHaveAttribute('aria-disabled', 'true')
     await expect(disabled).toHaveAttribute('data-disabled', 'true')

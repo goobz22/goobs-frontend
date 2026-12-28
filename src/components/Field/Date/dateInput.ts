@@ -46,14 +46,35 @@ export function readStoredDate(value: unknown): Date | null {
 }
 
 /**
- * The picked date as the row stores it. A row that holds a plain day keeps
- * one: its midnight as an ISO instant is the day before east of Greenwich.
+ * The picked date as the row stores it: a plain day, unless `stored`, the
+ * row's own value before the edit, is an instant. A plain day saved as the
+ * instant of its midnight is the day before east of Greenwich.
  */
 export function writeStoredDate(date: Date | null, stored: unknown): string {
   if (!date) return ''
-  return typeof stored === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(stored)
-    ? formatDateForInput(date)
-    : date.toISOString()
+  const holdsInstant =
+    Boolean(stored) && !/^\d{4}-\d{2}-\d{2}$/.test(String(stored))
+  return holdsInstant ? date.toISOString() : formatDateForInput(date)
+}
+
+/** A month a row holds as "MM/YY" or "MM/YYYY", or as any stored date. */
+export function readStoredMonth(value: unknown): Date | null {
+  const [, month, year] =
+    /^(\d{1,2})\/(\d{2}|\d{4})$/.exec(String(value ?? '').trim()) ?? []
+  if (!month || !year) {
+    const date = readStoredDate(value)
+    return date && !Number.isNaN(date.getTime()) ? date : null
+  }
+  const short = Number(year)
+  const full = year.length === 4 ? short : short + (short < 50 ? 2000 : 1900)
+  return new Date(full, Number(month) - 1, 1)
+}
+
+/** The picked month as a row stores it, "MM/YY". */
+export function writeStoredMonth(date: Date | null): string {
+  if (!date) return ''
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  return `${month}/${String(date.getFullYear()).slice(-2)}`
 }
 
 /**

@@ -3,7 +3,12 @@
 import React, { useState, useCallback, useMemo, useId } from 'react'
 import TextField from '../../Field/Text'
 import DateField from '../../Field/Date/DateField'
-import { formatDateForInput, readStoredDate } from '../../Field/Date/dateInput'
+import {
+  formatDateForInput,
+  readStoredDate,
+  readStoredMonth,
+  writeStoredMonth,
+} from '../../Field/Date/dateInput'
 import TimeField from '../../Field/Time/TimeField'
 import SearchableDropdown from '../../Field/Dropdown/SearchableSimple'
 import MultiSelectChip from '../../Field/Dropdown/MultiSelect'
@@ -254,9 +259,9 @@ function AddCard({
     if (fieldDef.type === 'monthYear') {
       return (
         <DateField
-          value={readStoredDate(value)}
+          value={readStoredMonth(value)}
           onChange={date =>
-            handleFieldChange(fieldDef.field, formatDateForInput(date))
+            handleFieldChange(fieldDef.field, writeStoredMonth(date))
           }
           variant="month-year"
           {...(fieldDef.helperText && { helperText: fieldDef.helperText })}

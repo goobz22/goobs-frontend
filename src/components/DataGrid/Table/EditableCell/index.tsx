@@ -5,7 +5,12 @@ import { ColumnDef, type DataGridStyles } from '../../types'
 // Field component imports
 import TextField from '../../../Field/Text'
 import DateField from '../../../Field/Date/DateField'
-import { readStoredDate, writeStoredDate } from '../../../Field/Date/dateInput'
+import {
+  readStoredDate,
+  readStoredMonth,
+  writeStoredDate,
+  writeStoredMonth,
+} from '../../../Field/Date/dateInput'
 import SearchableSimple, {
   type DropdownOption,
 } from '../../../Field/Dropdown/SearchableSimple'
@@ -188,7 +193,7 @@ const EditableCell: React.FC<EditableCellProps> = ({
           <DateField
             value={readStoredDate(editingValue)}
             onChange={(newValue: Date | null) =>
-              onEditingValueChange(writeStoredDate(newValue, editingValue))
+              onEditingValueChange(writeStoredDate(newValue, value))
             }
             ariaLabel={column.headerName || column.field}
             styles={fieldStyles}
@@ -196,27 +201,7 @@ const EditableCell: React.FC<EditableCellProps> = ({
         </div>
       )
 
-    case 'monthYear': {
-      // Parse MM/YY or MM/YYYY format to Date
-      let dateValue: Date | null = null
-      if (editingValue) {
-        const parts = editingValue.split('/')
-        if (parts.length === 2 && parts[0] && parts[1]) {
-          const month = parseInt(parts[0], 10)
-          const yearStr = parts[1]
-          let year = parseInt(yearStr, 10)
-
-          // Handle 2-digit year
-          if (yearStr.length === 2) {
-            year = year < 50 ? 2000 + year : 1900 + year
-          }
-
-          if (!isNaN(month) && !isNaN(year)) {
-            dateValue = new Date(year, month - 1, 1)
-          }
-        }
-      }
-
+    case 'monthYear':
       return (
         <div
           ref={cellRef}
@@ -224,23 +209,16 @@ const EditableCell: React.FC<EditableCellProps> = ({
           style={{ width: '100%' }}
         >
           <DateField
-            value={dateValue}
-            onChange={(newValue: Date | null) => {
-              if (newValue) {
-                const month = String(newValue.getMonth() + 1).padStart(2, '0')
-                const year = String(newValue.getFullYear()).slice(-2)
-                onEditingValueChange(`${month}/${year}`)
-              } else {
-                onEditingValueChange('')
-              }
-            }}
+            value={readStoredMonth(editingValue)}
+            onChange={(newValue: Date | null) =>
+              onEditingValueChange(writeStoredMonth(newValue))
+            }
             variant="month-year"
             ariaLabel={column.headerName || column.field}
             styles={fieldStyles}
           />
         </div>
       )
-    }
 
     case 'searchableDropdown':
     case 'dropdown': {
