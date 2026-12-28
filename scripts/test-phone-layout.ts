@@ -9,7 +9,7 @@ import { browserFixture, fixtureImport } from './browser-fixture'
 const PHONE = { width: 390, height: 844 }
 const DESK = { width: 1280, height: 900 }
 const fixture = await browserFixture(
-  `import ${fixtureImport('scripts/fixtures/phone-layout.tsx')}`,
+  `import { drawPhoneSurface } from ${fixtureImport('scripts/fixtures/phone-layout.tsx')}; drawPhoneSurface()`,
   { viewport: PHONE }
 )
 const { page, errors } = fixture
@@ -219,7 +219,9 @@ try {
       console.log(`✓ ${name}`)
     } catch (error) {
       failed += 1
-      console.error(`✗ ${name}\n  ${String(error)}`)
+      console.error(
+        `✗ ${name}\n  ${String(error)}\n  page errors: ${errors.join('; ') || 'none'}`
+      )
     }
   }
 } finally {

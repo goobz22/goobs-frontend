@@ -122,9 +122,16 @@ const surfaces: Record<string, () => React.ReactElement> = {
   ),
 }
 
-const name = new URLSearchParams(location.search).get('show') ?? ''
-const Surface = surfaces[name]
-const host = document.getElementById('root')
-if (!Surface || !host) throw new Error('No such surface: ' + name)
-document.body.style.margin = '0'
-createRoot(host).render(<Surface />)
+/**
+ * Draws the surface the address asks for. A call, not a side effect of the
+ * import: package.json declares only the CSS to have side effects, so a bundler
+ * drops a bare import of this file.
+ */
+export function drawPhoneSurface(): void {
+  const name = new URLSearchParams(location.search).get('show') ?? ''
+  const Surface = surfaces[name]
+  const host = document.getElementById('root')
+  if (!Surface || !host) throw new Error('No such surface: ' + name)
+  document.body.style.margin = '0'
+  createRoot(host).render(<Surface />)
+}
