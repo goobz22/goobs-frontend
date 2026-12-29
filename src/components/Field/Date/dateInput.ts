@@ -21,67 +21,46 @@ export function parseDateInput(text: string): Date | null | undefined {
   return Number.isNaN(date.getTime()) ? undefined : date
 }
 
-/** A day a host keeps as a date: an instant at exactly midnight UTC. */
-export const isMidnightUtc = (date: Date): boolean =>
-  date.getTime() % 86_400_000 === 0
+const PLAIN_DAY = /^\d{4}-\d{2}-\d{2}$/
 
 /**
- * A date a row holds: a date, a timestamp or text. The text "2026-12-10" is
- * that day where the person is, and so is an instant at midnight UTC, which is
- * what a host that keeps days as dates hands back: read by `new Date` both are
- * the day before west of Greenwich.
+ * A date a row or a form holds: a date, a timestamp or text. The text
+ * "2026-12-10" is that day where the person is: `new Date` reads it as midnight
+ * UTC, the day before west of Greenwich. Anything else is the moment it is.
  */
 export function readStoredDate(value: unknown): Date | null {
   if (value === undefined || value === null || value === '') return null
-  const day = typeof value === 'string' ? parseDateInput(value) : undefined
-  if (day) return day
-  const date =
-    typeof value === 'number' || value instanceof Date
-      ? new Date(value)
-      : new Date(String(value))
-  if (!isMidnightUtc(date)) return date
-  const local = new Date(2000, date.getUTCMonth(), date.getUTCDate())
-  // Not through the constructor, which reads the years 0 to 99 as 1900 to 1999.
-  local.setFullYear(
-    date.getUTCFullYear(),
-    date.getUTCMonth(),
-    date.getUTCDate()
-  )
-  return local
+  if (value instanceof Date) return value
+  if (typeof value === 'number') return new Date(value)
+  const text = String(value)
+  return new Date(PLAIN_DAY.test(text) ? `${text}T00:00:00` : text)
 }
 
 /**
- * The picked date as the row stores it. A row that held text with no time in
- * it (`stored`) gets a plain day, and a row that held a day as midnight UTC gets
- * that: the instant of its own midnight is the day before east of Greenwich.
- * Any other row, an empty one too, gets an instant.
+ * The picked date as the row stores it: a plain day where the row held text
+ * with no time in it (`stored`), else the instant of the day's midnight.
  */
 export function writeStoredDate(date: Date | null, stored: unknown): string {
   if (!date) return ''
-  const day = formatDateForInput(date)
-  if (typeof stored === 'string' && stored && !/\d:\d/.test(stored)) return day
-  const heldAtMidnightUtc =
-    Boolean(stored) && isMidnightUtc(new Date(stored as string | number | Date))
-  return heldAtMidnightUtc ? `${day}T00:00:00.000Z` : date.toISOString()
+  return typeof stored === 'string' && stored && !/\d:\d/.test(stored)
+    ? formatDateForInput(date)
+    : date.toISOString()
 }
 
 /**
- * A month a row holds as "MM/YY" or "MM/YYYY", with another separator or none,
- * or as a stored date.
+ * A month a row holds: "MM/YY" or "MM/YYYY", with another separator or none, or
+ * "YYYY-MM", with or without a day.
  */
 export function readStoredMonth(value: unknown): Date | null {
   const held = String(value ?? '').trim()
+  const [, longYear, longMonth] =
+    /^(\d{4})-(0[1-9]|1[0-2])(?:-\d{2})?$/.exec(held) ?? []
+  if (longYear) return new Date(Number(longYear), Number(longMonth) - 1, 1)
   const [, month, year] =
-    /^(\d{1,2})[/. -](\d{2}|\d{4})$/.exec(held) ??
+    /^(0?[1-9]|1[0-2])[/. -](\d{2}|\d{4})$/.exec(held) ??
     /^(0[1-9]|1[0-2])(\d{2}|\d{4})$/.exec(held) ??
     []
-  if (!month || !year) {
-    // Text read as a date needs a year of four digits and more than that year:
-    // `new Date` makes one up for "26 Dec" and reads "1326" as a year.
-    if (typeof value === 'string' && !/\d{4}\D|\D\d{4}/.test(held)) return null
-    const date = readStoredDate(value)
-    return date && !Number.isNaN(date.getTime()) ? date : null
-  }
+  if (!month || !year) return null
   const short = Number(year)
   const full = year.length === 4 ? short : short + (short < 50 ? 2000 : 1900)
   return new Date(full, Number(month) - 1, 1)

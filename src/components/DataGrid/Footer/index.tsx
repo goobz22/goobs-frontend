@@ -5,7 +5,6 @@ import { createPortal } from 'react-dom'
 import type { ColumnDef, RowData, DataGridStyles } from '../types'
 import Dropdown from '../../Field/Dropdown/Regular'
 import type { FieldStyleOverrides } from '../../Field/Shell/types'
-import { isMidnightUtc, readStoredDate } from '../../Field/Date/dateInput'
 import { escapeCsvCell } from '../../../utils/security'
 import cssStyles from '../DataGrid.module.css'
 
@@ -399,16 +398,12 @@ const TablePagination: React.FC<{
 }
 
 // CSV Export utility function
-// Helper to format a value for CSV export. `isDay`: the column holds dates, so
-// midnight UTC is a day (the one the editor shows) and not a time of day.
-const formatValueForCSV = (value: unknown, isDay = false): string => {
+// Helper to format a value for CSV export
+const formatValueForCSV = (value: unknown): string => {
   if (value === null || value === undefined) return ''
 
   // Handle Date objects
   if (value instanceof Date) {
-    if (isDay && isMidnightUtc(value)) {
-      return formatValueForCSV(value.toISOString(), true)
-    }
     return value.toISOString()
   }
 
@@ -420,8 +415,6 @@ const formatValueForCSV = (value: unknown, isDay = false): string => {
       try {
         const date = new Date(value)
         if (!isNaN(date.getTime())) {
-          const day = isDay && isMidnightUtc(date) && readStoredDate(value)
-          if (day) return day.toLocaleDateString('en-US')
           // Explicit locale keeps the exported CSV deterministic regardless of
           // the exporter's runtime locale (and avoids SSR/client drift).
           return date.toLocaleString('en-US')
@@ -470,12 +463,8 @@ const exportToCSV = (
 
   // Create headers: use column headerName if field matches, otherwise use field name
   const fieldToHeader: Record<string, string> = {}
-  const dateFields = new Set<string>()
   columns.forEach(col => {
     fieldToHeader[col.field] = col.headerName || col.field
-    if ((col.creationField?.type || col.type) === 'date') {
-      dateFields.add(col.field)
-    }
   })
 
   const fields = Array.from(allFields)
@@ -491,7 +480,7 @@ const exportToCSV = (
   rows.forEach(row => {
     const values = fields.map(field => {
       const value = row[field]
-      const formatted = formatValueForCSV(value, dateFields.has(field))
+      const formatted = formatValueForCSV(value)
       return escapeCsvCell(formatted)
     })
     csvRows.push(values.join(','))

@@ -151,7 +151,7 @@ test('clearing a date field reports no date', async () => {
 })
 
 test('a day held as text is that day west of Greenwich too', async () => {
-  const { formatDateForInput, readStoredDate, readStoredMonth } =
+  const { formatDateForInput, readStoredDate } =
     await import('../../src/components/Field/Date/dateInput')
   const zone = process.env['TZ']
   process.env['TZ'] = 'America/Chicago'
@@ -167,17 +167,6 @@ test('a day held as text is that day west of Greenwich too', async () => {
     expect(readStoredDate(new Date(moment))?.getTime()).toBe(moment)
     expect(readStoredDate('')).toBeNull()
     expect(formatDateForInput(readStoredDate('0026-12-10'))).toBe('0026-12-10')
-    // A host that keeps days as dates hands back midnight UTC: still that day.
-    for (const held of [
-      '2026-12-10T00:00:00.000Z',
-      new Date('2026-12-10'),
-      Date.UTC(2026, 11, 10),
-    ])
-      expect(formatDateForInput(readStoredDate(held))).toBe('2026-12-10')
-    // A month held as an instant at midnight UTC is December there too.
-    expect(
-      formatDateForInput(readStoredMonth('2026-12-01T00:00:00.000Z'))
-    ).toBe('2026-12-01')
   } finally {
     if (zone === undefined) delete process.env['TZ']
     else process.env['TZ'] = zone
@@ -205,7 +194,7 @@ test('a field bound to a form shows a plain day held as text, and is required as
         Form,
         {
           schema: z.object({ due: z.string(), notes: z.string().min(1) }),
-          initialValues: { due: '2026-12-10T00:00:00.000Z', notes: '' },
+          initialValues: { due: '2026-12-10', notes: '' },
           onSubmit: () => {},
         } as unknown as React.ComponentProps<typeof Form>,
         createElement(DateField, {
@@ -229,7 +218,7 @@ test('a field bound to a form shows a plain day held as text, and is required as
     expect(due.value).toBe('')
     await typeInto(due, '2026-12-11')
     expect(due.value).toBe('2026-12-11')
-    expect(held['due']).toBe('2026-12-11T00:00:00.000Z')
+    expect(held['due']).toBe('2026-12-11')
   } finally {
     if (zone === undefined) delete process.env['TZ']
     else process.env['TZ'] = zone
@@ -255,6 +244,7 @@ test('a month is read and written the same way by every grid editor', async () =
   expect(formatDateForInput(readStoredMonth('12-26'))).toBe('2026-12-01')
   expect(formatDateForInput(readStoredMonth('2026-12'))).toBe('2026-12-01')
   expect(readStoredMonth('26 Dec')).toBeNull()
+  expect(readStoredMonth('13/26')).toBeNull()
   expect(readStoredMonth('2026')).toBeNull()
   expect(readStoredMonth('')).toBeNull()
 })
@@ -290,10 +280,6 @@ test('a picked day saves as that day east of Greenwich too', async () => {
     expect(writeStoredDate(picked, '')).toBe('2026-12-10T15:00:00.000Z')
     expect(writeStoredDate(picked, '2026-12-10T06:00:00.000Z')).toBe(
       '2026-12-10T15:00:00.000Z'
-    )
-    // A row that holds the day as midnight UTC keeps holding it that way.
-    expect(writeStoredDate(picked, '2026-12-10T00:00:00.000Z')).toBe(
-      '2026-12-11T00:00:00.000Z'
     )
     expect(writeStoredDate(null, '2026-12-10')).toBe('')
   } finally {

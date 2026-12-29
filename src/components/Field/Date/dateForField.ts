@@ -1,17 +1,7 @@
 import { useState } from 'react'
 import { firstFormFor } from '../../Form/schema'
 import { formatDateForInput } from './formatDateForInput'
-import { readStoredDate, writeStoredDate } from './dateInput'
-
-/**
- * A date a form holds. Text is read as a stored date; a `Date` or a timestamp
- * is the moment it is, midnight UTC (6 PM in Chicago) included, since a form
- * can hold a time of day in it.
- */
-export function readFieldDate(value: unknown): Date | null {
-  if (value instanceof Date) return value
-  return typeof value === 'number' ? new Date(value) : readStoredDate(value)
-}
+import { writeStoredDate } from './dateInput'
 
 /**
  * The picked date as a form stores it for `name`: the way the field held it

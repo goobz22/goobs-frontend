@@ -248,7 +248,7 @@ function CardField({
         <CardDateInput
           id={inputId}
           inputRef={inputRef as React.RefObject<HTMLInputElement>}
-          value={readStoredDate(editingValue)}
+          value={readStoredDate(editingValue.split('T')[0])}
           onChange={date => onEditingValueChange(formatDateForInput(date))}
           onKeyDown={handleKeyDown}
         />

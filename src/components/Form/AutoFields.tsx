@@ -31,11 +31,8 @@ import { humanize, zodTypeToFieldKind, type FieldKind } from './schema'
 import type { FieldTheme } from '../Field/Shell'
 import TextField from '../Field/Text'
 import DateField from '../Field/Date/DateField'
-import {
-  dateForField,
-  readFieldDate,
-  useHeldDate,
-} from '../Field/Date/dateForField'
+import { dateForField, useHeldDate } from '../Field/Date/dateForField'
+import { readStoredDate } from '../Field/Date/dateInput'
 import InternalIncrementNumberField from '../Field/Number/InternalIncrement'
 import Dropdown, { type DropdownOption } from '../Field/Dropdown/Regular'
 import { optionValueOf } from '../Field/Dropdown/optionId'
@@ -111,7 +108,7 @@ function asString(value: unknown): string {
 
 /** Coerce an engine value to a `Date | null` for the DateField. */
 function asDate(value: unknown): Date | null {
-  const parsed = readFieldDate(value)
+  const parsed = readStoredDate(value)
   return parsed && !Number.isNaN(parsed.getTime()) ? parsed : null
 }
 
