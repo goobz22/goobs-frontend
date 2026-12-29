@@ -248,7 +248,10 @@ function CardField({
         <CardDateInput
           id={inputId}
           inputRef={inputRef as React.RefObject<HTMLInputElement>}
-          value={readStoredDate(editingValue.split('T')[0])}
+          // A card reads midnight UTC as the day it names, as it always has.
+          value={readStoredDate(
+            editingValue.replace(/T00:00(:00(\.0+)?)?Z$/, '')
+          )}
           onChange={date => onEditingValueChange(formatDateForInput(date))}
           onKeyDown={handleKeyDown}
         />

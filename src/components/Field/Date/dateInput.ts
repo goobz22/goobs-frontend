@@ -48,11 +48,15 @@ export function writeStoredDate(date: Date | null, stored: unknown): string {
 }
 
 /**
- * A month a row holds: "MM/YY" or "MM/YYYY", with another separator or none, or
- * "YYYY-MM", with or without a day.
+ * A month a row holds: "MM/YY" or "MM/YYYY", with another separator or none,
+ * "YYYY-MM", with or without a day, or a moment in it.
  */
 export function readStoredMonth(value: unknown): Date | null {
   const held = String(value ?? '').trim()
+  if (value instanceof Date || /^\d{4}-\d{2}-\d{2}T/.test(held)) {
+    const date = readStoredDate(value)
+    return date && !Number.isNaN(date.getTime()) ? date : null
+  }
   const [, longYear, longMonth] =
     /^(\d{4})-(0[1-9]|1[0-2])(?:-\d{2})?$/.exec(held) ?? []
   if (longYear) return new Date(Number(longYear), Number(longMonth) - 1, 1)
