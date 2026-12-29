@@ -85,18 +85,29 @@ export function writeStoredMonth(date: Date | null): string {
   return `${month}/${year >= 1950 && year < 2050 ? String(year).slice(-2) : year}`
 }
 
+/** The date a typed year of two digits means: "0026-12-10" is in 2026. */
+function shortYearDate(text: string): Date | undefined {
+  const [, year, rest] = /^00(\d\d)(-\d\d-\d\d)$/.exec(text) ?? []
+  const short = Number(year)
+  // 19 and 20 are how a year of four digits starts.
+  if (!rest || short < 10 || short === 19 || short === 20) return undefined
+  return parseDateInput(`${short < 50 ? 20 : 19}${year}${rest}`) ?? undefined
+}
+
 /**
  * The text of one native date input. A year that is still being typed stays
- * in the input and is not reported; the finished date is. Leaving the input
- * with an unfinished year shows the stored date again, and so does Enter,
- * which then saves nothing: a form or a table cell never saves the stored date
- * while the input shows another. A date the caller refuses is kept back the
- * same way.
+ * in the input and is not reported; the finished date is. So does a date that
+ * `late` holds, one that may be on the way to another ("1" of "15").
+ *
+ * Leaving the input settles what is held: a year of two digits is the year it
+ * means, a held date goes to `late.settle`, and an unfinished year shows the
+ * stored date again. Enter does the same and saves nothing: a form or a table
+ * cell never saves the stored date while the input shows another.
  */
 export function useDateInputText(
   value: Date | null | undefined,
   report: (date: Date | null) => void,
-  refuse?: (date: Date | null) => boolean
+  late?: { holds: (date: Date) => boolean; settle: (date: Date) => void }
 ) {
   const stored = formatDateForInput(value)
   const [draft, setDraft] = useState<string | null>(null)
@@ -110,25 +121,33 @@ export function useDateInputText(
   // and through React's `onChange`, both holding the same browser event: the
   // second is dropped, so a host hears of a date once.
   const handled = useRef<Event | null>(null)
+  const leave = () => {
+    if (draft === null) return
+    setDraft(null)
+    const date = parseDateInput(draft) ?? shortYearDate(draft)
+    if (!date) return
+    if (late?.holds(date)) late.settle(date)
+    else report(date)
+  }
   return {
     text,
     change: (next: string, event: Event) => {
       if (next === text || event === handled.current) return
       handled.current = event
       const date = parseDateInput(next)
-      if (date === undefined || refuse?.(date)) {
+      if (date === undefined || (date && late?.holds(date))) {
         setDraft(next)
         return
       }
       setDraft(null)
       report(date)
     },
-    leave: () => setDraft(null),
+    leave,
     keyDown: (event: KeyboardEvent) => {
       if (event.key !== 'Enter' || draft === null) return
       event.preventDefault()
       event.stopPropagation()
-      setDraft(null)
+      leave()
     },
   }
 }

@@ -203,10 +203,6 @@
 }
 
 .title {
-  /* The title takes the room the rest of the header leaves and wraps its own
-     text in it. With less than 6rem left, in a narrow card on any screen, what
-     follows it moves to the next line instead. */
-  flex: 1 1 6rem;
   min-width: 0;
   overflow-wrap: anywhere;
   margin: 0;
@@ -215,6 +211,17 @@
   color: var(--card-title);
   line-height: 1.3;
   font-family: inherit;
+}
+
+/* In a header the title takes the room the rest leaves and wraps its own text
+   in it. With less than 6rem left, in a narrow card on any screen, what follows
+   it moves to the next line instead. A subtitle stays beside the title. */
+.header > .title {
+  flex: 1 1 6rem;
+}
+
+.header > .title:has(+ .subtitle) {
+  flex: 0 1 auto;
 }
 
 .title a {

@@ -1090,10 +1090,16 @@ export const InlineAddTask: React.FC<InlineAddTaskProps> = ({
           )}
 
           {/* Validation Error — role="alert" so the missing-field summary is
-              announced the moment it appears, without moving focus (WCAG
-              4.1.3). */}
+              announced at each refused submit, without moving focus (WCAG
+              4.1.3). It shrinks as the fields are filled, and only its
+              appearing is announced: the rest would talk over the typing. */}
           {refusedSubmits > 0 && missing.length > 0 && (
-            <div className={cssStyles.validationError} role="alert">
+            <div
+              key={refusedSubmits}
+              className={cssStyles.validationError}
+              role="alert"
+              aria-relevant="additions"
+            >
               {`Please fill in all required fields (${missing.join(', ')})`}
             </div>
           )}

@@ -481,4 +481,34 @@ test('a range can start and end on one day, whatever time the start carries', as
   expect(end!.value).toBe('2026-12-01')
   await typeInto(end!, '2026-12-10')
   expect(picked).toEqual([new Date(2026, 11, 10)])
+  // Left on such a day, the range has no end.
+  await typeInto(end!, '2026-12-01')
+  await act(async () => {
+    end!.dispatchEvent(new FocusEvent('focusout', { bubbles: true }))
+  })
+  expect(picked).toEqual([new Date(2026, 11, 10), null])
+})
+
+test('a year typed with two digits is the year it means once the field is left', async () => {
+  const reported: (Date | null)[] = []
+  const Harness = () => {
+    const [value, setValue] = useState<Date | null>(null)
+    return createElement(DateField, {
+      label: 'Due date',
+      value,
+      onChange: (date: Date | null) => {
+        reported.push(date)
+        setValue(date)
+      },
+    })
+  }
+  await mount(createElement(Harness))
+  const input = find<HTMLInputElement>('input[type="date"]')
+  await typeInto(input, '0026-12-10')
+  expect(reported).toEqual([])
+  await act(async () => {
+    input.dispatchEvent(new FocusEvent('focusout', { bubbles: true }))
+  })
+  expect(reported).toEqual([new Date(2026, 11, 10)])
+  expect(input.value).toBe('2026-12-10')
 })

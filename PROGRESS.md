@@ -13,8 +13,11 @@
   reported (ThothOS #5101).
 - **DateField bound by `name`** reads a day the form holds as text or as midnight
   UTC as that day, and stores the picked one the same way.
-- **DateRange** may start and end on one day. An end before the start is not
-  reported (it cleared the end), so typing "15" no longer empties the field.
+- **DateRange** may start and end on one day. An end before the start
+  still clears the end, but once the input is left, so typing "15" no longer
+  empties the field halfway.
+- **A year of two digits** in a date field is the year it means ("26" is 2026)
+  when the field is left.
 - **Card:** the header's buttons sit at the right edge, and move below the title
   in any card too narrow for both.
 - **ConfirmationCodeInput:** no verdict before the code is typed and checked;
