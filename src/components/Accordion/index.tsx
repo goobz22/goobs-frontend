@@ -278,7 +278,11 @@ const Accordion: FC<AccordionProps> = props => {
   // an onClick but NO key handler, so it was unreachable by keyboard.)
   // Text needs an element of its own to end in an ellipsis inside the flex row.
   const summaryLabel =
-    typeof summary === 'string' ? <span>{summary}</span> : summary
+    typeof summary === 'string' ? (
+      <span className={cssStyles.summaryLabel}>{summary}</span>
+    ) : (
+      summary
+    )
   let summaryContent: ReactNode
   if (!isMenuType) {
     const triggerButton = (

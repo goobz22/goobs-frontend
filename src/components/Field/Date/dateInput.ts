@@ -41,9 +41,15 @@ export function readStoredDate(value: unknown): Date | null {
     typeof value === 'number' || value instanceof Date
       ? new Date(value)
       : new Date(String(value))
-  return isMidnightUtc(date)
-    ? new Date(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate())
-    : date
+  if (!isMidnightUtc(date)) return date
+  const local = new Date(2000, date.getUTCMonth(), date.getUTCDate())
+  // Not through the constructor, which reads the years 0 to 99 as 1900 to 1999.
+  local.setFullYear(
+    date.getUTCFullYear(),
+    date.getUTCMonth(),
+    date.getUTCDate()
+  )
+  return local
 }
 
 /**

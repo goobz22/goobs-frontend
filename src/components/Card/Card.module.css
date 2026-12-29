@@ -213,15 +213,12 @@
   font-family: inherit;
 }
 
-/* In a header the title takes the room the rest leaves and wraps its own text
-   in it. With less than 6rem left, in a narrow card on any screen, what follows
-   it moves to the next line instead. A subtitle stays beside the title. */
+/* In a header the title takes the room the rest leaves, never more than its
+   text needs, and wraps in it. With less than 6rem left, in a narrow card on
+   any screen, what follows it moves to the next line instead. */
 .header > .title {
   flex: 1 1 6rem;
-}
-
-.header > .title:has(+ .subtitle) {
-  flex: 0 1 auto;
+  max-width: max-content;
 }
 
 .title a {
@@ -318,8 +315,14 @@
   gap: 4px;
   align-items: center;
   max-width: 100%;
+  margin-inline-start: auto;
   position: relative;
   z-index: 1;
+}
+
+/* The badges before the buttons already sit at the right edge. */
+.headerBadges ~ .headerActions {
+  margin-inline-start: 0;
 }
 
 /* --------------------------------------------------------------------------

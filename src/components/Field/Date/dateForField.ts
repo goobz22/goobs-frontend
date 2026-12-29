@@ -33,7 +33,11 @@ export function dateForField(
  */
 export function useHeldDate(stored: unknown): unknown {
   const [held, setHeld] = useState(stored)
-  if (!stored || Object.is(stored, held)) return held
+  const same =
+    stored instanceof Date && held instanceof Date
+      ? Object.is(stored.getTime(), held.getTime())
+      : Object.is(stored, held)
+  if (!stored || same) return held
   setHeld(stored)
   return stored
 }

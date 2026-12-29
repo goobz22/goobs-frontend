@@ -137,10 +137,14 @@
   text-overflow: ellipsis;
 }
 
-/* A label longer than the row ends in an ellipsis instead of widening it. */
-.summary > * {
+/* What the caller passes shrinks to the row instead of widening it. */
+.summary > :not(svg) {
   min-width: 0;
   max-width: 100%;
+}
+
+/* A text label longer than the row ends in an ellipsis. */
+.summaryLabel {
   overflow: hidden;
   text-overflow: ellipsis;
 }

@@ -166,6 +166,7 @@ test('a day held as text is that day west of Greenwich too', async () => {
     expect(readStoredDate(moment)?.getTime()).toBe(moment)
     expect(readStoredDate(new Date(moment))?.getTime()).toBe(moment)
     expect(readStoredDate('')).toBeNull()
+    expect(formatDateForInput(readStoredDate('0026-12-10'))).toBe('0026-12-10')
     // A host that keeps days as dates hands back midnight UTC: still that day.
     for (const held of [
       '2026-12-10T00:00:00.000Z',
@@ -511,4 +512,49 @@ test('a year typed with two digits is the year it means once the field is left',
   })
   expect(reported).toEqual([new Date(2026, 11, 10)])
   expect(input.value).toBe('2026-12-10')
+})
+
+test('a short year typed in a table cell is saved when the user clicks away', async () => {
+  const { default: EditableCell } =
+    await import('../../src/components/DataGrid/Table/EditableCell')
+  const saved: string[] = []
+  const Harness = () => {
+    const [value, setValue] = useState('2025-12-10')
+    return createElement(
+      'table',
+      null,
+      createElement(
+        'tbody',
+        null,
+        createElement(
+          'tr',
+          null,
+          createElement(
+            'td',
+            null,
+            createElement(EditableCell, {
+              column: { field: 'due', headerName: 'Due', type: 'date' },
+              value: '2025-12-10',
+              editingValue: value,
+              onEditingValueChange: setValue,
+              onSave: () => saved.push(value),
+              onCancel: () => {},
+            } as React.ComponentProps<typeof EditableCell>)
+          )
+        )
+      )
+    )
+  }
+  await mount(createElement(Harness))
+  // The cell listens for a press outside it only after the one that opened it.
+  await act(async () => {
+    await new Promise(resolve => setTimeout(resolve, 120))
+  })
+  const input = find<HTMLInputElement>('input[type="date"]')
+  await act(async () => input.focus())
+  await typeInto(input, '0026-12-11')
+  await act(async () => {
+    document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+  })
+  expect(saved).toEqual(['2026-12-11'])
 })

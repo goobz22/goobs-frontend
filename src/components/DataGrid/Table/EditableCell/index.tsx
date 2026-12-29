@@ -1,6 +1,7 @@
 'use client'
 
 import React from 'react'
+import { flushSync } from 'react-dom'
 import { ColumnDef, type DataGridStyles } from '../../types'
 // Field component imports
 import TextField from '../../../Field/Text'
@@ -17,6 +18,7 @@ import SearchableSimple, {
 import MultiSelectChip from '../../../Field/Dropdown/MultiSelect'
 import { resolveOptionId } from '../../../Field/Dropdown/optionId'
 import { isInsideOwnedPopup } from './ownedPopup'
+import { useLatestRef } from '../../../../utils/useLatestRef'
 import InternalIncrementNumberField from '../../../Field/Number/InternalIncrement'
 import PhoneNumberField from '../../../Field/PhoneNumber'
 import CVV from '../../../Field/Number/CVV'
@@ -54,6 +56,8 @@ const EditableCell: React.FC<EditableCellProps> = ({
   const isSacredTheme = styles?.theme === 'sacred'
   const cellRef = React.useRef<HTMLDivElement>(null)
 
+  const latestSave = useLatestRef(onSave)
+
   // Handle click outside the entire cell to save
   React.useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -71,7 +75,13 @@ const EditableCell: React.FC<EditableCellProps> = ({
 
       // If click is outside the entire table cell, save and exit
       if (tdElement && !tdElement.contains(event.target as Node)) {
-        onSave()
+        // This press comes before the blur that turns a typed "26" into 2026,
+        // so the date field is left first and the date it settles on is saved.
+        const dateInput = tdElement.querySelector<HTMLInputElement>(
+          'input[type="date"]:focus'
+        )
+        if (dateInput) flushSync(() => dateInput.blur())
+        latestSave.current()
       }
       // If click is inside the cell (whether on field or not), do nothing
       // This prevents the re-edit issue while still allowing interaction with the field
@@ -86,7 +96,7 @@ const EditableCell: React.FC<EditableCellProps> = ({
       clearTimeout(timer)
       document.removeEventListener('mousedown', handleClickOutside)
     }
-  }, [onSave])
+  }, [latestSave])
 
   // Handle keyboard events
   const handleKeyDown = (e: React.KeyboardEvent) => {
