@@ -399,8 +399,9 @@ const TablePagination: React.FC<{
 }
 
 // CSV Export utility function
-// Helper to format a value for CSV export
-const formatValueForCSV = (value: unknown): string => {
+// Helper to format a value for CSV export. `isDay`: the column holds dates, so
+// midnight UTC is a day (the one the editor shows) and not a time of day.
+const formatValueForCSV = (value: unknown, isDay = false): string => {
   if (value === null || value === undefined) return ''
 
   // Handle Date objects
@@ -416,8 +417,7 @@ const formatValueForCSV = (value: unknown): string => {
       try {
         const date = new Date(value)
         if (!isNaN(date.getTime())) {
-          // Midnight UTC is how a row holds a day: the day the editor shows.
-          const day = isMidnightUtc(date) && readStoredDate(value)
+          const day = isDay && isMidnightUtc(date) && readStoredDate(value)
           if (day) return day.toLocaleDateString('en-US')
           // Explicit locale keeps the exported CSV deterministic regardless of
           // the exporter's runtime locale (and avoids SSR/client drift).
@@ -467,8 +467,12 @@ const exportToCSV = (
 
   // Create headers: use column headerName if field matches, otherwise use field name
   const fieldToHeader: Record<string, string> = {}
+  const dateFields = new Set<string>()
   columns.forEach(col => {
     fieldToHeader[col.field] = col.headerName || col.field
+    if ((col.creationField?.type || col.type) === 'date') {
+      dateFields.add(col.field)
+    }
   })
 
   const fields = Array.from(allFields)
@@ -484,7 +488,7 @@ const exportToCSV = (
   rows.forEach(row => {
     const values = fields.map(field => {
       const value = row[field]
-      const formatted = formatValueForCSV(value)
+      const formatted = formatValueForCSV(value, dateFields.has(field))
       return escapeCsvCell(formatted)
     })
     csvRows.push(values.join(','))

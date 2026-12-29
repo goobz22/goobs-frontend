@@ -250,6 +250,9 @@ test('a month is read and written the same way by every grid editor', async () =
   expect(writeStoredMonth(far)).toBe('06/2055')
   expect(readStoredMonth(writeStoredMonth(far))).toEqual(far)
   expect(readStoredMonth('soon')).toBeNull()
+  expect(formatDateForInput(readStoredMonth('1226'))).toBe('2026-12-01')
+  expect(formatDateForInput(readStoredMonth('122026'))).toBe('2026-12-01')
+  expect(readStoredMonth('2026')).toBeNull()
   expect(readStoredMonth('')).toBeNull()
 })
 
@@ -279,6 +282,7 @@ test('a picked day saves as that day east of Greenwich too', async () => {
   try {
     const picked = parseDateInput('2026-12-11')!
     expect(writeStoredDate(picked, '2026-12-10')).toBe('2026-12-11')
+    expect(writeStoredDate(picked, '12/10/2026')).toBe('2026-12-11')
     // A row that holds instants, or nothing yet, gets an instant.
     expect(writeStoredDate(picked, '')).toBe('2026-12-10T15:00:00.000Z')
     expect(writeStoredDate(picked, '2026-12-10T06:00:00.000Z')).toBe(

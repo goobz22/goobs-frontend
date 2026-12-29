@@ -21,8 +21,6 @@ export function parseDateInput(text: string): Date | null | undefined {
   return Number.isNaN(date.getTime()) ? undefined : date
 }
 
-const PLAIN_DAY = /^\d{4}-\d{2}-\d{2}$/
-
 /** A day a host keeps as a date: an instant at exactly midnight UTC. */
 export const isMidnightUtc = (date: Date): boolean =>
   date.getTime() % 86_400_000 === 0
@@ -53,25 +51,33 @@ export function readStoredDate(value: unknown): Date | null {
 }
 
 /**
- * The picked date as the row stores it. A row that held a plain day before
- * the edit (`stored`) gets one, and a row that held a day as midnight UTC gets
+ * The picked date as the row stores it. A row that held text with no time in
+ * it (`stored`) gets a plain day, and a row that held a day as midnight UTC gets
  * that: the instant of its own midnight is the day before east of Greenwich.
  * Any other row, an empty one too, gets an instant.
  */
 export function writeStoredDate(date: Date | null, stored: unknown): string {
   if (!date) return ''
   const day = formatDateForInput(date)
-  if (PLAIN_DAY.test(String(stored))) return day
+  if (typeof stored === 'string' && stored && !/\d:\d/.test(stored)) return day
   const heldAtMidnightUtc =
     Boolean(stored) && isMidnightUtc(new Date(stored as string | number | Date))
   return heldAtMidnightUtc ? `${day}T00:00:00.000Z` : date.toISOString()
 }
 
-/** A month a row holds as "MM/YY" or "MM/YYYY", or as any stored date. */
+/**
+ * A month a row holds as "MM/YY" or "MM/YYYY", with or without the slash, or
+ * as a stored date.
+ */
 export function readStoredMonth(value: unknown): Date | null {
+  const held = String(value ?? '').trim()
   const [, month, year] =
-    /^(\d{1,2})\/(\d{2}|\d{4})$/.exec(String(value ?? '').trim()) ?? []
+    /^(\d{1,2})\/(\d{2}|\d{4})$/.exec(held) ??
+    /^(0[1-9]|1[0-2])(\d{2}|\d{4})$/.exec(held) ??
+    []
   if (!month || !year) {
+    // Other bare digits are no month: read as a date, they are a year.
+    if (typeof value === 'string' && /^\d*$/.test(held)) return null
     const date = readStoredDate(value)
     return date && !Number.isNaN(date.getTime()) ? date : null
   }

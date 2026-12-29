@@ -14,6 +14,7 @@
 - **DateField bound by `name`** reads a day the form holds as text as that day,
   and stores the picked one the same way. A `Date` stays the moment it is.
 - **DateRange** may start and end on one day.
+- **DataGrid CSV:** a date column's day at midnight UTC exports as that day.
 - **A year of two digits** in a date field is the year it means ("26" is 2026)
   when the field is left. 00 to 09, 19 and 20 are not: those need four digits.
 - **Card:** the header's buttons sit at the right edge, and move below the title
