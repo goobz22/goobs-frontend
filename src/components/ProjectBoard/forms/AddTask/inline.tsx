@@ -1090,8 +1090,8 @@ export const InlineAddTask: React.FC<InlineAddTaskProps> = ({
           )}
 
           {/* Validation Error — role="alert" so the missing-field summary is
-              announced at each refused submit, without moving focus (WCAG
-              4.1.3). It shrinks as the fields are filled, and only its
+              announced at each refused submit (WCAG 4.1.3), while focus goes
+              to the first empty field. It shrinks as the fields are filled, and only its
               appearing is announced: the rest would talk over the typing. */}
           {refusedSubmits > 0 && missing.length > 0 && (
             <div

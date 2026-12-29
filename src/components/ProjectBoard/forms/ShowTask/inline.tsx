@@ -2625,7 +2625,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                     onChange={value => {
                       // With the title filled in, a blank description is
                       // the next thing Save would refuse.
-                      if (editWrite.error === BLANK_TITLE)
+                      if (editWrite.error === BLANK_TITLE && value.trim())
                         editWrite.setError(
                           editedText(descriptionField) === ''
                             ? BLANK_DESCRIPTION
@@ -2650,7 +2650,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                     minRows={6}
                     value={descriptionField.value}
                     onChange={value => {
-                      if (editWrite.error === BLANK_DESCRIPTION)
+                      if (editWrite.error === BLANK_DESCRIPTION && value.trim())
                         editWrite.setError(null)
                       descriptionField.set(value)
                     }}

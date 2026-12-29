@@ -178,10 +178,15 @@
 .header {
   display: flex;
   align-items: flex-start;
-  flex-wrap: wrap;
   gap: 8px;
   width: 100%;
   min-width: 0;
+}
+
+/* Only beside a title of its own: a caller's wrapper around the title has no
+   small basis, so it would take a row to itself instead of shrinking. */
+.header:has(> .title) {
+  flex-wrap: wrap;
 }
 
 .headerIcon {
@@ -323,8 +328,9 @@
   z-index: 1;
 }
 
-/* The badges before the buttons already sit at the right edge. */
-.headerBadges ~ .headerActions {
+/* What comes before the buttons already sits at the right edge. */
+.headerBadges ~ .headerActions,
+.headerMeta ~ .headerActions {
   margin-inline-start: 0;
 }
 

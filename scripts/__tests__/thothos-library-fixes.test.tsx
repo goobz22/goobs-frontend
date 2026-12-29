@@ -47,9 +47,12 @@ function find<T extends Element>(selector: string): T {
 }
 
 /** What a browser does for each keystroke: set the value, fire `input`. */
-async function typeInto(input: HTMLInputElement, value: string) {
+async function typeInto(
+  input: HTMLInputElement | HTMLTextAreaElement,
+  value: string
+) {
   const setter = Object.getOwnPropertyDescriptor(
-    HTMLInputElement.prototype,
+    Object.getPrototypeOf(input),
     'value'
   )!.set!
   await act(async () => {
@@ -583,6 +586,10 @@ test('an editor bound to a form is left only when focus leaves all of it', async
         new FocusEvent('focusout', { bubbles: true, relatedTarget })
       )
     })
+  // An edit is what has the form check itself.
+  const text = find<HTMLTextAreaElement>('textarea')
+  await typeInto(text, 'a')
+  await typeInto(text, '')
   await blurTo(editor.firstElementChild)
   expect(editor.textContent).not.toContain('Write a note')
   await blurTo(null)
