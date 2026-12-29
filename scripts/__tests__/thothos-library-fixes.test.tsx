@@ -151,7 +151,7 @@ test('clearing a date field reports no date', async () => {
 })
 
 test('a day held as text is that day west of Greenwich too', async () => {
-  const { formatDateForInput, readStoredDate } =
+  const { formatDateForInput, readStoredDate, readStoredDay, readStoredMonth } =
     await import('../../src/components/Field/Date/dateInput')
   const zone = process.env['TZ']
   process.env['TZ'] = 'America/Chicago'
@@ -166,6 +166,14 @@ test('a day held as text is that day west of Greenwich too', async () => {
     expect(readStoredDate(moment)?.getTime()).toBe(moment)
     expect(readStoredDate(new Date(moment))?.getTime()).toBe(moment)
     expect(readStoredDate('')).toBeNull()
+    // A phone card's day, and a month, at midnight UTC are the ones it names.
+    const utc = '2026-12-01T00:00:00.000Z'
+    for (const read of [
+      readStoredDay(utc),
+      readStoredMonth(utc),
+      readStoredMonth(new Date(utc)),
+    ])
+      expect(formatDateForInput(read)).toBe('2026-12-01')
     expect(formatDateForInput(readStoredDate('0026-12-10'))).toBe('0026-12-10')
   } finally {
     if (zone === undefined) delete process.env['TZ']

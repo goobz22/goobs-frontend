@@ -36,6 +36,13 @@ export function readStoredDate(value: unknown): Date | null {
   return new Date(PLAIN_DAY.test(text) ? `${text}T00:00:00` : text)
 }
 
+/** A stored date whose midnight UTC, if it is one, names a day and no moment. */
+export function readStoredDay(value: string | Date): Date | null {
+  if (value instanceof Date && Number.isNaN(value.getTime())) return null
+  const text = value instanceof Date ? value.toISOString() : value
+  return readStoredDate(text.replace(/T00:00(:00(\.0+)?)?Z$/, ''))
+}
+
 /**
  * The picked date as the row stores it: a plain day where the row held text
  * with no time in it (`stored`), else the instant of the day's midnight.
@@ -54,7 +61,7 @@ export function writeStoredDate(date: Date | null, stored: unknown): string {
 export function readStoredMonth(value: unknown): Date | null {
   const held = String(value ?? '').trim()
   if (value instanceof Date || /^\d{4}-\d{2}-\d{2}T/.test(held)) {
-    const date = readStoredDate(value)
+    const date = readStoredDay(value instanceof Date ? value : held)
     return date && !Number.isNaN(date.getTime()) ? date : null
   }
   const [, longYear, longMonth] =

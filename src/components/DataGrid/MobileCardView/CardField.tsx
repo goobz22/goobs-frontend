@@ -7,7 +7,7 @@ import { resolveOptionId } from '../../Field/Dropdown/optionId'
 import {
   DATE_INPUT_MAX,
   formatDateForInput,
-  readStoredDate,
+  readStoredDay,
   useDateInputText,
 } from '../../Field/Date/dateInput'
 import cssStyles from '../DataGrid.module.css'
@@ -248,10 +248,7 @@ function CardField({
         <CardDateInput
           id={inputId}
           inputRef={inputRef as React.RefObject<HTMLInputElement>}
-          // A card reads midnight UTC as the day it names, as it always has.
-          value={readStoredDate(
-            editingValue.replace(/T00:00(:00(\.0+)?)?Z$/, '')
-          )}
+          value={readStoredDay(editingValue)}
           onChange={date => onEditingValueChange(formatDateForInput(date))}
           onKeyDown={handleKeyDown}
         />
