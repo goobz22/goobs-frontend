@@ -1,5 +1,9 @@
 import { useState } from 'react'
-import { firstFormFor } from '../../Form/schema'
+import {
+  deriveRequiredFromSchema,
+  fieldAccepts,
+  firstFormFor,
+} from '../../Form/schema'
 import { formatDateForInput } from './formatDateForInput'
 import { writeStoredDate } from './dateInput'
 
@@ -7,7 +11,8 @@ import { writeStoredDate } from './dateInput'
  * The picked date as a form stores it for `name`: the way the field held it
  * (`held`) if that was text, else as a date, else as the text of its day or its
  * instant, whichever the schema takes first. A cleared date is what the schema
- * takes for nothing.
+ * takes for nothing, and null in a required field: a plain `z.string()` would
+ * take '' and submit the form with no date.
  */
 export function dateForField(
   schema: unknown,
@@ -15,7 +20,14 @@ export function dateForField(
   date: Date | null,
   held: unknown
 ): unknown {
-  if (!date) return firstFormFor(schema, name, [null, '', undefined])
+  if (!date) {
+    const empty = firstFormFor(schema, name, [null, '', undefined])
+    const passes =
+      empty === '' &&
+      deriveRequiredFromSchema(schema, name) &&
+      fieldAccepts(schema, name, empty)
+    return passes ? null : empty
+  }
   const day = formatDateForInput(date)
   const text = writeStoredDate(date, held)
   const forms =

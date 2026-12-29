@@ -67,7 +67,9 @@ test('a picked date is stored as its schema and the held value have it', () => {
 
 test('a cleared date is what the schema takes for nothing', () => {
   const clear = (schema: z.ZodType) => dateForField(field(schema), 'value', null, '2026-12-10')
-  expect(clear(z.string())).toBe('')
+  // A plain string is required, and would take ''.
+  expect(clear(z.string())).toBeNull()
+  expect(clear(z.string().optional())).toBe('')
   expect(clear(z.iso.date().optional())).toBeUndefined()
   expect(clear(z.date().nullable())).toBeNull()
   expect(clear(z.coerce.date().optional())).toBeUndefined()

@@ -26,13 +26,15 @@ const PLAIN_DAY = /^\d{4}-\d{2}-\d{2}$/
 /**
  * A date a row or a form holds: a date, a timestamp or text. The text
  * "2026-12-10" is that day where the person is: `new Date` reads it as midnight
- * UTC, the day before west of Greenwich. Anything else is the moment it is.
+ * UTC, the day before west of Greenwich. Anything else is the moment it is,
+ * a timestamp's digits too.
  */
 export function readStoredDate(value: unknown): Date | null {
   if (value === undefined || value === null || value === '') return null
   if (value instanceof Date) return value
   if (typeof value === 'number') return new Date(value)
   const text = String(value)
+  if (/^-?\d{9,}$/.test(text)) return new Date(Number(text))
   return new Date(PLAIN_DAY.test(text) ? `${text}T00:00:00` : text)
 }
 

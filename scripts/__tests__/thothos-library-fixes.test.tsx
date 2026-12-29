@@ -167,6 +167,7 @@ test('a day held as text is that day west of Greenwich too', async () => {
     )
     const moment = Date.UTC(2026, 11, 10, 6)
     expect(readStoredDate(moment)?.getTime()).toBe(moment)
+    expect(readStoredDate(String(moment))?.getTime()).toBe(moment)
     expect(readStoredDate(new Date(moment))?.getTime()).toBe(moment)
     expect(readStoredDate('')).toBeNull()
     // A phone card's day, and a month, at midnight UTC are the ones it names.

@@ -137,8 +137,9 @@
   text-overflow: ellipsis;
 }
 
-/* What the caller passes shrinks to the row instead of widening it. */
-.summary > :not(svg) {
+/* What the caller passes shrinks to the row instead of widening it, unless its
+   own class says otherwise. */
+:where(.summary) > :where(:not(svg)) {
   min-width: 0;
   max-width: 100%;
 }

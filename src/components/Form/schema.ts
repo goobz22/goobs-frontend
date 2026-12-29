@@ -280,6 +280,21 @@ export function valueForField(
   }
 }
 
+/** Whether `name`'s schema accepts `value`; false when it cannot be read. */
+export function fieldAccepts(
+  schema: unknown,
+  name: string,
+  value: unknown
+): boolean {
+  try {
+    const fieldSchema = fieldSchemaAtPath(schema, name) as
+      ZodFieldLike | undefined
+    return fieldSchema?.safeParse?.(value).success ?? false
+  } catch {
+    return false
+  }
+}
+
 /**
  * The first of `forms` that `name`'s schema accepts; else the first it refuses
  * only for its value (too early, too short), so that error is the one that
