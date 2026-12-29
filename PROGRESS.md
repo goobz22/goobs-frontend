@@ -11,9 +11,12 @@
   sits in a gridcell, columns resize by touch (ThothOS #5101, #1722, #4202).
 - **DateField, DateRange:** a half-typed year stays in the field and is not
   reported (ThothOS #5101).
-- **DateField, DateRange bound by `name`** read a day the form holds as text or
-  as midnight UTC as that day; DateField stores the picked one the same way. A
-  range may start and end on one day.
+- **DateField bound by `name`** reads a day the form holds as text or as midnight
+  UTC as that day, and stores the picked one the same way.
+- **DateRange** may start and end on one day. An end before the start is not
+  reported (it cleared the end), so typing "15" no longer empties the field.
+- **Card:** the header's buttons sit at the right edge, and move below the title
+  in any card too narrow for both.
 - **ConfirmationCodeInput:** no verdict before the code is typed and checked;
   `isValid` may be left out (ThothOS #5101).
 - **New task form:** stacks on a phone, marks each empty required field, offers

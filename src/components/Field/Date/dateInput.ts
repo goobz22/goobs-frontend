@@ -90,11 +90,13 @@ export function writeStoredMonth(date: Date | null): string {
  * in the input and is not reported; the finished date is. Leaving the input
  * with an unfinished year shows the stored date again, and so does Enter,
  * which then saves nothing: a form or a table cell never saves the stored date
- * while the input shows another.
+ * while the input shows another. A date the caller refuses is kept back the
+ * same way.
  */
 export function useDateInputText(
   value: Date | null | undefined,
-  report: (date: Date | null) => void
+  report: (date: Date | null) => void,
+  refuse?: (date: Date | null) => boolean
 ) {
   const stored = formatDateForInput(value)
   const [draft, setDraft] = useState<string | null>(null)
@@ -114,7 +116,7 @@ export function useDateInputText(
       if (next === text || event === handled.current) return
       handled.current = event
       const date = parseDateInput(next)
-      if (date === undefined) {
+      if (date === undefined || refuse?.(date)) {
         setDraft(next)
         return
       }

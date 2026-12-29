@@ -90,6 +90,19 @@ const surfaces: Record<string, () => React.ReactElement> = {
       </Card>
     </Card.Grid>
   ),
+  'narrow-card': () => (
+    <div style={{ width: 280 }}>
+      <Card styles={theme}>
+        <Card.Header>
+          <Card.Title>Warehouse pallet jack</Card.Title>
+          <Card.HeaderActions>
+            <CustomButton text="Publish" styles={theme} />
+            <CustomButton text="Duplicate" styles={theme} />
+          </Card.HeaderActions>
+        </Card.Header>
+      </Card>
+    </div>
+  ),
   accordion: () => (
     <Accordion summary={LONG} details="Details" styles={theme} />
   ),

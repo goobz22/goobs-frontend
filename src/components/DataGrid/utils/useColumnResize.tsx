@@ -51,15 +51,9 @@ export function useColumnResize({
    * what a cancelled one puts back, which for a column nobody resized is no
    * width at all: the browser sized it.
    */
-  const dragRef = useRef<{
-    width: number | null
-    resized: number | undefined
-    inline: { width: string; minWidth: string; maxWidth: string }
-  }>({
-    width: null,
-    resized: undefined,
-    inline: { width: '', minWidth: '', maxWidth: '' },
-  })
+  const dragRef = useRef<{ width: number | null; resized: number | undefined }>(
+    { width: null, resized: undefined }
+  )
   /** The pointer that started the drag; a second finger must not steer it. */
   const activePointerRef = useRef<number | null>(null)
   /**
@@ -86,16 +80,7 @@ export function useColumnResize({
       const headerElement = (e.target as HTMLElement).closest('th')
       resizingElementRef.current = headerElement
 
-      const { width, minWidth, maxWidth } = headerElement?.style ?? {
-        width: '',
-        minWidth: '',
-        maxWidth: '',
-      }
-      dragRef.current = {
-        width: null,
-        resized: resizedWidths[columnField],
-        inline: { width, minWidth, maxWidth },
-      }
+      dragRef.current = { width: null, resized: resizedWidths[columnField] }
       activePointerRef.current = e.pointerId
       setIsResizing(true)
       setResizingColumn(columnField)
@@ -151,10 +136,16 @@ export function useColumnResize({
       if (!isResizing || !resizingColumn) return
       if (e.pointerId !== activePointerRef.current) return
 
-      const { width, resized, inline } = dragRef.current
+      // The width set on the header while dragging gives way to the column's
+      // own, which the keyboard resizes too.
+      if (resizingElementRef.current)
+        Object.assign(resizingElementRef.current.style, {
+          width: '',
+          minWidth: '',
+          maxWidth: '',
+        })
+      const { width, resized } = dragRef.current
       if (e.type === 'pointercancel') {
-        if (resizingElementRef.current)
-          Object.assign(resizingElementRef.current.style, inline)
         setResizedWidths(({ [resizingColumn]: _dragged, ...others }) =>
           resized === undefined
             ? others

@@ -6,15 +6,11 @@ import FieldShell, {
   type FieldStyleOverrides,
   type FieldShellSlot,
 } from '../../Shell'
-import {
-  useFieldBinding,
-  type FieldBindingAdapter,
-} from '../../Shell/useFieldBinding'
+import { useFieldBinding } from '../../Shell/useFieldBinding'
 import { fieldIdentity } from '../../Shell/identity'
 import {
   DATE_INPUT_MAX,
   formatDateForInput,
-  readStoredDate,
   useDateInputText,
 } from '../dateInput'
 import { useLatestRef } from '../../../../utils/useLatestRef'
@@ -72,18 +68,6 @@ export interface DateRangeProps {
   }
 }
 
-/** A day the form holds as text or as midnight UTC is that day here too. */
-const storedRangeAdapter: FieldBindingAdapter<DateRange> = {
-  valueFromStore: stored => {
-    const range = stored as Partial<DateRange> | null | undefined
-    return {
-      start: readStoredDate(range?.start),
-      end: readStoredDate(range?.end),
-    }
-  },
-  payloadToStore: range => range,
-}
-
 const DateRange: React.FC<DateRangeProps> = ({
   startLabel = 'Start Date',
   endLabel = 'End Date',
@@ -100,7 +84,7 @@ const DateRange: React.FC<DateRangeProps> = ({
 }) => {
   // Tier-1 form binding: when rendered inside a <Form> with a `name` and no
   // explicit `value`, the {start,end} range is read/written through the form
-  // engine (stored as the object directly, its days read as DateField reads one). Outside a form, or
+  // engine (stored as the object directly — no adapter). Outside a form, or
   // with an explicit value, this is a byte-for-byte pass-through. The bound
   // results take the bare value/onChange names so all downstream code is
   // unchanged; onChange stays optional (callsites already use `onChange?.`).
@@ -108,7 +92,6 @@ const DateRange: React.FC<DateRangeProps> = ({
     name,
     value: valueProp,
     onChange: onChangeProp,
-    adapter: storedRangeAdapter,
   })
 
   // Top-level `disabled`/`required` props were removed during the
@@ -131,14 +114,14 @@ const DateRange: React.FC<DateRangeProps> = ({
     // An end before the new start is cleared.
     onChange?.({ start: date, end: isBefore(end, date) ? null : end })
   )
-  const endInput = useDateInputText(end, date =>
-    onChange?.({
-      start,
-      // An end before the start is refused. The native `min` attribute does
-      // not block a typed or filled value, so the end is cleared here: the
-      // same outcome as a start that lands after the end.
-      end: isBefore(date, start) ? null : date,
-    })
+  // An end before the start is refused: the native `min` attribute does not
+  // block a typed or filled value. It stays in the input unreported, since the
+  // "1" of a typed "15" is such a day too, and leaving the input shows the
+  // stored end again.
+  const endInput = useDateInputText(
+    end,
+    date => onChange?.({ start, end: date }),
+    date => isBefore(date, start)
   )
 
   // Listen for native 'input' events from browser-automation tools that

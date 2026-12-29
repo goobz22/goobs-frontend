@@ -83,6 +83,19 @@ const cases: [string, () => Promise<void>][] = [
     },
   ],
   [
+    'a card title keeps its room in a narrow card on a wide screen',
+    async () => {
+      await show('narrow-card', DESK)
+      const title = await boxOf('[data-card-title="true"]')
+      assert.ok(title.width >= 90, `the title has ${title.width}px`)
+      const card = await boxOf('[data-card="true"]')
+      const last = page.locator('[data-card-header-actions] button').last()
+      const button = await last.boundingBox()
+      assert.ok(button)
+      assert.ok(button.x + button.width <= card.x + card.width)
+    },
+  ],
+  [
     'the editor mode labels have room between them',
     async () => {
       await show('editor')

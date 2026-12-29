@@ -476,7 +476,9 @@ test('a range can start and end on one day, whatever time the start carries', as
     } as React.ComponentProps<typeof DateRange>)
   )
   const [, end] = host!.querySelectorAll('input')
-  await typeInto(end!, '2026-12-09')
+  // The "1" of "10" on the way: a day before the start stays unreported.
+  await typeInto(end!, '2026-12-01')
+  expect(end!.value).toBe('2026-12-01')
   await typeInto(end!, '2026-12-10')
-  expect(picked).toEqual([null, new Date(2026, 11, 10)])
+  expect(picked).toEqual([new Date(2026, 11, 10)])
 })
