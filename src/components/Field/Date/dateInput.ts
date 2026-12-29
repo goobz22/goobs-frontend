@@ -24,7 +24,8 @@ export function parseDateInput(text: string): Date | null | undefined {
 const PLAIN_DAY = /^\d{4}-\d{2}-\d{2}$/
 
 /** A day a host keeps as a date: an instant at exactly midnight UTC. */
-const isMidnightUtc = (date: Date): boolean => date.getTime() % 86_400_000 === 0
+export const isMidnightUtc = (date: Date): boolean =>
+  date.getTime() % 86_400_000 === 0
 
 /**
  * A date a row holds: a date, a timestamp or text. The text "2026-12-10" is

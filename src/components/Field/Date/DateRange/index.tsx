@@ -11,6 +11,7 @@ import { fieldIdentity } from '../../Shell/identity'
 import {
   DATE_INPUT_MAX,
   formatDateForInput,
+  readStoredDate,
   useDateInputText,
 } from '../dateInput'
 import { useLatestRef } from '../../../../utils/useLatestRef'
@@ -104,20 +105,21 @@ const DateRange: React.FC<DateRangeProps> = ({
   const startInputRef = useRef<HTMLInputElement>(null)
   const endInputRef = useRef<HTMLInputElement>(null)
 
-  const startInput = useDateInputText(value?.start, date =>
-    onChange?.({
-      start: date,
-      // An end before the new start is cleared.
-      end: date && value?.end && date > value.end ? null : value?.end || null,
-    })
+  // Read as the other date fields read a stored day: held as text or as
+  // midnight UTC, it is that day here too.
+  const start = readStoredDate(value?.start)
+  const end = readStoredDate(value?.end)
+  const startInput = useDateInputText(start, date =>
+    // An end before the new start is cleared.
+    onChange?.({ start: date, end: date && end && date > end ? null : end })
   )
-  const endInput = useDateInputText(value?.end, date =>
+  const endInput = useDateInputText(end, date =>
     onChange?.({
-      start: value?.start || null,
+      start,
       // An end before the start is refused. The native `min` attribute does
       // not block a typed or filled value, so the end is cleared here: the
       // same outcome as a start that lands after the end.
-      end: date && value?.start && date < value.start ? null : date,
+      end: date && start && date < start ? null : date,
     })
   )
 
@@ -257,7 +259,7 @@ const DateRange: React.FC<DateRangeProps> = ({
                 onBlur={endInput.leave}
                 disabled={disabled}
                 required={required}
-                min={value?.start ? formatDateForInput(value.start) : undefined}
+                min={formatDateForInput(start) || undefined}
                 style={
                   Object.keys(inputStyleOverrides).length > 0
                     ? inputStyleOverrides

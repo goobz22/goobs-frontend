@@ -33,6 +33,7 @@ interface ZodFieldLike {
   isNullable?: () => boolean
   safeParse?: (value: unknown) => {
     success: boolean
+    data?: unknown
     error?: { issues?: readonly ZodIssueLike[] }
   }
   _zod?: {
@@ -256,29 +257,59 @@ function fieldSchemaAtPath(schema: unknown, path: string): unknown {
  * (round 27): the schema says which it accepts. A number refused for its
  * value (out of range, not an integer) stays a number, so that error shows: a
  * schema that also takes strings let its string pass (round 30).
- * Another field passes the `other` forms its value may be stored in, the first
- * the schema accepts being stored (a date as text: DateField).
  * Defensive like the rest of this module: anything it cannot read stores
  * `value` unchanged, and it never throws.
  */
 export function valueForField(
   schema: unknown,
   name: string,
-  value: unknown,
-  other: readonly unknown[] = typeof value === 'number' ? [String(value)] : []
+  value: unknown
 ): unknown {
-  if (other.length === 0) return value
+  if (typeof value !== 'number') return value
   try {
     const fieldSchema = fieldSchemaAtPath(schema, name) as
-      ZodFieldLike | undefined
+      | ZodFieldLike
+      | undefined
     if (typeof fieldSchema?.safeParse !== 'function') return value
     const parsed = fieldSchema.safeParse(value)
     if (parsed.success || !refusedForType(parsed.error?.issues)) return value
-    for (const form of other) {
-      if (fieldSchema.safeParse(form).success) return form
-    }
-    return value
+    const text = String(value)
+    return fieldSchema.safeParse(text).success ? text : value
   } catch {
     return value
+  }
+}
+
+/**
+ * The first of `forms` that `name`'s schema accepts; else the first it refuses
+ * only for its value (too early, too short), so that error is the one that
+ * shows. A date refused that way is not tried as text: a schema that also takes
+ * strings would let it pass. Undefined when the schema takes none of them for
+ * its type; the first form when there is no schema. `null` that the schema
+ * coerces to a date (1 January 1970) is not accepted.
+ */
+export function firstFormFor<T>(
+  schema: unknown,
+  name: string,
+  forms: readonly T[]
+): T | undefined {
+  try {
+    const fieldSchema = fieldSchemaAtPath(schema, name) as
+      ZodFieldLike | undefined
+    if (typeof fieldSchema?.safeParse !== 'function') return forms[0]
+    let refusedText: T | undefined
+    for (const form of forms) {
+      const { success, data, error } = fieldSchema.safeParse(form)
+      if (success) {
+        if (form === null && data instanceof Date) continue
+        return form
+      }
+      if (refusedForType(error?.issues)) continue
+      if (typeof form !== 'string') return form
+      refusedText ??= form
+    }
+    return refusedText
+  } catch {
+    return forms[0]
   }
 }

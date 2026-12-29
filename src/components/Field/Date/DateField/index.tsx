@@ -9,7 +9,7 @@ import {
 } from '../../Shell/useFieldBinding'
 import { useOptionalFormContext } from '../../../Form/context'
 import { fieldIdentity } from '../../Shell/identity'
-import { dateForField } from '../dateForField'
+import { dateForField, useHeldDate } from '../dateForField'
 import { DATE_INPUT_MAX, readStoredDate, useDateInputText } from '../dateInput'
 import { useLatestRef } from '../../../../utils/useLatestRef'
 
@@ -68,15 +68,14 @@ const DateField: React.FC<DateFieldProps> = ({
   // value/onChange/bindingOnBlur names so all downstream code is unchanged.
   // A form can hold the date as text, and gets the picked one back that way.
   const form = useOptionalFormContext()
+  const held = useHeldDate(form && name ? form.engine.getValue(name) : null)
   const adapter = useMemo<FieldBindingAdapter<Date | null>>(
     () => ({
       valueFromStore: readStoredDate,
       payloadToStore: date =>
-        form && name
-          ? dateForField(form.schema, name, date, form.engine.getValue(name))
-          : date,
+        form && name ? dateForField(form.schema, name, date, held) : date,
     }),
-    [form, name]
+    [form, name, held]
   )
   const {
     value: rebindValue,

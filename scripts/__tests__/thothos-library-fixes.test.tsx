@@ -190,6 +190,12 @@ test('a field bound to a form shows a plain day held as text, and is required as
     await import('../../src/components/Field/Date/DateField')
   const { default: ComplexTextEditor } =
     await import('../../src/components/ComplexTextEditor')
+  const { useFormContext } = await import('../../src/components/Form/context')
+  let held: Record<string, unknown> = {}
+  const Held = () => {
+    held = useFormContext().engine.values as Record<string, unknown>
+    return null
+  }
   const zone = process.env['TZ']
   process.env['TZ'] = 'America/Chicago'
   try {
@@ -198,12 +204,13 @@ test('a field bound to a form shows a plain day held as text, and is required as
         Form,
         {
           schema: z.object({ due: z.string(), notes: z.string().min(1) }),
-          initialValues: { due: '2026-12-10', notes: '' },
+          initialValues: { due: '2026-12-10T00:00:00.000Z', notes: '' },
           onSubmit: () => {},
         } as unknown as React.ComponentProps<typeof Form>,
         createElement(DateField, {
           name: 'due',
         } as React.ComponentProps<typeof DateField>),
+        createElement(Held),
         createElement(ComplexTextEditor, {
           name: 'notes',
           label: 'Notes',
@@ -215,6 +222,13 @@ test('a field bound to a form shows a plain day held as text, and is required as
       '2026-12-10'
     )
     expect(find('textarea').getAttribute('aria-required')).toBe('true')
+    // Cleared and picked again, it is still held as a plain day.
+    const due = find<HTMLInputElement>('input[type="date"]')
+    await typeInto(due, '')
+    expect(due.value).toBe('')
+    await typeInto(due, '2026-12-11')
+    expect(due.value).toBe('2026-12-11')
+    expect(held['due']).toBe('2026-12-11T00:00:00.000Z')
   } finally {
     if (zone === undefined) delete process.env['TZ']
     else process.env['TZ'] = zone

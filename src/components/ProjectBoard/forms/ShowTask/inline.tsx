@@ -1164,8 +1164,9 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     sameIds,
     JSON.stringify([storedArticleIds, knowledgebaseArticles])
   )
-  const titleField = useEditableField(taskTitle, taskId)
-  const descriptionField = useEditableField(description, taskId)
+  // The board forwards a record's fields as they are, so either can be missing.
+  const titleField = useEditableField(taskTitle ?? '', taskId)
+  const descriptionField = useEditableField(description ?? '', taskId)
   // Trimmed, as the create form saves them. Only spaces added is no change.
   const editedText = (field: typeof titleField) => {
     if (!field.dirty) return undefined

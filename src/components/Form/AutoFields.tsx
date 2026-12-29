@@ -31,7 +31,7 @@ import { humanize, zodTypeToFieldKind, type FieldKind } from './schema'
 import type { FieldTheme } from '../Field/Shell'
 import TextField from '../Field/Text'
 import DateField from '../Field/Date/DateField'
-import { dateForField } from '../Field/Date/dateForField'
+import { dateForField, useHeldDate } from '../Field/Date/dateForField'
 import { readStoredDate } from '../Field/Date/dateInput'
 import InternalIncrementNumberField from '../Field/Number/InternalIncrement'
 import Dropdown, { type DropdownOption } from '../Field/Dropdown/Regular'
@@ -134,6 +134,7 @@ const AutoField: React.FC<AutoFieldProps> = ({
 }) => {
   const { schema } = useFormContext()
   const { value, onChange, onBlur, error, required } = useFormField(name)
+  const held = useHeldDate(value)
   const errorProp = error ?? false
   // exactOptionalPropertyTypes: only carry `theme` when the caller set it, so
   // each component's own default (sacred fields / light checkbox) still applies.
@@ -174,7 +175,7 @@ const AutoField: React.FC<AutoFieldProps> = ({
           label={label}
           value={asDate(value)}
           // A schema that holds dates as text gets the picked day as text.
-          onChange={next => onChange(dateForField(schema, name, next, value))}
+          onChange={next => onChange(dateForField(schema, name, next, held))}
           error={errorProp}
           styles={fieldStyles}
         />

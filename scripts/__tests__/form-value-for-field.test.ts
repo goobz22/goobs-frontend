@@ -55,7 +55,13 @@ test('a picked date is stored as its schema and the held value have it', () => {
   // A host that holds days as midnight UTC gets the picked day that way.
   expect(store(z.iso.datetime(), '2026-12-10T00:00:00.000Z')).toBe('2026-12-11T00:00:00.000Z')
   expect(store(z.date())).toBe(day)
-  expect(store(z.coerce.date(), '2026-12-10')).toBe(day)
+  // Text it held stays text, also where the schema would take a date.
+  expect(store(z.coerce.date(), '2026-12-10')).toBe('2026-12-11')
+  // As does a day kept as a date at midnight UTC.
+  expect(store(z.date(), new Date('2026-12-10'))).toEqual(new Date('2026-12-11'))
+  expect(store(z.date(), new Date(2026, 11, 10, 9, 30))).toBe(day)
+  // Refused for its value: that error is the one to show.
+  expect(store(z.date().max(new Date(2026, 0, 1)))).toBe(day)
 })
 
 test('a cleared date is what the schema takes for nothing', () => {
@@ -63,8 +69,13 @@ test('a cleared date is what the schema takes for nothing', () => {
   expect(clear(z.string())).toBe('')
   expect(clear(z.iso.date().optional())).toBeUndefined()
   expect(clear(z.date().nullable())).toBeNull()
-  // Required: nothing fits, so the schema's own error shows.
-  expect(clear(z.iso.date())).toBeNull()
+  expect(clear(z.coerce.date().optional())).toBeUndefined()
+  // Required: nothing fits, so the schema's own error shows, and a coerced
+  // null is never sent as 1 January 1970.
+  expect(clear(z.string().min(1, 'Pick a date'))).toBe('')
+  expect(clear(z.iso.date())).toBe('')
+  expect(clear(z.coerce.date())).toBeUndefined()
+  expect(clear(z.date())).toBeUndefined()
 })
 
 test('a time bound to text is left alone: only a date field stores a day', () => {
