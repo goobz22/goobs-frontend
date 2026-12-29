@@ -311,6 +311,11 @@ const ComplexTextEditor: React.FC<ComplexTextEditorProps> = ({
     )
   }
 
+  // Focus moving between the editor's own buttons and text has not left it.
+  const leaveEditor = (event: React.FocusEvent) => {
+    if (!event.currentTarget.contains(event.relatedTarget)) boundOnBlur?.()
+  }
+
   const requiredMark = required && (
     <span className={cssStyles.requiredIndicator} aria-hidden="true">
       *
@@ -379,13 +384,15 @@ const ComplexTextEditor: React.FC<ComplexTextEditorProps> = ({
         {...fieldIdentity(name, dataFieldName)}
         data-filled={hasValue ? 'true' : undefined}
         {...(shownError && { 'data-error': 'true' })}
-        onBlur={() => boundOnBlur?.()}
+        onBlur={leaveEditor}
       >
         <Accordion
           summary={
             required ? (
-              <span>
-                {summaryText}
+              <span className={cssStyles.requiredSummary}>
+                <span className={cssStyles.requiredSummaryText}>
+                  {summaryText}
+                </span>
                 {requiredMark}
               </span>
             ) : (
@@ -408,7 +415,7 @@ const ComplexTextEditor: React.FC<ComplexTextEditorProps> = ({
       {...fieldIdentity(name, dataFieldName)}
       data-filled={hasValue ? 'true' : undefined}
       {...(shownError && { 'data-error': 'true' })}
-      onBlur={() => boundOnBlur?.()}
+      onBlur={leaveEditor}
     >
       {labelElement}
       <div

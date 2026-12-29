@@ -555,3 +555,36 @@ test('a short year typed in a table cell is saved when the user clicks away', as
   })
   expect(saved).toEqual(['2026-12-11'])
 })
+
+test('an editor bound to a form is left only when focus leaves all of it', async () => {
+  const { z } = await import('zod')
+  const { default: Form } = await import('../../src/components/Form')
+  const { default: ComplexTextEditor } =
+    await import('../../src/components/ComplexTextEditor')
+  await mount(
+    createElement(
+      Form,
+      {
+        schema: z.object({ notes: z.string().min(1, 'Write a note') }),
+        initialValues: { notes: '' },
+        onSubmit: () => {},
+      } as unknown as React.ComponentProps<typeof Form>,
+      createElement(ComplexTextEditor, {
+        name: 'notes',
+        label: 'Notes',
+        editorType: 'simple',
+      } as React.ComponentProps<typeof ComplexTextEditor>)
+    )
+  )
+  const editor = find('[data-component="ComplexTextEditor"]')
+  const blurTo = (relatedTarget: Element | null) =>
+    act(async () => {
+      find('textarea').dispatchEvent(
+        new FocusEvent('focusout', { bubbles: true, relatedTarget })
+      )
+    })
+  await blurTo(editor.firstElementChild)
+  expect(editor.textContent).not.toContain('Write a note')
+  await blurTo(null)
+  expect(editor.textContent).toContain('Write a note')
+})

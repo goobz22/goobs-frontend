@@ -69,9 +69,12 @@ export function useColumnResize({
   const handlePointerDown = useCallback(
     (e: React.PointerEvent, columnField: string) => {
       e.stopPropagation()
-      // The main button only: a context menu can swallow another one's release.
+      // The main button only, and no Control+click, which is a Mac's right
+      // click: a context menu can swallow the release.
       // One drag at a time: a second finger on another handle changes nothing.
-      if (e.button !== 0 || activePointerRef.current !== null) return
+      if (e.button !== 0 || e.ctrlKey || activePointerRef.current !== null) {
+        return
+      }
 
       const column = updatedColumns.find(col => col.field === columnField)
       if (!column) return

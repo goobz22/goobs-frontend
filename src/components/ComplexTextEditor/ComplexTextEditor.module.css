@@ -453,6 +453,17 @@
   margin-inline-start: 2px;
 }
 
+/* A long accordion title ends in an ellipsis; its star stays. */
+.requiredSummary {
+  display: flex;
+}
+
+.requiredSummaryText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* Caller focus border override (borderFocusedColor). Falls back to the
    current per-theme border colour, so with no override the focus border is
    unchanged (no light/dark regression); the higher-specificity sacred-focus
