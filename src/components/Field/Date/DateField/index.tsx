@@ -24,6 +24,10 @@ export interface DateFieldProps {
    * when the layout allows.
    */
   ariaLabel?: string
+  /**
+   * A moment, shown as its day where the person is. A day kept as midnight UTC
+   * is the caller's to convert: here it cannot be told from 6 PM the day before.
+   */
   value?: Date | null
   onChange: (date: Date | null) => void
   variant?: string

@@ -432,4 +432,51 @@ test('one finger resizes a column; a second one does not steer it', async () => 
   await pointer(document, 'pointercancel', 9, 160)
   expect(find('output').textContent).toBe('240')
   expect(widths).toEqual([['name', 240]])
+  // Nor is a press that never moves.
+  await pointer(find('#handle'), 'pointerdown', 10, 100)
+  await pointer(document, 'pointerup', 10, 100)
+  expect(widths).toEqual([['name', 240]])
+})
+
+test('a cancelled resize leaves a column the browser sized without a width', async () => {
+  const columns: ColumnDef[] = [{ field: 'name', headerName: 'Name' }]
+  const Harness = () => {
+    const { updatedColumns, getResizeHandleProps } = useColumnResize({
+      columns,
+    })
+    return createElement(
+      'div',
+      null,
+      createElement('div', { ...getResizeHandleProps('name'), id: 'handle' }),
+      createElement('output', null, String(updatedColumns[0]?.width))
+    )
+  }
+  await mount(createElement(Harness))
+  const pointer = async (target: EventTarget, type: string, clientX: number) =>
+    act(async () => {
+      target.dispatchEvent(
+        new PointerEvent(type, { bubbles: true, pointerId: 7, clientX })
+      )
+    })
+  await pointer(find('#handle'), 'pointerdown', 100)
+  await pointer(document, 'pointermove', 160)
+  expect(find('output').textContent).not.toBe('undefined')
+  await pointer(document, 'pointercancel', 160)
+  expect(find('output').textContent).toBe('undefined')
+})
+
+test('a range can start and end on one day, whatever time the start carries', async () => {
+  const { default: DateRange } =
+    await import('../../src/components/Field/Date/DateRange')
+  const picked: unknown[] = []
+  await mount(
+    createElement(DateRange, {
+      value: { start: new Date(2026, 11, 10, 15), end: null },
+      onChange: range => picked.push(range.end),
+    } as React.ComponentProps<typeof DateRange>)
+  )
+  const [, end] = host!.querySelectorAll('input')
+  await typeInto(end!, '2026-12-09')
+  await typeInto(end!, '2026-12-10')
+  expect(picked).toEqual([null, new Date(2026, 11, 10)])
 })

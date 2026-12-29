@@ -11,6 +11,9 @@
   sits in a gridcell, columns resize by touch (ThothOS #5101, #1722, #4202).
 - **DateField, DateRange:** a half-typed year stays in the field and is not
   reported (ThothOS #5101).
+- **DateField, DateRange bound by `name`** read a day the form holds as text or
+  as midnight UTC as that day; DateField stores the picked one the same way. A
+  range may start and end on one day.
 - **ConfirmationCodeInput:** no verdict before the code is typed and checked;
   `isValid` may be left out (ThothOS #5101).
 - **New task form:** stacks on a phone, marks each empty required field, offers
@@ -32,7 +35,7 @@
   editor saves them; it saved a whole day.
 - **QRCode** gives no verdict on a code the host has not checked.
 - **ComplexTextEditor:** `required` and `error`; bound by `name` it takes both
-  from the form. **DateField** bound by `name` reads a plain day held as text.
+  from the form.
 - Cards, accordions, dropdown menus, the editor's mode switch and search hints
   stay inside a phone's width (ThothOS #1706).
 

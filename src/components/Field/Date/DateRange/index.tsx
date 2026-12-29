@@ -6,7 +6,10 @@ import FieldShell, {
   type FieldStyleOverrides,
   type FieldShellSlot,
 } from '../../Shell'
-import { useFieldBinding } from '../../Shell/useFieldBinding'
+import {
+  useFieldBinding,
+  type FieldBindingAdapter,
+} from '../../Shell/useFieldBinding'
 import { fieldIdentity } from '../../Shell/identity'
 import {
   DATE_INPUT_MAX,
@@ -69,6 +72,18 @@ export interface DateRangeProps {
   }
 }
 
+/** A day the form holds as text or as midnight UTC is that day here too. */
+const storedRangeAdapter: FieldBindingAdapter<DateRange> = {
+  valueFromStore: stored => {
+    const range = stored as Partial<DateRange> | null | undefined
+    return {
+      start: readStoredDate(range?.start),
+      end: readStoredDate(range?.end),
+    }
+  },
+  payloadToStore: range => range,
+}
+
 const DateRange: React.FC<DateRangeProps> = ({
   startLabel = 'Start Date',
   endLabel = 'End Date',
@@ -85,7 +100,7 @@ const DateRange: React.FC<DateRangeProps> = ({
 }) => {
   // Tier-1 form binding: when rendered inside a <Form> with a `name` and no
   // explicit `value`, the {start,end} range is read/written through the form
-  // engine (stored as the object directly — no adapter). Outside a form, or
+  // engine (stored as the object directly, its days read as DateField reads one). Outside a form, or
   // with an explicit value, this is a byte-for-byte pass-through. The bound
   // results take the bare value/onChange names so all downstream code is
   // unchanged; onChange stays optional (callsites already use `onChange?.`).
@@ -93,6 +108,7 @@ const DateRange: React.FC<DateRangeProps> = ({
     name,
     value: valueProp,
     onChange: onChangeProp,
+    adapter: storedRangeAdapter,
   })
 
   // Top-level `disabled`/`required` props were removed during the
@@ -105,13 +121,15 @@ const DateRange: React.FC<DateRangeProps> = ({
   const startInputRef = useRef<HTMLInputElement>(null)
   const endInputRef = useRef<HTMLInputElement>(null)
 
-  // Read as the other date fields read a stored day: held as text or as
-  // midnight UTC, it is that day here too.
-  const start = readStoredDate(value?.start)
-  const end = readStoredDate(value?.end)
+  const start = value?.start ?? null
+  const end = value?.end ?? null
+  // Compared as days: a range may start and end on one day, whatever time the
+  // held start carries.
+  const isBefore = (a: Date | null, b: Date | null) =>
+    Boolean(a && b) && formatDateForInput(a) < formatDateForInput(b)
   const startInput = useDateInputText(start, date =>
     // An end before the new start is cleared.
-    onChange?.({ start: date, end: date && end && date > end ? null : end })
+    onChange?.({ start: date, end: isBefore(end, date) ? null : end })
   )
   const endInput = useDateInputText(end, date =>
     onChange?.({
@@ -119,7 +137,7 @@ const DateRange: React.FC<DateRangeProps> = ({
       // An end before the start is refused. The native `min` attribute does
       // not block a typed or filled value, so the end is cleared here: the
       // same outcome as a start that lands after the end.
-      end: date && start && date < start ? null : date,
+      end: isBefore(date, start) ? null : date,
     })
   )
 

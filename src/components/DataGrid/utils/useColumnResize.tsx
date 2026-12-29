@@ -44,9 +44,22 @@ export function useColumnResize({
   const [startX, setStartX] = useState(0)
   const [startWidth, setStartWidth] = useState(0)
   const [resizedWidths, setResizedWidths] = useState<Record<string, number>>({})
-  const [tempWidth, setTempWidth] = useState<number | null>(null)
   const updatedColumns = applyResizedWidths(columns, resizedWidths)
   const resizingElementRef = useRef<HTMLElement | null>(null)
+  /**
+   * The drag under way: the width it reached (null before the first move), and
+   * what a cancelled one puts back, which for a column nobody resized is no
+   * width at all: the browser sized it.
+   */
+  const dragRef = useRef<{
+    width: number | null
+    resized: number | undefined
+    inline: { width: string; minWidth: string; maxWidth: string }
+  }>({
+    width: null,
+    resized: undefined,
+    inline: { width: '', minWidth: '', maxWidth: '' },
+  })
   /** The pointer that started the drag; a second finger must not steer it. */
   const activePointerRef = useRef<number | null>(null)
   /**
@@ -73,6 +86,16 @@ export function useColumnResize({
       const headerElement = (e.target as HTMLElement).closest('th')
       resizingElementRef.current = headerElement
 
+      const { width, minWidth, maxWidth } = headerElement?.style ?? {
+        width: '',
+        minWidth: '',
+        maxWidth: '',
+      }
+      dragRef.current = {
+        width: null,
+        resized: resizedWidths[columnField],
+        inline: { width, minWidth, maxWidth },
+      }
       activePointerRef.current = e.pointerId
       setIsResizing(true)
       setResizingColumn(columnField)
@@ -80,7 +103,7 @@ export function useColumnResize({
       setStartWidth(getColumnWidth(column))
       resizeBoundsRef.current = resolveColumnResizeBounds(column)
     },
-    [updatedColumns]
+    [updatedColumns, resizedWidths]
   )
 
   const handlePointerMove = useCallback(
@@ -102,7 +125,7 @@ export function useColumnResize({
         bounds.max
       )
 
-      setTempWidth(newWidth)
+      dragRef.current.width = newWidth
 
       // Update DOM directly for immediate visual feedback
       if (resizingElementRef.current) {
@@ -128,16 +151,17 @@ export function useColumnResize({
       if (!isResizing || !resizingColumn) return
       if (e.pointerId !== activePointerRef.current) return
 
+      const { width, resized, inline } = dragRef.current
       if (e.type === 'pointercancel') {
-        const header = resizingElementRef.current
-        if (header) {
-          header.style.width = `${startWidth}px`
-          header.style.minWidth = `${startWidth}px`
-          header.style.maxWidth = `${startWidth}px`
-        }
-        setResizedWidths(prev => ({ ...prev, [resizingColumn]: startWidth }))
-      } else {
-        onColumnResize?.(resizingColumn, tempWidth || startWidth)
+        if (resizingElementRef.current)
+          Object.assign(resizingElementRef.current.style, inline)
+        setResizedWidths(({ [resizingColumn]: _dragged, ...others }) =>
+          resized === undefined
+            ? others
+            : { ...others, [resizingColumn]: resized }
+        )
+      } else if (width !== null) {
+        onColumnResize?.(resizingColumn, width)
       }
 
       // Reset resize state
@@ -145,11 +169,10 @@ export function useColumnResize({
       setResizingColumn(null)
       setStartX(0)
       setStartWidth(0)
-      setTempWidth(null)
       resizingElementRef.current = null
       activePointerRef.current = null
     },
-    [isResizing, resizingColumn, tempWidth, startWidth, onColumnResize]
+    [isResizing, resizingColumn, onColumnResize]
   )
 
   // Set up document pointer event listeners
