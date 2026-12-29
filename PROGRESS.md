@@ -11,13 +11,11 @@
   sits in a gridcell, columns resize by touch (ThothOS #5101, #1722, #4202).
 - **DateField, DateRange:** a half-typed year stays in the field and is not
   reported (ThothOS #5101).
-- **DateField bound by `name`** reads a day the form holds as text or as midnight
-  UTC as that day, and stores the picked one the same way.
-- **DateRange** may start and end on one day. An end before the start
-  still clears the end, but once the input is left, so typing "15" no longer
-  empties the field halfway.
+- **DateField bound by `name`** reads a day the form holds as text as that day,
+  and stores the picked one the same way. A `Date` stays the moment it is.
+- **DateRange** may start and end on one day.
 - **A year of two digits** in a date field is the year it means ("26" is 2026)
-  when the field is left.
+  when the field is left. 00 to 09, 19 and 20 are not: those need four digits.
 - **Card:** the header's buttons sit at the right edge, and move below the title
   in any card too narrow for both.
 - **ConfirmationCodeInput:** no verdict before the code is typed and checked;

@@ -111,23 +111,12 @@ const DateRange: React.FC<DateRangeProps> = ({
   const isBefore = (a: Date | null, b: Date | null) =>
     Boolean(a && b) && formatDateForInput(a) < formatDateForInput(b)
   // A start after the end, or an end before the start, clears the end: the
-  // native `min` attribute does not block a typed or filled value. That waits
-  // until the input is left, since the "1" of a typed "15" can be such a day.
-  const startInput = useDateInputText(
-    start,
-    date => onChange?.({ start: date, end }),
-    {
-      holds: date => isBefore(end, date),
-      settle: date => onChange?.({ start: date, end: null }),
-    }
+  // native `min` attribute does not block a typed or filled value.
+  const startInput = useDateInputText(start, date =>
+    onChange?.({ start: date, end: isBefore(end, date) ? null : end })
   )
-  const endInput = useDateInputText(
-    end,
-    date => onChange?.({ start, end: date }),
-    {
-      holds: date => isBefore(date, start),
-      settle: () => onChange?.({ start, end: null }),
-    }
+  const endInput = useDateInputText(end, date =>
+    onChange?.({ start, end: isBefore(date, start) ? null : date })
   )
 
   // Listen for native 'input' events from browser-automation tools that

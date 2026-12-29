@@ -477,16 +477,9 @@ test('a range can start and end on one day, whatever time the start carries', as
     } as React.ComponentProps<typeof DateRange>)
   )
   const [, end] = host!.querySelectorAll('input')
-  // The "1" of "10" on the way: a day before the start stays unreported.
-  await typeInto(end!, '2026-12-01')
-  expect(end!.value).toBe('2026-12-01')
   await typeInto(end!, '2026-12-10')
-  expect(picked).toEqual([new Date(2026, 11, 10)])
-  // Left on such a day, the range has no end.
+  // A day before the start is no end.
   await typeInto(end!, '2026-12-01')
-  await act(async () => {
-    end!.dispatchEvent(new FocusEvent('focusout', { bubbles: true }))
-  })
   expect(picked).toEqual([new Date(2026, 11, 10), null])
 })
 

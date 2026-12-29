@@ -215,9 +215,12 @@
 
 /* In a header the title takes the room the rest leaves, never more than its
    text needs, and wraps in it. With less than 6rem left, in a narrow card on
-   any screen, what follows it moves to the next line instead. */
-.header > .title {
+   any screen, what follows it moves to the next line instead. So does a
+   subtitle. */
+.header > .title,
+.header > .subtitle {
   flex: 1 1 6rem;
+  min-width: 0;
   max-width: max-content;
 }
 

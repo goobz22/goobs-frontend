@@ -7,7 +7,7 @@
  */
 import { expect, test } from 'bun:test'
 import { z } from 'zod'
-import { dateForField } from '../../src/components/Field/Date/dateForField'
+import { dateForField, readFieldDate } from '../../src/components/Field/Date/dateForField'
 import { valueForField } from '../../src/components/Form/schema'
 
 const field = (schema: z.ZodType) => z.object({ value: schema })
@@ -57,8 +57,10 @@ test('a picked date is stored as its schema and the held value have it', () => {
   expect(store(z.date())).toBe(day)
   // Text it held stays text, also where the schema would take a date.
   expect(store(z.coerce.date(), '2026-12-10')).toBe('2026-12-11')
-  // As does a day kept as a date at midnight UTC.
-  expect(store(z.date(), new Date('2026-12-10'))).toEqual(new Date('2026-12-11'))
+  // A date is the moment it is, midnight UTC (6 PM in Chicago) included.
+  const evening = new Date('2026-12-10')
+  expect(readFieldDate(evening)).toBe(evening)
+  expect(store(z.date(), evening)).toBe(day)
   expect(store(z.date(), new Date(2026, 11, 10, 9, 30))).toBe(day)
   // Refused for its value: that error is the one to show.
   expect(store(z.date().max(new Date(2026, 0, 1)))).toBe(day)

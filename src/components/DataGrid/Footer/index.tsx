@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom'
 import type { ColumnDef, RowData, DataGridStyles } from '../types'
 import Dropdown from '../../Field/Dropdown/Regular'
 import type { FieldStyleOverrides } from '../../Field/Shell/types'
+import { isMidnightUtc, readStoredDate } from '../../Field/Date/dateInput'
 import { escapeCsvCell } from '../../../utils/security'
 import cssStyles from '../DataGrid.module.css'
 
@@ -415,6 +416,9 @@ const formatValueForCSV = (value: unknown): string => {
       try {
         const date = new Date(value)
         if (!isNaN(date.getTime())) {
+          // Midnight UTC is how a row holds a day: the day the editor shows.
+          const day = isMidnightUtc(date) && readStoredDate(value)
+          if (day) return day.toLocaleDateString('en-US')
           // Explicit locale keeps the exported CSV deterministic regardless of
           // the exporter's runtime locale (and avoids SSR/client drift).
           return date.toLocaleString('en-US')

@@ -1,13 +1,23 @@
 import { useState } from 'react'
 import { firstFormFor } from '../../Form/schema'
 import { formatDateForInput } from './formatDateForInput'
-import { isMidnightUtc, writeStoredDate } from './dateInput'
+import { readStoredDate, writeStoredDate } from './dateInput'
+
+/**
+ * A date a form holds. Text is read as a stored date; a `Date` or a timestamp
+ * is the moment it is, midnight UTC (6 PM in Chicago) included, since a form
+ * can hold a time of day in it.
+ */
+export function readFieldDate(value: unknown): Date | null {
+  if (value instanceof Date) return value
+  return typeof value === 'number' ? new Date(value) : readStoredDate(value)
+}
 
 /**
  * The picked date as a form stores it for `name`: the way the field held it
- * (`held`: text, or a day kept as a date at midnight UTC), else as a date, else
- * as the text of its day or its instant, whichever the schema takes first. A
- * cleared date is what the schema takes for nothing.
+ * (`held`) if that was text, else as a date, else as the text of its day or its
+ * instant, whichever the schema takes first. A cleared date is what the schema
+ * takes for nothing.
  */
 export function dateForField(
   schema: unknown,
@@ -19,11 +29,7 @@ export function dateForField(
   const day = formatDateForInput(date)
   const text = writeStoredDate(date, held)
   const forms =
-    typeof held === 'string' && held
-      ? [text, date, day]
-      : held instanceof Date && isMidnightUtc(held)
-        ? [new Date(text), day]
-        : [date, day, text]
+    typeof held === 'string' && held ? [text, date, day] : [date, day, text]
   return firstFormFor(schema, name, forms) ?? date
 }
 

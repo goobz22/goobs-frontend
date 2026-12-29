@@ -9,8 +9,8 @@ import {
 } from '../../Shell/useFieldBinding'
 import { useOptionalFormContext } from '../../../Form/context'
 import { fieldIdentity } from '../../Shell/identity'
-import { dateForField, useHeldDate } from '../dateForField'
-import { DATE_INPUT_MAX, readStoredDate, useDateInputText } from '../dateInput'
+import { dateForField, readFieldDate, useHeldDate } from '../dateForField'
+import { DATE_INPUT_MAX, useDateInputText } from '../dateInput'
 import { useLatestRef } from '../../../../utils/useLatestRef'
 
 export interface DateFieldProps {
@@ -75,7 +75,7 @@ const DateField: React.FC<DateFieldProps> = ({
   const held = useHeldDate(form && name ? form.engine.getValue(name) : null)
   const adapter = useMemo<FieldBindingAdapter<Date | null>>(
     () => ({
-      valueFromStore: readStoredDate,
+      valueFromStore: readFieldDate,
       payloadToStore: date =>
         form && name ? dateForField(form.schema, name, date, held) : date,
     }),

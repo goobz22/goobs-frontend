@@ -102,18 +102,16 @@ function shortYearDate(text: string): Date | undefined {
 
 /**
  * The text of one native date input. A year that is still being typed stays
- * in the input and is not reported; the finished date is. So does a date that
- * `late` holds, one that may be on the way to another ("1" of "15").
+ * in the input and is not reported; the finished date is.
  *
- * Leaving the input settles what is held: a year of two digits is the year it
- * means, a held date goes to `late.settle`, and an unfinished year shows the
- * stored date again. Enter does the same and saves nothing: a form or a table
- * cell never saves the stored date while the input shows another.
+ * Leaving the input settles it: a year of two digits is the year it means, and
+ * an unfinished year shows the stored date again. Enter does the same and saves
+ * nothing: a form or a table cell never saves the stored date while the input
+ * shows another.
  */
 export function useDateInputText(
   value: Date | null | undefined,
-  report: (date: Date | null) => void,
-  late?: { holds: (date: Date) => boolean; settle: (date: Date) => void }
+  report: (date: Date | null) => void
 ) {
   const stored = formatDateForInput(value)
   const [draft, setDraft] = useState<string | null>(null)
@@ -131,9 +129,7 @@ export function useDateInputText(
     if (draft === null) return
     setDraft(null)
     const date = parseDateInput(draft) ?? shortYearDate(draft)
-    if (!date) return
-    if (late?.holds(date)) late.settle(date)
-    else report(date)
+    if (date) report(date)
   }
   return {
     text,
@@ -141,7 +137,7 @@ export function useDateInputText(
       if (next === text || event === handled.current) return
       handled.current = event
       const date = parseDateInput(next)
-      if (date === undefined || (date && late?.holds(date))) {
+      if (date === undefined) {
         setDraft(next)
         return
       }
