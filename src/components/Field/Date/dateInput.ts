@@ -66,18 +66,19 @@ export function writeStoredDate(date: Date | null, stored: unknown): string {
 }
 
 /**
- * A month a row holds as "MM/YY" or "MM/YYYY", with or without the slash, or
- * as a stored date.
+ * A month a row holds as "MM/YY" or "MM/YYYY", with another separator or none,
+ * or as a stored date.
  */
 export function readStoredMonth(value: unknown): Date | null {
   const held = String(value ?? '').trim()
   const [, month, year] =
-    /^(\d{1,2})\/(\d{2}|\d{4})$/.exec(held) ??
+    /^(\d{1,2})[/. -](\d{2}|\d{4})$/.exec(held) ??
     /^(0[1-9]|1[0-2])(\d{2}|\d{4})$/.exec(held) ??
     []
   if (!month || !year) {
-    // Other bare digits are no month: read as a date, they are a year.
-    if (typeof value === 'string' && /^\d*$/.test(held)) return null
+    // Text read as a date needs a year of four digits and more than that year:
+    // `new Date` makes one up for "26 Dec" and reads "1326" as a year.
+    if (typeof value === 'string' && !/\d{4}\D|\D\d{4}/.test(held)) return null
     const date = readStoredDate(value)
     return date && !Number.isNaN(date.getTime()) ? date : null
   }

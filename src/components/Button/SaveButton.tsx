@@ -13,7 +13,7 @@
  *     <SaveButton
  *       valid={form.isValid}
  *       pending={form.isSubmitting}
- *       outcome={failed ? 'error' : 'success'}
+ *       outcome={outcome} // undefined until a save ends, then 'success' or 'error'
  *       onSave={save}
  *     />
  *

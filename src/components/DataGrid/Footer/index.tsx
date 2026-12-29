@@ -406,6 +406,9 @@ const formatValueForCSV = (value: unknown, isDay = false): string => {
 
   // Handle Date objects
   if (value instanceof Date) {
+    if (isDay && isMidnightUtc(value)) {
+      return formatValueForCSV(value.toISOString(), true)
+    }
     return value.toISOString()
   }
 
