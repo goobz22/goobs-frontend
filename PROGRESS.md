@@ -1,4 +1,4 @@
-# 0.304.1: a task edit says which words it was typed over
+# 0.305.0: a task edit says which words it was typed over
 
 - **Task details:** `onEdit` carries `replacesText` beside a changed `title` or
   `description`: what was stored when the user began the change, also when the

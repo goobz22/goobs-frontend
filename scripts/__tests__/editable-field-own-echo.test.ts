@@ -172,8 +172,15 @@ test('a draft remembers what it was typed over, whatever a refresh brings', asyn
   await typed('A and mine too')
   expect(field!.stored).toBe('B')
   expect(field!.replaces).toBe('A')
-  // Back to what is stored now, then changed again: a new change over B.
+  // Typing that passes through the newer words is still over the old ones.
   await typed('B')
+  await typed('B and mine')
+  expect(field!.replaces).toBe('A')
+  // Put back to them, it is no change, though the newer words are stored.
+  await typed('A')
+  expect(field!.dirty).toBe(false)
+  await act(async () => field!.reset())
+  expect(field!.value).toBe('B')
   await typed('B and mine')
   expect(field!.replaces).toBe('B')
   // The host shows the draft's own words: the save landed, its answer did not.

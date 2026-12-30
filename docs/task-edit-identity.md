@@ -33,7 +33,8 @@ library tests.
   Each one sent comes with the words it was typed over in `replacesText`, which
   a refresh or a refused Save leaves as they were. Compare them with the stored
   text at the write, not with a copy that may lag, to refuse an edit that would
-  undo someone else's. It is no field of the task: leave it out of the write.
+  undo someone else's, and accept a text that is stored already: its first save
+  landed and the answer was lost. It is no field of the task: leave it out of the write.
   A Save with nothing to write makes no write at all (an empty
   payload would still reach a host, as `{ _id }` on the board). The Resolution and notes Saves follow the
   same rule: unchanged, they close the editor with no write and no history
