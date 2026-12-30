@@ -24,6 +24,12 @@ export interface EditableField<T> {
    */
   dirty: boolean
   /**
+   * What was stored when the user began this change (`stored` without a
+   * draft). A host refresh keeps the draft, so by the time it is saved `stored`
+   * can hold someone else's newer value; this still says what was typed over.
+   */
+  replaces: T
+  /**
    * `stored` is this form's own successful write, newer than the host's
    * props: show it rather than the host's (lagging) labels.
    */
@@ -68,7 +74,7 @@ type FieldState<T> = {
   visit: number
   basis: T
   committed: { value: T } | null
-  draft: { value: T } | null
+  draft: { value: T; over: T } | null
   /** This form's successful writes the host has not shown yet, oldest first. */
   unechoed: readonly T[]
   /** How many props values so far were not one of this form's writes. */
@@ -76,6 +82,9 @@ type FieldState<T> = {
   /** The host inputs `basis` was resolved from (see `source` below). */
   source: string | undefined
 }
+
+const storedIn = <T>(state: FieldState<T>): T =>
+  state.committed ? state.committed.value : state.basis
 
 /**
  * One editable task field, holding the three values an edit form has to keep
@@ -180,8 +189,18 @@ export function useEditableField<T>(
   if (current !== state) setState(current)
 
   const set = useCallback(
-    (value: T) => setState(s => ({ ...s, draft: { value } })),
-    []
+    (value: T) =>
+      setState(s => ({
+        ...s,
+        draft: {
+          value,
+          over:
+            s.draft && !same(s.draft.value, storedIn(s))
+              ? s.draft.over
+              : storedIn(s),
+        },
+      })),
+    [same]
   )
   const reset = useCallback(
     () => setState(s => (s.draft ? { ...s, draft: null } : s)),
@@ -210,10 +229,13 @@ export function useEditableField<T>(
                     // keeps that earlier write too, so its late echo is
                     // catch-up, not someone else's change (code review round
                     // 17 of goobs-frontend#87: an unlinked article came back).
-                    { committed: { value }, unechoed: [...s.unechoed, value] })),
+                    {
+                      committed: { value },
+                      unechoed: [...s.unechoed, value],
+                    })),
               draft:
                 s.draft && rebaseDraft
-                  ? { value: rebaseDraft(s.draft.value) }
+                  ? { value: rebaseDraft(s.draft.value), over: value }
                   : null,
             }
       ),
@@ -221,10 +243,11 @@ export function useEditableField<T>(
   )
   // The basis, not the raw props value: a host that rebuilds an equal value
   // every render (an id list) keeps one identity, so memos keyed on it hold.
-  const stored = current.committed ? current.committed.value : current.basis
+  const stored = storedIn(current)
   return {
     stored,
     value: current.draft ? current.draft.value : stored,
+    replaces: current.draft ? current.draft.over : stored,
     dirty: current.draft !== null && !same(current.draft.value, stored),
     // Only a write the host does not show yet: one equal to the host's value
     // (a write back to it, with an earlier write's echo still to come) is

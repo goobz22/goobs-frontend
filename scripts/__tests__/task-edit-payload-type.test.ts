@@ -30,6 +30,7 @@ type BoardEdit = Parameters<ProjectBoardProps['onEdit']>[0]
 type SentKeys =
   | 'title'
   | 'description'
+  | 'replacesText'
   | 'statusId'
   | 'substatusId'
   | 'schedulingQueueId'

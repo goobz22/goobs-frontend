@@ -1,3 +1,11 @@
+# 0.304.1: a task edit says which words it was typed over
+
+- **Task details:** `onEdit` carries `replacesText` beside a changed `title` or
+  `description`: what was stored when the user began the change, also when the
+  page has refreshed since. A host can refuse a save that would undo someone
+  else's newer words (ThothOS #5174). Nothing else changes for a host that does
+  not read it.
+
 # 0.304.0: faults ThothOS worked around, and one file per component
 
 - **One file per module (ThothOS #8281).** The ES build no longer comes as one

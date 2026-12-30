@@ -80,6 +80,13 @@ export type InlineShowTaskEdit = {
   title?: string
   /** Trimmed, and never empty: a blank description is refused in the form. */
   description?: string
+  /**
+   * The words a changed title or description was typed over: what was stored
+   * when the user began the change, not what a refresh has brought since. A
+   * host that refuses a save whose words are no longer the stored ones never
+   * undoes someone else's edit.
+   */
+  replacesText?: { title?: string; description?: string }
   statusId?: string
   /** Omitted when only the parent changed. An empty string is an explicit clear. */
   substatusId?: string
@@ -1880,7 +1887,19 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
       topicIds: topicsField.writeStart,
       articleIds: articlesField.writeStart,
     }
-    const payload = fieldsForWrite(sent, changed)
+    const payload = {
+      ...fieldsForWrite(sent, changed),
+      ...(changed.title || changed.description
+        ? {
+            replacesText: {
+              ...(changed.title ? { title: titleField.replaces } : {}),
+              ...(changed.description
+                ? { description: descriptionField.replaces }
+                : {}),
+            },
+          }
+        : {}),
+    }
     // A label from the host that names no catalog row is left out of its list
     // (the editor shows the list a change writes), so a write that sends the
     // list drops it: history records each such removal.
