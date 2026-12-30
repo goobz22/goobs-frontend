@@ -105,7 +105,8 @@ function getFieldSchema(schema: unknown, name: string): unknown {
 }
 
 /**
- * Whether a field is required (not optional and not nullable). Defensive:
+ * Whether a field, a nested one (`items.0.name`) included, is required (not
+ * optional and not nullable). Defensive:
  * returns `false` for anything it can't introspect, and never throws.
  *
  * Detection order:
@@ -118,7 +119,8 @@ export function deriveRequiredFromSchema(
   name: string
 ): boolean {
   try {
-    const fieldSchema = getFieldSchema(schema, name) as ZodFieldLike | undefined
+    const fieldSchema = (getFieldSchema(schema, name) ??
+      fieldSchemaAtPath(schema, name)) as ZodFieldLike | undefined
     if (!fieldSchema) return false
 
     const isOptional =
@@ -268,8 +270,7 @@ export function valueForField(
   if (typeof value !== 'number') return value
   try {
     const fieldSchema = fieldSchemaAtPath(schema, name) as
-      | ZodFieldLike
-      | undefined
+      ZodFieldLike | undefined
     if (typeof fieldSchema?.safeParse !== 'function') return value
     const parsed = fieldSchema.safeParse(value)
     if (parsed.success || !refusedForType(parsed.error?.issues)) return value

@@ -22,6 +22,7 @@ export function parseDateInput(text: string): Date | null | undefined {
 }
 
 const PLAIN_DAY = /^\d{4}-\d{2}-\d{2}$/
+const TIMESTAMP = /^-?\d{9,}$/
 
 /**
  * A date a row or a form holds: a date, a timestamp or text. The text
@@ -34,7 +35,7 @@ export function readStoredDate(value: unknown): Date | null {
   if (value instanceof Date) return value
   if (typeof value === 'number') return new Date(value)
   const text = String(value)
-  if (/^-?\d{9,}$/.test(text)) return new Date(Number(text))
+  if (TIMESTAMP.test(text)) return new Date(Number(text))
   return new Date(PLAIN_DAY.test(text) ? `${text}T00:00:00` : text)
 }
 
@@ -51,7 +52,10 @@ export function readStoredDay(value: string | Date): Date | null {
  */
 export function writeStoredDate(date: Date | null, stored: unknown): string {
   if (!date) return ''
-  return typeof stored === 'string' && stored && !/\d:\d/.test(stored)
+  return typeof stored === 'string' &&
+    stored &&
+    !/\d:\d/.test(stored) &&
+    !TIMESTAMP.test(stored)
     ? formatDateForInput(date)
     : date.toISOString()
 }

@@ -293,9 +293,8 @@ test('a picked day saves as that day east of Greenwich too', async () => {
     expect(writeStoredDate(picked, '12/10/2026')).toBe('2026-12-11')
     // A row that holds instants, or nothing yet, gets an instant.
     expect(writeStoredDate(picked, '')).toBe('2026-12-10T15:00:00.000Z')
-    expect(writeStoredDate(picked, '2026-12-10T06:00:00.000Z')).toBe(
-      '2026-12-10T15:00:00.000Z'
-    )
+    for (const held of ['2026-12-10T06:00:00.000Z', '1796882400000'])
+      expect(writeStoredDate(picked, held)).toBe('2026-12-10T15:00:00.000Z')
     expect(writeStoredDate(null, '2026-12-10')).toBe('')
   } finally {
     if (zone === undefined) delete process.env['TZ']

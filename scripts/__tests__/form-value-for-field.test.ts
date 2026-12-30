@@ -70,6 +70,8 @@ test('a cleared date is what the schema takes for nothing', () => {
   // A plain string is required, and would take ''.
   expect(clear(z.string())).toBeNull()
   expect(clear(z.string().optional())).toBe('')
+  const nested = z.object({ items: z.array(z.object({ due: z.string() })) })
+  expect(dateForField(nested, 'items.0.due', null, '2026-12-10')).toBeNull()
   expect(clear(z.iso.date().optional())).toBeUndefined()
   expect(clear(z.date().nullable())).toBeNull()
   expect(clear(z.coerce.date().optional())).toBeUndefined()
