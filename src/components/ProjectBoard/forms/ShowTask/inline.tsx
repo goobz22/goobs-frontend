@@ -84,7 +84,8 @@ export type InlineShowTaskEdit = {
    * The words each `title` or `description` in this write was typed over
    * ('' for none): what was stored when the user began the change, not what a
    * refresh has brought since. A host that refuses a save whose words are no
-   * longer the stored ones never undoes someone else's edit. It is no field of
+   * longer the stored ones never undoes someone else's edit. An earlier write
+   * the host has not shown yet names itself. This is no field of
    * the task: a host that writes the payload as it comes leaves it out.
    */
   replacesText?: { title?: string; description?: string }
@@ -1179,7 +1180,10 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
   const editedText = (field: typeof titleField) => {
     if (!field.dirty) return undefined
     const text = field.value.trim()
-    return text === field.stored.trim() ? undefined : text
+    // Put back to the words it was typed over is no change either.
+    return [field.stored, field.replaces].some(kept => kept.trim() === text)
+      ? undefined
+      : text
   }
   const editFields = [
     titleField,

@@ -176,6 +176,10 @@ test('a draft remembers what it was typed over, whatever a refresh brings', asyn
   await typed('B')
   await typed('B and mine')
   expect(field!.replaces).toBe('B')
+  // The host shows the draft's own words: the save landed, its answer did not.
+  await hostHas('B and mine')
+  await typed('B and mine, and more')
+  expect(field!.replaces).toBe('B and mine')
   await act(async () => field!.reset())
-  expect(field!.replaces).toBe('B')
+  expect(field!.replaces).toBe('B and mine')
 })

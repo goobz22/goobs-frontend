@@ -3287,6 +3287,14 @@ test('text typed and put back is no change, whatever a refresh brings', async ()
   await rerender(at('Theirs'))
   await click('Save')
   expect(calls).toEqual([])
+  // Put back only after the refresh.
+  await rerender(at('Retained description'))
+  await click('Edit')
+  await retype('Description', 'Mine')
+  await rerender(at('Theirs'))
+  await retype('Description', 'Retained description')
+  await click('Save')
+  expect(calls).toEqual([])
 })
 
 test('a customer who may only read gets no Edit', async () => {

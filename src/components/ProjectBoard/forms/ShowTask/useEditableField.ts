@@ -196,7 +196,13 @@ export function useEditableField<T>(
         // into a change when someone else's value arrives.
         draft: same(value, storedIn(s))
           ? null
-          : { value, over: s.draft ? s.draft.over : storedIn(s) },
+          : {
+              value,
+              over:
+                s.draft && !same(s.draft.value, storedIn(s))
+                  ? s.draft.over
+                  : storedIn(s),
+            },
       })),
     [same]
   )
