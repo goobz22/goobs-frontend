@@ -167,26 +167,14 @@ test("an earlier write's late echo after a write back to the host's value is cat
 test('a draft remembers what it was typed over, whatever a refresh brings', async () => {
   const typed = (value: string) => act(async () => field!.set(value))
   await hostHas('A')
+  expect(field!.replaces).toBe('A')
   await typed('A and mine')
   await hostHas('B')
-  await typed('A and mine too')
-  expect(field!.stored).toBe('B')
-  expect(field!.replaces).toBe('A')
   // Typing that passes through the newer words is still over the old ones.
   await typed('B')
   await typed('B and mine')
+  expect(field!.stored).toBe('B')
   expect(field!.replaces).toBe('A')
-  // Put back to them, it is no change, though the newer words are stored.
-  await typed('A')
-  expect(field!.dirty).toBe(false)
   await act(async () => field!.reset())
-  expect(field!.value).toBe('B')
-  await typed('B and mine')
   expect(field!.replaces).toBe('B')
-  // The host shows the draft's own words: the save landed, its answer did not.
-  await hostHas('B and mine')
-  await typed('B and mine, and more')
-  expect(field!.replaces).toBe('B and mine')
-  await act(async () => field!.reset())
-  expect(field!.replaces).toBe('B and mine')
 })

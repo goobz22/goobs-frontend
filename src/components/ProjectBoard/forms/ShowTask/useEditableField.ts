@@ -17,8 +17,8 @@ export interface EditableField<T> {
   stored: T
   value: T
   /**
-   * The user changed the field: their draft differs from `stored` and from
-   * what it began over (by `same`). A field put back to its stored value is not changed (code review
+   * The user changed the field: their draft differs from `stored` (by
+   * `same`). A field put back to its stored value is not changed (code review
    * round 16 of goobs-frontend#87: it was written, and a list built from an
    * ambiguous label refused a Save that changed nothing).
    */
@@ -185,27 +185,16 @@ export function useEditableField<T>(
             foreignValues: current.foreignValues + 1,
           }
   }
-  // A new host value equal to the draft: there is nothing left to save, and a
-  // later value from someone else must not turn it into a change again.
-  if (
-    current.basis !== state.basis &&
-    current.draft &&
-    same(current.draft.value, storedIn(current))
-  )
-    current = { ...current, draft: null }
   if (current.source !== source) current = { ...current, source }
   if (current !== state) setState(current)
 
   const set = useCallback(
     (value: T) =>
-      setState(s => {
-        // The whole change stands on what it began over, whatever a refresh
-        // brings. Put back to that before one, there is no draft left.
-        const over = s.draft ? s.draft.over : storedIn(s)
-        const untouched = same(value, over) && same(over, storedIn(s))
-        return { ...s, draft: untouched ? null : { value, over } }
-      }),
-    [same]
+      setState(s => ({
+        ...s,
+        draft: { value, over: s.draft ? s.draft.over : storedIn(s) },
+      })),
+    []
   )
   const reset = useCallback(
     () => setState(s => (s.draft ? { ...s, draft: null } : s)),
@@ -253,10 +242,7 @@ export function useEditableField<T>(
     stored,
     value: current.draft ? current.draft.value : stored,
     replaces: current.draft ? current.draft.over : stored,
-    dirty:
-      current.draft !== null &&
-      !same(current.draft.value, stored) &&
-      !same(current.draft.value, current.draft.over),
+    dirty: current.draft !== null && !same(current.draft.value, stored),
     // Only a write the host does not show yet: one equal to the host's value
     // (a write back to it, with an earlier write's echo still to come) is
     // never re-sent as this form's own.
