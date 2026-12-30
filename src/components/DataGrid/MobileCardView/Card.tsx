@@ -198,8 +198,10 @@ function Card({
         )}
       </div>
 
-      {/* Tap hint for first-time users */}
-      <span className={cssStyles.tapHint}>Tap to select</span>
+      {/* Tap hint for first-time users, hidden because a row owns only cells */}
+      <span className={cssStyles.tapHint} aria-hidden="true">
+        Tap to select
+      </span>
 
       {/* All Fields */}
       <div className={cssStyles.fields}>
