@@ -9,6 +9,7 @@ import {
   buildToolbarOverrideStyle,
   buildTransitionOverride,
   type ComplexTextEditorStyles,
+  type EditorFieldAria,
 } from '../theme'
 import cssStyles from '../ComplexTextEditor.module.css'
 import { mdToHtml } from '../utils/conversion'
@@ -23,6 +24,8 @@ type MarkdownEditorProps = {
   ariaLabel?: string | undefined
   /** Id of the visible label element to associate with the textarea. */
   ariaLabelledBy?: string | undefined
+  /** Required / error state of the field, put on the editing surface itself. */
+  fieldAria?: EditorFieldAria | undefined
   /** Stable id for this editing surface — the visible `<label htmlFor>` targets it so clicking the label focuses the textarea. */
   editorId?: string | undefined
 }
@@ -34,6 +37,7 @@ const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
   styles,
   ariaLabel,
   ariaLabelledBy,
+  fieldAria,
   editorId,
 }) => {
   // Use value prop directly - this is a controlled component
@@ -150,6 +154,7 @@ const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
           className={cssStyles.markdownTextarea}
           data-theme={theme}
           {...(editorId && { id: editorId })}
+          {...fieldAria}
           {...(ariaLabelledBy
             ? { 'aria-labelledby': ariaLabelledBy }
             : ariaLabel

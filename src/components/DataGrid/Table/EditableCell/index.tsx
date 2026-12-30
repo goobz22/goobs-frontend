@@ -1,16 +1,24 @@
 'use client'
 
 import React from 'react'
+import { flushSync } from 'react-dom'
 import { ColumnDef, type DataGridStyles } from '../../types'
 // Field component imports
 import TextField from '../../../Field/Text'
 import DateField from '../../../Field/Date/DateField'
+import {
+  readStoredDate,
+  readStoredMonth,
+  writeStoredDate,
+  writeStoredMonth,
+} from '../../../Field/Date/dateInput'
 import SearchableSimple, {
   type DropdownOption,
 } from '../../../Field/Dropdown/SearchableSimple'
 import MultiSelectChip from '../../../Field/Dropdown/MultiSelect'
 import { resolveOptionId } from '../../../Field/Dropdown/optionId'
 import { isInsideOwnedPopup } from './ownedPopup'
+import { useLatestRef } from '../../../../utils/useLatestRef'
 import InternalIncrementNumberField from '../../../Field/Number/InternalIncrement'
 import PhoneNumberField from '../../../Field/PhoneNumber'
 import CVV from '../../../Field/Number/CVV'
@@ -48,6 +56,8 @@ const EditableCell: React.FC<EditableCellProps> = ({
   const isSacredTheme = styles?.theme === 'sacred'
   const cellRef = React.useRef<HTMLDivElement>(null)
 
+  const latestSave = useLatestRef(onSave)
+
   // Handle click outside the entire cell to save
   React.useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -65,7 +75,13 @@ const EditableCell: React.FC<EditableCellProps> = ({
 
       // If click is outside the entire table cell, save and exit
       if (tdElement && !tdElement.contains(event.target as Node)) {
-        onSave()
+        // This press comes before the blur that turns a typed "26" into 2026,
+        // so the date field is left first and the date it settles on is saved.
+        const dateInput = tdElement.querySelector<HTMLInputElement>(
+          'input[type="date"]:focus'
+        )
+        if (dateInput) flushSync(() => dateInput.blur())
+        latestSave.current()
       }
       // If click is inside the cell (whether on field or not), do nothing
       // This prevents the re-edit issue while still allowing interaction with the field
@@ -80,7 +96,7 @@ const EditableCell: React.FC<EditableCellProps> = ({
       clearTimeout(timer)
       document.removeEventListener('mousedown', handleClickOutside)
     }
-  }, [onSave])
+  }, [latestSave])
 
   // Handle keyboard events
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -185,9 +201,9 @@ const EditableCell: React.FC<EditableCellProps> = ({
           style={{ width: '100%' }}
         >
           <DateField
-            value={editingValue ? new Date(editingValue) : null}
+            value={readStoredDate(editingValue)}
             onChange={(newValue: Date | null) =>
-              onEditingValueChange(newValue ? newValue.toISOString() : '')
+              onEditingValueChange(writeStoredDate(newValue, value))
             }
             ariaLabel={column.headerName || column.field}
             styles={fieldStyles}
@@ -195,27 +211,7 @@ const EditableCell: React.FC<EditableCellProps> = ({
         </div>
       )
 
-    case 'monthYear': {
-      // Parse MM/YY or MM/YYYY format to Date
-      let dateValue: Date | null = null
-      if (editingValue) {
-        const parts = editingValue.split('/')
-        if (parts.length === 2 && parts[0] && parts[1]) {
-          const month = parseInt(parts[0], 10)
-          const yearStr = parts[1]
-          let year = parseInt(yearStr, 10)
-
-          // Handle 2-digit year
-          if (yearStr.length === 2) {
-            year = year < 50 ? 2000 + year : 1900 + year
-          }
-
-          if (!isNaN(month) && !isNaN(year)) {
-            dateValue = new Date(year, month - 1, 1)
-          }
-        }
-      }
-
+    case 'monthYear':
       return (
         <div
           ref={cellRef}
@@ -223,23 +219,16 @@ const EditableCell: React.FC<EditableCellProps> = ({
           style={{ width: '100%' }}
         >
           <DateField
-            value={dateValue}
-            onChange={(newValue: Date | null) => {
-              if (newValue) {
-                const month = String(newValue.getMonth() + 1).padStart(2, '0')
-                const year = String(newValue.getFullYear()).slice(-2)
-                onEditingValueChange(`${month}/${year}`)
-              } else {
-                onEditingValueChange('')
-              }
-            }}
+            value={readStoredMonth(editingValue)}
+            onChange={(newValue: Date | null) =>
+              onEditingValueChange(writeStoredMonth(newValue))
+            }
             variant="month-year"
             ariaLabel={column.headerName || column.field}
             styles={fieldStyles}
           />
         </div>
       )
-    }
 
     case 'searchableDropdown':
     case 'dropdown': {

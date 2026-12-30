@@ -20,13 +20,7 @@
 
 /** The field kinds AutoFields knows how to render. */
 export type FieldKind =
-  | 'text'
-  | 'email'
-  | 'number'
-  | 'date'
-  | 'enum'
-  | 'boolean'
-  | 'stringArray'
+  'text' | 'email' | 'number' | 'date' | 'enum' | 'boolean' | 'stringArray'
 
 /** Structural view of a zod object schema's `.shape`. */
 interface ZodObjectLike {
@@ -39,6 +33,7 @@ interface ZodFieldLike {
   isNullable?: () => boolean
   safeParse?: (value: unknown) => {
     success: boolean
+    data?: unknown
     error?: { issues?: readonly ZodIssueLike[] }
   }
   _zod?: {
@@ -110,7 +105,8 @@ function getFieldSchema(schema: unknown, name: string): unknown {
 }
 
 /**
- * Whether a field is required (not optional and not nullable). Defensive:
+ * Whether a field, a nested one (`items.0.name`) included, is required (not
+ * optional and not nullable). Defensive:
  * returns `false` for anything it can't introspect, and never throws.
  *
  * Detection order:
@@ -123,7 +119,8 @@ export function deriveRequiredFromSchema(
   name: string
 ): boolean {
   try {
-    const fieldSchema = getFieldSchema(schema, name) as ZodFieldLike | undefined
+    const fieldSchema = (getFieldSchema(schema, name) ??
+      fieldSchemaAtPath(schema, name)) as ZodFieldLike | undefined
     if (!fieldSchema) return false
 
     const isOptional =
@@ -273,8 +270,7 @@ export function valueForField(
   if (typeof value !== 'number') return value
   try {
     const fieldSchema = fieldSchemaAtPath(schema, name) as
-      | ZodFieldLike
-      | undefined
+      ZodFieldLike | undefined
     if (typeof fieldSchema?.safeParse !== 'function') return value
     const parsed = fieldSchema.safeParse(value)
     if (parsed.success || !refusedForType(parsed.error?.issues)) return value
@@ -282,5 +278,54 @@ export function valueForField(
     return fieldSchema.safeParse(text).success ? text : value
   } catch {
     return value
+  }
+}
+
+/** Whether `name`'s schema accepts `value`; false when it cannot be read. */
+export function fieldAccepts(
+  schema: unknown,
+  name: string,
+  value: unknown
+): boolean {
+  try {
+    const fieldSchema = fieldSchemaAtPath(schema, name) as
+      ZodFieldLike | undefined
+    return fieldSchema?.safeParse?.(value).success ?? false
+  } catch {
+    return false
+  }
+}
+
+/**
+ * The first of `forms` that `name`'s schema accepts; else the first it refuses
+ * only for its value (too early, too short), so that error is the one that
+ * shows. A date refused that way is not tried as text: a schema that also takes
+ * strings would let it pass. Undefined when the schema takes none of them for
+ * its type; the first form when there is no schema. `null` that the schema
+ * coerces to a date (1 January 1970) is not accepted.
+ */
+export function firstFormFor<T>(
+  schema: unknown,
+  name: string,
+  forms: readonly T[]
+): T | undefined {
+  try {
+    const fieldSchema = fieldSchemaAtPath(schema, name) as
+      ZodFieldLike | undefined
+    if (typeof fieldSchema?.safeParse !== 'function') return forms[0]
+    let refusedText: T | undefined
+    for (const form of forms) {
+      const { success, data, error } = fieldSchema.safeParse(form)
+      if (success) {
+        if (form === null && data instanceof Date) continue
+        return form
+      }
+      if (refusedForType(error?.issues)) continue
+      if (typeof form !== 'string') return form
+      refusedText ??= form
+    }
+    return refusedText
+  } catch {
+    return forms[0]
   }
 }

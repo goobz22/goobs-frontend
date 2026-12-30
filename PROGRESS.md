@@ -1,3 +1,50 @@
+# 0.304.0: faults ThothOS worked around, and one file per component
+
+- **One file per module (ThothOS #8281).** The ES build no longer comes as one
+  file, so a page pays for the components it draws: a button is 2.7 KB gzip
+  instead of the whole library. The packages under `dependencies` stay imports.
+  `'use client'` is on every file but the index. Imports do not change:
+  `import { X } from 'goobs-frontend'`. The UMD file and the stylesheet are
+  still one file each.
+- **Breaking type:** `SaveButton` requires `outcome` (ThothOS #4495).
+- **DataGrid:** no "0 select" with nothing selected, a phone card's expand button
+  sits in a gridcell, columns resize by touch (ThothOS #5101, #1722, #4202).
+- **DateField, DateRange:** a half-typed year stays in the field and is not
+  reported (ThothOS #5101).
+- **DateField bound by `name`** reads a day the form holds as text as that day,
+  and stores the picked one the same way. A `Date` stays the moment it is.
+- **DateRange** may start and end on one day.
+- **A year of two digits** in a date field is the year it means ("26" is 2026)
+  when the field is left. 00 to 09, 19 and 20 are not: those need four digits.
+- **Card:** the header's buttons sit at the right edge, and move below the title
+  in any card too narrow for both.
+- **ConfirmationCodeInput:** no verdict before the code is typed and checked;
+  `isValid` may be left out (ThothOS #5101).
+- **New task form:** stacks on a phone, marks each empty required field, offers
+  staff an assignee (ThothOS #1618, #5174).
+- **Task details:** staff, and a customer with write access, edit the title and
+  description; `onEdit` can carry `title` and `description` (ThothOS #5174).
+  Those are the only fields Edit opens for a customer, who had none before.
+- **Changed for hosts:** a new status sends no `substatusId` until the user picks
+  one (it sent an empty one), so the host picks the new status's own or clears
+  the old one. The list offers "Default for this status" beside the blank, and
+  the blank still sends `''`, as does a new status that has no sub-statuses. A
+  new task without a sub-status sends an empty one, not the status's id.
+- **Dates held as text** ("2026-12-10") show that day in every time zone in the
+  DataGrid's editors. A row that holds a plain day gets a plain day back, where
+  the editors saved an instant that is the day before east of Greenwich. Any
+  other row, an empty one too, gets an instant as before; the phone card keeps
+  saving a plain day.
+- **Months in the phone add card** are saved as `MM/YY`, as every other grid
+  editor saves them; it saved a whole day.
+- **QRCode** gives no verdict on a code the host has not checked.
+- **ComplexTextEditor:** `required` and `error`; bound by `name` it takes both
+  from the form.
+- Cards, accordions, dropdown menus, the editor's mode switch and search hints
+  stay inside a phone's width (ThothOS #1706).
+
+Not published. `npm publish` runs every gate first (`prepublishOnly`).
+
 # W-976 production security audit — 0.302.8
 
 Implementation and local verification are complete on 2026-10-07. The public

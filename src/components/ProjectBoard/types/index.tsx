@@ -361,7 +361,10 @@ interface ProjectBoardBaseProps {
    * Writes a change to the task the detail view shows: `{ _id, ...payload }`,
    * where the payload is the detail view's PARTIAL update
    * (`InlineShowTaskEdit`: every key optional but `_id`). Keep the stored
-   * value of every key a payload leaves out. Without write access the board
+   * value of every key a payload leaves out, with one exception: a `statusId`
+   * without a `substatusId` is a new status whose sub-status nobody chose, so
+   * the host picks the new status's own or clears the old one, and never keeps
+   * it. Without write access the board
    * refuses instead of calling it.
    */
   onEdit: (args: { _id: string } & InlineShowTaskEdit) => Promise<void> | void

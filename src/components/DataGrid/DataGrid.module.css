@@ -405,6 +405,22 @@
   background-color: rgba(148, 163, 184, 0.1);
   border-inline-end: 1px solid rgba(148, 163, 184, 0.3);
   transition: all 0.15s ease;
+  /* A finger dragging the handle resizes; it must not scroll the table. */
+  touch-action: none;
+}
+
+/* A fingertip needs more than the 8px strip. The header cell clips what
+   leaves it, so the area grows inward, into room the menu button gives up. */
+@media (pointer: coarse) {
+  .headerCell:has(.resizeHandle) {
+    padding-inline-end: 24px;
+  }
+
+  .resizeHandle::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 0 -16px;
+  }
 }
 
 .resizeHandle:hover,
@@ -531,7 +547,15 @@
   background-color: var(--mr-bg);
   border: 1px solid var(--mr-border);
   border-radius: var(--goobs-radius-md);
-  transition: all 0.15s ease;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease;
+}
+
+/* No Add and nothing selected: there is nothing to show. Hidden, not removed,
+   so the first selection never pushes the rows down. */
+.manageRow[data-empty='true'] {
+  visibility: hidden;
 }
 
 .manageRow[data-theme='light'] {
@@ -1206,7 +1230,8 @@
 
   --fab-bg: linear-gradient(135deg, var(--goobs-gold) 0%, #ffa500 100%);
   --fab-text: #000000;
-  --fab-shadow: 0 0 30px var(--goobs-gold-a70), 0 4px 16px var(--goobs-black-a50);
+  --fab-shadow:
+    0 0 30px var(--goobs-gold-a70), 0 4px 16px var(--goobs-black-a50);
   --fab-border: 2px solid var(--goobs-gold-a90);
 
   padding: 0;
@@ -1256,7 +1281,8 @@
 
   --fab-bg: var(--goobs-light-primary);
   --fab-text: var(--goobs-light-primary-contrast);
-  --fab-shadow: 0 6px 10px var(--goobs-black-a15), 0 3px 6px var(--goobs-black-a10);
+  --fab-shadow:
+    0 6px 10px var(--goobs-black-a15), 0 3px 6px var(--goobs-black-a10);
   --fab-border: none;
 }
 
@@ -1298,7 +1324,8 @@
 
   --fab-bg: var(--goobs-dark-primary-strong);
   --fab-text: white;
-  --fab-shadow: 0 6px 10px var(--goobs-black-a30), 0 3px 6px var(--goobs-black-a20);
+  --fab-shadow:
+    0 6px 10px var(--goobs-black-a30), 0 3px 6px var(--goobs-black-a20);
   --fab-border: none;
 }
 

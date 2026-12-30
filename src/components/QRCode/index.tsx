@@ -261,7 +261,9 @@ const QRCodeComponent: FC<QRCodeProps> = React.memo(
     const successIconStyle: CSSProperties = {
       width: '60px',
       height: '60px',
-      color: styles?.successIconColor || (isSacred ? 'var(--goobs-gold)' : 'var(--goobs-success)'),
+      color:
+        styles?.successIconColor ||
+        (isSacred ? 'var(--goobs-gold)' : 'var(--goobs-success)'),
       ...(isSacred && {
         filter: 'drop-shadow(0 0 10px var(--goobs-gold-a60))',
       }),
@@ -402,7 +404,6 @@ const QRCodeComponent: FC<QRCodeProps> = React.memo(
           {showConfirmationInput && (
             <div className={cssStyles.confirmationContainer}>
               <ConfirmationCodeInputs
-                isValid={false}
                 codeLength={6}
                 value={confirmationCode}
                 onChange={val => onConfirmationCodeChange?.(val)}

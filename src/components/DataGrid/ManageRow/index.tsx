@@ -140,26 +140,25 @@ function ManageRow({
       data-grid-managerow="true"
       data-has-selection={hasSelection ? 'true' : 'false'}
       data-selected-count={selectedRows.length}
+      data-empty={!onAdd && !hasSelection ? 'true' : undefined}
       role="toolbar"
       aria-label="Row actions"
     >
       {/* Add button - always visible when onAdd is provided */}
-      {onAdd && (
+      {onAdd && renderAddButton()}
+
+      {/* The count shows only for a selection: with none, an empty table read
+          "0 select". The bar keeps its height (see .manageRow), so the first
+          tick never pushes the rows down. */}
+      {hasSelection && (
         <>
-          {renderAddButton()}
-          <div className={cssStyles.manageRowDivider} />
+          {onAdd && <div className={cssStyles.manageRowDivider} />}
+          <div className={cssStyles.manageRowCount} data-has-selection="true">
+            {selectedRows.length}
+          </div>
+          <span className={cssStyles.manageRowLabel}>selected</span>
         </>
       )}
-
-      <div
-        className={cssStyles.manageRowCount}
-        data-has-selection={hasSelection ? 'true' : 'false'}
-      >
-        {selectedRows.length}
-      </div>
-      <span className={cssStyles.manageRowLabel}>
-        {hasSelection ? 'selected' : 'select'}
-      </span>
 
       {hasSelection && hasAnyAction && (
         <>

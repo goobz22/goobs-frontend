@@ -2,8 +2,9 @@ import { describe, expect, test } from 'bun:test'
 import { writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import {
-  EAGER_GZIP_MAX,
+  COMPONENT_GZIP_BASELINES,
   findEagerPayloads,
+  gzipCeiling,
   readEagerChunks,
 } from '../lint-bundle-budget'
 import { scratchDir } from '../scratch'
@@ -40,7 +41,10 @@ describe('initial bundle payloads', () => {
   })
 })
 
-describe('initial transfer closure', () => {
+describe("one component's transfer closure", () => {
+  const largest = gzipCeiling(
+    COMPONENT_GZIP_BASELINES['components/DataGrid/index.js']!
+  )
   // Each case writes into its own folder, removed when the case ends.
   const base = resolve(import.meta.dir, '../../.runner/bundle-budget-fixtures')
 
@@ -66,7 +70,7 @@ describe('initial transfer closure', () => {
     expect(chunks.map(chunk => chunk.file)).toEqual(['entry.js', 'shared.js'])
     expect(
       chunks.reduce((total, chunk) => total + chunk.gzip9, 0)
-    ).toBeGreaterThan(EAGER_GZIP_MAX)
+    ).toBeGreaterThan(largest)
 
     writeFileSync(
       join(root, 'entry.js'),
@@ -76,7 +80,7 @@ describe('initial transfer closure', () => {
     expect(deferred.map(chunk => chunk.file)).toEqual(['entry.js'])
     expect(
       deferred.reduce((total, chunk) => total + chunk.gzip9, 0)
-    ).toBeLessThan(EAGER_GZIP_MAX)
+    ).toBeLessThan(largest)
   })
 
   test('follows re-exports and visits a cycle once', () => {

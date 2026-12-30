@@ -24,7 +24,13 @@ import { fieldIdentity } from '../Field/Shell/identity'
 // --------------------------------------------------------------------------
 
 export interface ConfirmationCodeInputsProps {
-  isValid: boolean
+  /**
+   * The verdict on the typed code. Leave it `undefined` while the code has not
+   * been checked. `false` is shown and announced only once every digit is in:
+   * a code still being typed is not a wrong code. A caller that clears the
+   * code after a refusal says so itself.
+   */
+  isValid?: boolean | undefined
   codeLength?: number
   'aria-label'?: string
   'aria-required'?: boolean
@@ -385,6 +391,9 @@ const ConfirmationCodeInputs: FC<ConfirmationCodeInputsProps> = ({
 
   const digits = currentValue.padEnd(codeLength, '').split('')
   const allFieldsFilled = currentValue.length >= codeLength
+  // No verdict before the caller has one, and no "invalid" while digits are
+  // missing. "Valid" is the caller's word, also after it clears the code.
+  const showsInvalid = isValid === false && allFieldsFilled
 
   // Tier-1 root data attributes shared by both render branches. `data-filled`
   // reflects any entered digits; `data-error` surfaces the engine error when
@@ -479,8 +488,9 @@ const ConfirmationCodeInputs: FC<ConfirmationCodeInputsProps> = ({
                   if (index === 0) {
                     if (typeof ref === 'function') ref(el)
                     else if (ref)
-                      (ref as React.RefObject<HTMLInputElement | null>).current =
-                        el
+                      (
+                        ref as React.RefObject<HTMLInputElement | null>
+                      ).current = el
                   }
                 }}
                 type="text"
@@ -521,11 +531,15 @@ const ConfirmationCodeInputs: FC<ConfirmationCodeInputsProps> = ({
               not carried by colour alone (1.4.1). */}
           <div
             className={cssStyles.statusIndicator}
-            data-valid={isValid ? 'true' : 'false'}
+            data-valid={isValid ? 'true' : showsInvalid ? 'false' : undefined}
             role="status"
           >
             <span className={cssStyles.srOnly}>
-              {isValid ? 'Code is valid' : 'Code is invalid'}
+              {isValid
+                ? 'Code is valid'
+                : showsInvalid
+                  ? 'Code is invalid'
+                  : ''}
             </span>
           </div>
         </div>

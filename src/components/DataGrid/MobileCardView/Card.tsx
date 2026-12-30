@@ -249,27 +249,30 @@ function Card({
 
       {/* Expand/Collapse Button - only show if more than 3 secondary fields */}
       {hasSecondaryFields && secondaryFields.length > 3 && (
-        <button
-          type="button"
-          aria-expanded={isExpanded}
-          className={cssStyles.expandBtn}
-          data-action="toggle"
-          onClick={e => {
-            e.stopPropagation()
-            setIsExpanded(!isExpanded)
-          }}
-        >
-          <span
-            className={cssStyles.expandIcon}
-            data-expanded={isExpanded}
-            aria-hidden="true"
+        // A row owns only cells, so the button sits in one (WCAG 1.3.1).
+        <div role="gridcell">
+          <button
+            type="button"
+            aria-expanded={isExpanded}
+            className={cssStyles.expandBtn}
+            data-action="toggle"
+            onClick={e => {
+              e.stopPropagation()
+              setIsExpanded(!isExpanded)
+            }}
           >
-            ▼
-          </span>
-          {isExpanded
-            ? 'Show less'
-            : `Show ${secondaryFields.length} more fields`}
-        </button>
+            <span
+              className={cssStyles.expandIcon}
+              data-expanded={isExpanded}
+              aria-hidden="true"
+            >
+              ▼
+            </span>
+            {isExpanded
+              ? 'Show less'
+              : `Show ${secondaryFields.length} more fields`}
+          </button>
+        </div>
       )}
     </div>
   )

@@ -14,6 +14,8 @@
  * unrelated growth finally pushes it over — at which point the size number
  * blames the wrong commit. So the second check measures the property directly:
  * heavy payloads must not appear in the entry chunk AT ALL.
+ * (Since 0.304.0 the ES build is one file per module, so both checks follow the
+ * files a component imports; the byte budgets hold the UMD file and the CSS.)
  *
  * The class is real and was measured, not imagined. `import hljs from
  * 'highlight.js'` in CodeCopy put ~872 KB of grammars into the entry chunk,
@@ -34,15 +36,6 @@ const ROOT = join(import.meta.dir, '..')
 
 /** path -> max bytes (baseline noted alongside). */
 const BUDGETS: Record<string, { max: number; baseline: string }> = {
-  // 0.302.4: 1,556,571 B (327 KB gzip). Replacing the bypassable HTML regex
-  // with sanitize-html adds its HTML/CSS parsers and entity tables. This is
-  // deliberately synchronous for matching SSR/browser output and preserves
-  // editor formatting. Retain ~10% headroom over that measured security cost.
-  // The eager-payload fence below still rejects the highlight.js regression.
-  'dist/goobs-frontend.es.js': {
-    max: 1_710_000,
-    baseline: '1.56 MB (parser-based HTML sanitization)',
-  },
   // UMD is a single-file format: it CANNOT code-split, so rolldown inlines
   // every dynamic import back into this one file. It therefore carries both
   // the per-grammar chunks and the full-bundle fallback, and grew 2.69 -> 2.84
@@ -57,14 +50,34 @@ const BUDGETS: Record<string, { max: number; baseline: string }> = {
   'dist/goobs-frontend.css': { max: 490_000, baseline: '443 KB' },
 }
 
-// W-1216: 0.302.3 measured 255,167 B at gzip level 9. Static siblings
-// count toward initial transfer; every requested file has its own gzip stream.
-export const EAGER_GZIP_BASELINE = 255_167
-export const EAGER_GZIP_MAX = Math.floor(EAGER_GZIP_BASELINE * 1.1)
+/**
+ * What a page downloads for ONE component: its file and every file that one
+ * imports statically, each its own gzip stream, the packages in
+ * `dependencies` not counted. The library is one file per module since 0.304.0
+ * (ThothOS #8281); this holds what that is for. An import that ties a small
+ * component to a large one (a Button that reaches the DataGrid) fails here,
+ * while the size of the whole library would not move.
+ *
+ * Measured at 0.304.0, gzip level 9; the ceiling is the baseline +10%.
+ */
+export const COMPONENT_GZIP_BASELINES: Record<string, number> = {
+  'components/Button/index.js': 2_700,
+  'components/Typography/index.js': 1_980,
+  'components/Card/index.js': 6_680,
+  'components/Field/Text/index.js': 7_210,
+  'components/Dialog/index.js': 2_590,
+  'components/Form/index.js': 24_990,
+  'components/ProjectBoard/index.js': 74_810,
+  'components/DataGrid/index.js': 137_560,
+  // The whole library, for growth in a component not listed above.
+  'goobs-frontend.es.js': 512_690,
+}
+export const gzipCeiling = (baseline: number): number =>
+  Math.floor(baseline * 1.1)
 
 /**
- * Entry chunks whose module body runs as soon as a consumer imports the
- * barrel. Anything reachable from module scope here is paid on every route.
+ * The entry, and with it every file a page can come to load without asking for
+ * it: a heavy dependency must be reachable from none of them.
  */
 const EAGER_ENTRIES = ['dist/goobs-frontend.es.js']
 
@@ -100,6 +113,23 @@ const EAGER_PAYLOADS: { marker: string; dep: string; loadedBy: string }[] = [
   },
 ]
 
+/**
+ * The packages a built file may import statically. They stay imports, so the
+ * size ceilings below do not count them: a new one is a weight on every page
+ * that draws the component, and is added here with a reason or deferred.
+ */
+const EAGER_PACKAGES = new Set([
+  'react',
+  'react-dom',
+  'react/jsx-runtime',
+  'date-fns',
+  'qrcode',
+  'lodash/cloneDeep.js',
+  'lodash/get.js',
+  'lodash/isEqual.js',
+  'lodash/set.js',
+])
+
 /** One eager-payload finding: which dep leaked into which entry chunk. */
 type PayloadFinding = { entry: string; dep: string; marker: string }
 
@@ -121,15 +151,12 @@ export function findEagerPayloads(
   const findings = EAGER_PAYLOADS.filter(({ marker }) =>
     source.includes(marker)
   ).map(({ marker, dep }) => ({ entry, dep, marker }))
-  const dependencies = [
-    ...EAGER_PAYLOADS.map(payload => payload.dep),
-    'entities',
-  ]
   for (const specifier of staticSpecifiers(source)) {
-    const dep = dependencies.find(
-      name => specifier === name || specifier.startsWith(name + '/')
-    )
-    if (dep && !findings.some(finding => finding.dep === dep)) {
+    if (/^\.\.?\//.test(specifier) || EAGER_PACKAGES.has(specifier)) continue
+    const dep =
+      EAGER_PAYLOADS.find(payload => specifier.startsWith(payload.dep + '/'))
+        ?.dep ?? specifier
+    if (!findings.some(finding => finding.dep === dep)) {
       findings.push({ entry, dep, marker: `static import ${specifier}` })
     }
   }
@@ -228,6 +255,13 @@ function runCli(): void {
     if (external.length !== 1 || external[0]?.dep !== 'entities')
       failures.push('eager external entity table was not detected')
 
+    const unknown = findEagerPayloads(
+      'unknown.js',
+      'import _ from "lodash";import React from "react";import "./sibling.js";'
+    )
+    if (unknown.length !== 1 || unknown[0]?.dep !== 'lodash')
+      failures.push('a package outside the allowed list was not detected')
+
     const clean = findEagerPayloads(
       'clean.js',
       'const load=()=>import("html2canvas");const p=()=>import("jspdf");const html=()=>import("sanitize-html");const text=()=>import("entities");'
@@ -244,7 +278,7 @@ function runCli(): void {
       process.exit(1)
     }
     console.log(
-      'lint-bundle-budget --selftest clean (3 planted payloads detected; deferred imports clean)'
+      'lint-bundle-budget --selftest clean (4 planted payloads detected; deferred imports clean)'
     )
     process.exit(0)
   }
@@ -284,32 +318,45 @@ function runCli(): void {
       failed = true
       continue
     }
-    const gzip = chunks.reduce((total, chunk) => total + chunk.gzip9, 0)
+    console.log(`  static closure of ${rel}: ${chunks.length} file(s)`)
     console.log(
-      `  initial ESM closure: ${chunks.length} file(s), ${gzip.toLocaleString()} B gzip9; baseline ${EAGER_GZIP_BASELINE.toLocaleString()} B, +10% ceiling ${EAGER_GZIP_MAX.toLocaleString()} B`
-    )
-    if (gzip > EAGER_GZIP_MAX) {
-      console.error(
-        `✗ ${rel} initial gzip cost exceeds the frozen +10% ceiling`
-      )
-      failed = true
-    }
-    console.log(
-      `  eager-payload scan: ${EAGER_PAYLOADS.length} payload signatures + 5 static dependency names × ${chunks.length} file(s)`
+      `  eager-payload scan: ${EAGER_PAYLOADS.length} payload signatures + ${EAGER_PACKAGES.size} allowed packages × ${chunks.length} file(s)`
     )
     for (const chunk of chunks) {
       for (const { dep, marker } of findEagerPayloads(
         chunk.file,
         chunk.source
       )) {
-        const loadedBy =
-          EAGER_PAYLOADS.find(payload => payload.dep === dep)?.loadedBy ??
-          'src/components/ComplexTextEditor/utils/conversion.ts'
+        const loadedBy = EAGER_PAYLOADS.find(
+          payload => payload.dep === dep
+        )?.loadedBy
         console.error(
-          `✗ ${chunk.file} eagerly loads ${dep} (marker ${JSON.stringify(marker)}). Load it with a dynamic import() instead — see ${loadedBy}.`
+          `✗ ${chunk.file} eagerly loads ${dep} (marker ${JSON.stringify(marker)}). Load it with a dynamic import() ${loadedBy ? `instead — see ${loadedBy}` : 'or add it to EAGER_PACKAGES with a reason'}.`
         )
         failed = true
       }
+    }
+  }
+
+  for (const [entry, baseline] of Object.entries(COMPONENT_GZIP_BASELINES)) {
+    let chunks: EagerChunk[]
+    try {
+      chunks = readEagerChunks(join(ROOT, 'dist'), entry)
+    } catch (error) {
+      console.error(`✗ ${entry} closure unreadable — ${String(error)}`)
+      failed = true
+      continue
+    }
+    const gzip = chunks.reduce((total, chunk) => total + chunk.gzip9, 0)
+    const max = gzipCeiling(baseline)
+    const line = `${entry} ${gzip.toLocaleString()} B gzip in ${chunks.length} file(s), ceiling ${max.toLocaleString()} B`
+    if (gzip > max) {
+      console.error(
+        `✗ ${line} — a page with this one component got heavier. Look for a new import before raising its baseline here with a reason.`
+      )
+      failed = true
+    } else {
+      console.log(`  ${line}`)
     }
   }
 

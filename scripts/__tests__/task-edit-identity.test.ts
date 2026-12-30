@@ -120,6 +120,68 @@ for (const reverse of [false, true]) {
     expect(calls).toEqual([])
   })
 }
+test('a new status starts at the host\'s own sub-status, and none can be picked instead', async () => {
+  const calls: unknown[] = []
+  await mount(
+    props(value => {
+      calls.push(value)
+    })
+  )
+  await click('Edit')
+  await changeStatus()
+  expect(editControl('Substatus').textContent).toContain(
+    'Default for this status'
+  )
+  await clickElement(editControl('Substatus'))
+  await clickElement(
+    document.querySelector<HTMLElement>('[role="option"][data-option-id=""]')!
+  )
+  await click('Save')
+  expect(calls).toEqual([{ statusId: 'open', substatusId: '' }])
+})
+test('history says a new status left its sub-status to the default', async () => {
+  const history: HistoryEntry[] = []
+  await mount(withHistory(props(() => {}), history))
+  await click('Edit')
+  await changeStatus()
+  await click('Save')
+  expect(history.map(entry => entry.description)).toEqual([
+    'Changed status from "Closed" to "Open"',
+    'Changed sub-status from "Ready" to "Default for this status"',
+  ])
+  // Before the host shows its choice, none can still be picked.
+  await click('Edit')
+  expect(editControl('Substatus').textContent).toContain(
+    'Default for this status'
+  )
+})
+test('a new status that has no sub-statuses clears the old one', async () => {
+  const calls: unknown[] = []
+  await mount({
+    ...props(value => {
+      calls.push(value)
+    }),
+    subStatusOptions: children.filter(child => child.statusId !== 'open'),
+  })
+  await click('Edit')
+  await changeStatus()
+  await click('Save')
+  expect(calls).toEqual([{ statusId: 'open', substatusId: '' }])
+})
+test('a new status left at its default sends no sub-status', async () => {
+  const calls: unknown[] = []
+  await mount(
+    props(value => {
+      calls.push(value)
+    })
+  )
+  await click('Edit')
+  await changeStatus()
+  await choose('Substatus', 'Ready')
+  await choose('Substatus', 'Default for this status')
+  await click('Save')
+  expect(calls).toEqual([{ statusId: 'open' }])
+})
 test('Cancel and reopening retains the actual child instead of the first same-named child', async () => {
   const calls: unknown[] = []
   await mount(
@@ -361,10 +423,12 @@ test('an asynchronous case-history rejection is reported, never left unhandled',
 // Internal notes editors (company and customer records) share the task
 // write boundary: awaited, single-flight, refusal kept with the draft.
 function typeInto(selector: string, text: string) {
-  const area = host!.querySelector<HTMLTextAreaElement>(selector)
-  if (!area) throw new Error('Expected textarea: ' + selector)
+  const area = host!.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+    selector
+  )
+  if (!area) throw new Error('Expected text field: ' + selector)
   const setValue = Object.getOwnPropertyDescriptor(
-    HTMLTextAreaElement.prototype,
+    Object.getPrototypeOf(area),
     'value'
   )!.set!
   // Inside act, so the editor's state update lands before the next assertion
@@ -1237,10 +1301,10 @@ test('storedTaskStatusPair falls back to the label for a status id the catalog d
   ).toEqual({ statusId: 'open', substatusId: 'open-ready' })
 })
 
-test("history names a value this form cleared as None, not the host's stale label", async () => {
+test("history names a sub-status this form left to the host as the default, not the host's stale label", async () => {
   const history: HistoryEntry[] = []
   await mount(withHistory(props(() => {}), history))
-  // Save 1: a new status clears the sub-status; the host does not refresh.
+  // Save 1: a new status leaves its sub-status to the host; the host does not refresh.
   await click('Edit')
   await choose('Status', 'Open')
   await click('Save')
@@ -1249,7 +1313,66 @@ test("history names a value this form cleared as None, not the host's stale labe
   await choose('Substatus', 'Ready')
   await click('Save')
   expect(history.map(entry => entry.description).at(-1)).toBe(
-    'Changed sub-status from "None" to "Ready"'
+    'Changed sub-status from "Default for this status" to "Ready"'
+  )
+})
+
+test('a status left to the host is not sent again by a later Save of another field', async () => {
+  const calls: unknown[] = []
+  await mount({
+    ...props(value => {
+      calls.push(value)
+    }),
+    schedulingQueueOptions: [{ _id: 'queue-1', queueName: 'Support' }],
+  })
+  await click('Edit')
+  await choose('Status', 'Open')
+  await click('Save')
+  await click('Edit')
+  await choose('Queue', 'Support')
+  await click('Save')
+  expect(calls).toEqual([{ statusId: 'open' }, { schedulingQueueId: 'queue-1' }])
+})
+
+test('a new status the host already shows with its own sub-status is not saved over it', async () => {
+  const calls: unknown[] = []
+  const values = props(value => {
+    calls.push(value)
+  })
+  await mount(values)
+  await click('Edit')
+  await choose('Status', 'Open')
+  // A colleague moves the task there meanwhile, and picks its sub-status.
+  await act(async () =>
+    root!.render(
+      createElement(InlineShowTask, {
+        ...values,
+        status: 'Open',
+        statusId: 'open',
+        subStatus: 'Ready',
+        substatusId: 'open-ready',
+      })
+    )
+  )
+  expect(editControl('Substatus').textContent).toContain('Ready')
+  await click('Save')
+  expect(calls).toEqual([])
+})
+
+test('history records none picked in place of the default sub-status', async () => {
+  const history: HistoryEntry[] = []
+  await mount(withHistory(props(() => {}), history))
+  await click('Edit')
+  await choose('Status', 'Open')
+  await click('Save')
+  await click('Edit')
+  await clickElement(editControl('Substatus'))
+  await clickElement(
+    document.querySelector<HTMLElement>('[role="option"][data-option-id=""]')!
+  )
+  await click('Save')
+  expect(history.map(entry => entry.description).at(-1)).toContain(
+    'Changed sub-status from "Default for this status" to '
   )
 })
 
@@ -1660,7 +1783,7 @@ test("a Save re-sends the form's own earlier write the host has not shown yet", 
   expect(calls[1]).toEqual({ regionId: 'region-west', schedulingQueueId: 'queue-1' })
 })
 
-test('a customer Save writes nothing: a customer has no editor here', async () => {
+test('a customer Save with nothing changed writes nothing', async () => {
   const calls: Record<string, unknown>[] = []
   await mount({
     ...props(value => {
@@ -3005,4 +3128,119 @@ test('a stale sub-status is not offered under another parent', async () => {
   await clickElement(editControl('Substatus'))
   expect(offered).not.toContain('Gone')
   expect(offered).toContain('Ready')
+})
+
+// Title and description are task fields like the rest (ThothOS #5174).
+const detailText = (label: 'Title' | 'Description') => {
+  const field = Array.from(host!.querySelectorAll('label'))
+    .find(node => node.textContent?.startsWith(label))
+    ?.getAttribute('for')
+  if (!field) throw new Error('Expected a field labelled ' + label)
+  return `[id="${field}"]`
+}
+async function retype(label: 'Title' | 'Description', text: string) {
+  typeInto(detailText(label), text)
+  await act(async () => {})
+}
+
+test('staff edit the title and description; only those are written, trimmed, and shown', async () => {
+  const calls: unknown[] = []
+  const history: unknown[] = []
+  await mount({
+    ...props(value => {
+      calls.push(value)
+    }),
+    onCaseUpdate: (_taskId: string, update: unknown) => {
+      history.push(update)
+    },
+  })
+  await click('Edit')
+  await retype('Title', '  Printer offline ')
+  await retype('Description', 'It stopped at noon.\nThe light is red.')
+  await click('Save')
+  expect(calls).toEqual([
+    {
+      title: 'Printer offline',
+      description: 'It stopped at noon.\nThe light is red.',
+    },
+  ])
+  // Shown at once, before the host has refreshed its props.
+  expect(host!.textContent).toContain('Printer offline')
+  expect(host!.textContent).not.toContain('Retained description')
+  expect(history).toEqual([
+    {
+      updateType: 'field_update',
+      description: 'Changed title from "Closed task" to "Printer offline"',
+      fieldChanged: 'title',
+      oldValue: 'Closed task',
+      newValue: 'Printer offline',
+    },
+    {
+      updateType: 'field_update',
+      description: 'Updated the description',
+      fieldChanged: 'description',
+      oldValue: 'Retained description',
+      newValue: 'It stopped at noon.\nThe light is red.',
+    },
+  ])
+})
+
+test('a blank title or description is refused and the draft is kept', async () => {
+  const calls: unknown[] = []
+  await mount(
+    props(value => {
+      calls.push(value)
+    })
+  )
+  await click('Edit')
+  await retype('Title', '   ')
+  await click('Save')
+  expect(alertText()).toContain('A task needs a title.')
+  // The refused field itself says so, and stops once it is typed in.
+  const invalid = () =>
+    host!.querySelectorAll(':is(input, textarea)[aria-invalid="true"]').length
+  expect(invalid()).toBe(1)
+  await retype('Title', 'Closed task ')
+  expect(invalid()).toBe(0)
+  await retype('Description', '')
+  await click('Save')
+  expect(invalid()).toBe(1)
+  expect(alertText()).toContain('A task needs a description.')
+  expect(calls).toEqual([])
+  // Spaces alone are no change: with the description back, nothing is written.
+  await retype('Description', 'Retained description')
+  await click('Save')
+  expect(calls).toEqual([])
+  expect(button('Edit')).toBeTruthy()
+})
+
+test('Cancel drops an edited title', async () => {
+  await mount(props(() => {}))
+  await click('Edit')
+  await retype('Title', 'Something else')
+  await click('Cancel')
+  expect(host!.textContent).toContain('Closed task')
+  expect(host!.textContent).not.toContain('Something else')
+})
+
+test('a customer with write access edits the title and description, and nothing else', async () => {
+  const calls: unknown[] = []
+  await mount({
+    ...props(value => {
+      calls.push(value)
+    }),
+    variant: 'customer',
+  })
+  // Their editors are in the Details tab, wherever Edit is pressed from.
+  await click('Comments')
+  await click('Edit')
+  expect(() => editControl('Status')).toThrow()
+  await retype('Description', 'It stopped again.')
+  await click('Save')
+  expect(calls).toEqual([{ description: 'It stopped again.' }])
+})
+
+test('a customer who may only read gets no Edit', async () => {
+  await mount({ ...props(() => {}), variant: 'customer', taskAccess: 'read' })
+  expect(hasButton('Edit')).toBe(false)
 })

@@ -131,7 +131,23 @@
   font-size: var(--goobs-text-md);
   transition: var(--goobs-transition-slow);
   white-space: nowrap;
-  min-width: fit-content;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* What the caller passes shrinks to the row instead of widening it, unless its
+   own class says otherwise. */
+:where(.summary) > :where(:not(svg)) {
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* A text label longer than the row ends in an ellipsis. */
+.summaryLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .summary[data-menu='true'] {

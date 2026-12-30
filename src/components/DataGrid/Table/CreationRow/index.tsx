@@ -6,6 +6,11 @@ import { ColumnDef, type DataGridStyles } from '../../types'
 import cssStyles from '../../DataGrid.module.css'
 import TextField from '../../../Field/Text'
 import DateField from '../../../Field/Date/DateField'
+import {
+  readStoredDate,
+  readStoredMonth,
+  writeStoredMonth,
+} from '../../../Field/Date/dateInput'
 import SearchableSimple, {
   type DropdownOption,
 } from '../../../Field/Dropdown/SearchableSimple'
@@ -66,9 +71,7 @@ const CreationRow: React.FC<CreationRowProps> = ({
           const value = creationRowData[fieldConfig.field]
           const fieldStyles = {
             theme: (isSacredTheme ? 'sacred' : 'light') as
-              | 'light'
-              | 'dark'
-              | 'sacred',
+              'light' | 'dark' | 'sacred',
             required: !!fieldConfig.required,
             fontSize: '12px',
             height: '35px',
@@ -206,13 +209,7 @@ const CreationRow: React.FC<CreationRowProps> = ({
       case 'date':
         return (
           <DateField
-            value={
-              value instanceof Date
-                ? value
-                : value
-                  ? new Date(String(value))
-                  : null
-            }
+            value={readStoredDate(value)}
             onChange={(newValue: Date | null) =>
               onCreationFieldChange?.(fieldConfig.field, newValue)
             }
@@ -224,42 +221,16 @@ const CreationRow: React.FC<CreationRowProps> = ({
           />
         )
 
-      case 'monthYear': {
-        // Parse MM/YY or MM/YYYY format to Date
-        let dateValue: Date | null = null
-        if (value instanceof Date) {
-          dateValue = value
-        } else if (value) {
-          const valueStr = String(value)
-          const parts = valueStr.split('/')
-          if (parts.length === 2 && parts[0] && parts[1]) {
-            const month = parseInt(parts[0], 10)
-            const yearStr = parts[1]
-            let year = parseInt(yearStr, 10)
-
-            // Handle 2-digit year
-            if (yearStr.length === 2) {
-              year = year < 50 ? 2000 + year : 1900 + year
-            }
-
-            if (!isNaN(month) && !isNaN(year)) {
-              dateValue = new Date(year, month - 1, 1)
-            }
-          }
-        }
-
+      case 'monthYear':
         return (
           <DateField
-            value={dateValue}
-            onChange={(newValue: Date | null) => {
-              if (newValue) {
-                const month = String(newValue.getMonth() + 1).padStart(2, '0')
-                const year = String(newValue.getFullYear()).slice(-2)
-                onCreationFieldChange?.(fieldConfig.field, `${month}/${year}`)
-              } else {
-                onCreationFieldChange?.(fieldConfig.field, null)
-              }
-            }}
+            value={readStoredMonth(value)}
+            onChange={(newValue: Date | null) =>
+              onCreationFieldChange?.(
+                fieldConfig.field,
+                writeStoredMonth(newValue) || null
+              )
+            }
             variant="month-year"
             {...(fieldConfig.helperText
               ? { helperText: fieldConfig.helperText }
@@ -268,7 +239,6 @@ const CreationRow: React.FC<CreationRowProps> = ({
             styles={fieldStyles}
           />
         )
-      }
 
       case 'searchableDropdown':
         return (
@@ -685,18 +655,10 @@ const CreationRow: React.FC<CreationRowProps> = ({
     if (!fieldConfig) return null
 
     const value = creationRowData[column.field] as
-      | string
-      | number
-      | boolean
-      | Date
-      | string[]
-      | null
-      | undefined
+      string | number | boolean | Date | string[] | null | undefined
     const fieldStyles = {
       theme: (isSacredTheme ? 'sacred' : 'light') as
-        | 'light'
-        | 'dark'
-        | 'sacred',
+        'light' | 'dark' | 'sacred',
       required: !!fieldConfig.required,
       fontSize: '14px',
       height: fieldConfig.type === 'internalIncrement' ? '48px' : '45px',

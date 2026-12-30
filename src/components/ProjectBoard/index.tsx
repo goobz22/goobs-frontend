@@ -491,6 +491,7 @@ function ProjectBoardContent(props: ProjectBoardProps) {
         rawServices={rawServices}
         rawRegions={rawRegions}
         knowledgebaseArticles={rawArticles}
+        teamMemberOptions={rawEmployees}
         // The customer board's create panel is the customer's REQUEST form: subject, description,
         // severity and the product/service the company requires — never the staff triage fields.
         viewerRole={variant === 'customer' ? 'customer' : 'staff'}

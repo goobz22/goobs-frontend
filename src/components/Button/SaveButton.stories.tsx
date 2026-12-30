@@ -85,7 +85,7 @@ const BusyLifecycleDemo: React.FC<{ outcome?: 'success' | 'error' }> = ({
       <SaveButton
         valid
         pending={pending}
-        {...(outcome === undefined ? {} : { outcome })}
+        outcome={outcome}
         subject="contract"
       />
     </div>
@@ -156,7 +156,7 @@ const OutcomeLifecycleDemo: React.FC<{
         valid
         pending={save.pending}
         subject="contract"
-        {...(save.outcome !== undefined && { outcome: save.outcome })}
+        outcome={save.outcome}
         {...(failedLabel !== undefined && { failedLabel })}
       />
       {/* The caller's own failure announcer — the reason `failedLabel`
@@ -273,11 +273,15 @@ const FormBoundSchema = z.object({
 const FormBoundDemo: React.FC = () => {
   const [name, setName] = useState('')
   const [pending, setPending] = useState(false)
+  const [outcome, setOutcome] = useState<'success' | undefined>()
   const valid = name.trim().length > 0
 
   const handleSave = () => {
     setPending(true)
-    window.setTimeout(() => setPending(false), 1500)
+    window.setTimeout(() => {
+      setPending(false)
+      setOutcome('success')
+    }, 1500)
   }
 
   return (
@@ -298,6 +302,7 @@ const FormBoundDemo: React.FC = () => {
       <SaveButton
         valid={valid}
         pending={pending}
+        outcome={outcome}
         onSave={handleSave}
         subject="contract"
       />

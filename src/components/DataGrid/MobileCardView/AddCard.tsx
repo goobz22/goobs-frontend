@@ -3,6 +3,12 @@
 import React, { useState, useCallback, useMemo, useId } from 'react'
 import TextField from '../../Field/Text'
 import DateField from '../../Field/Date/DateField'
+import {
+  formatDateForInput,
+  readStoredDate,
+  readStoredMonth,
+  writeStoredMonth,
+} from '../../Field/Date/dateInput'
 import TimeField from '../../Field/Time/TimeField'
 import SearchableDropdown from '../../Field/Dropdown/SearchableSimple'
 import MultiSelectChip from '../../Field/Dropdown/MultiSelect'
@@ -238,11 +244,10 @@ function AddCard({
     if (fieldDef.type === 'date') {
       return (
         <DateField
-          value={value ? new Date(String(value)) : null}
-          onChange={date => {
-            const dateValue = date ? date.toISOString().split('T')[0] : ''
-            handleFieldChange(fieldDef.field, dateValue)
-          }}
+          value={readStoredDate(value)}
+          onChange={date =>
+            handleFieldChange(fieldDef.field, formatDateForInput(date))
+          }
           {...(fieldDef.helperText && { helperText: fieldDef.helperText })}
           ariaLabel={fieldDef.label}
           styles={fieldStyles}
@@ -254,11 +259,10 @@ function AddCard({
     if (fieldDef.type === 'monthYear') {
       return (
         <DateField
-          value={value ? new Date(String(value)) : null}
-          onChange={date => {
-            const dateValue = date ? date.toISOString().split('T')[0] : ''
-            handleFieldChange(fieldDef.field, dateValue)
-          }}
+          value={readStoredMonth(value)}
+          onChange={date =>
+            handleFieldChange(fieldDef.field, writeStoredMonth(date))
+          }
           variant="month-year"
           {...(fieldDef.helperText && { helperText: fieldDef.helperText })}
           ariaLabel={fieldDef.label}

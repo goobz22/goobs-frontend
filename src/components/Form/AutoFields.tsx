@@ -31,6 +31,8 @@ import { humanize, zodTypeToFieldKind, type FieldKind } from './schema'
 import type { FieldTheme } from '../Field/Shell'
 import TextField from '../Field/Text'
 import DateField from '../Field/Date/DateField'
+import { dateForField, useHeldDate } from '../Field/Date/dateForField'
+import { readStoredDate } from '../Field/Date/dateInput'
 import InternalIncrementNumberField from '../Field/Number/InternalIncrement'
 import Dropdown, { type DropdownOption } from '../Field/Dropdown/Regular'
 import { optionValueOf } from '../Field/Dropdown/optionId'
@@ -106,12 +108,8 @@ function asString(value: unknown): string {
 
 /** Coerce an engine value to a `Date | null` for the DateField. */
 function asDate(value: unknown): Date | null {
-  if (value instanceof Date) return value
-  if (typeof value === 'string' || typeof value === 'number') {
-    const parsed = new Date(value)
-    return Number.isNaN(parsed.getTime()) ? null : parsed
-  }
-  return null
+  const parsed = readStoredDate(value)
+  return parsed && !Number.isNaN(parsed.getTime()) ? parsed : null
 }
 
 interface AutoFieldProps {
@@ -134,7 +132,9 @@ const AutoField: React.FC<AutoFieldProps> = ({
   options,
   theme,
 }) => {
+  const { schema } = useFormContext()
   const { value, onChange, onBlur, error, required } = useFormField(name)
+  const held = useHeldDate(value)
   const errorProp = error ?? false
   // exactOptionalPropertyTypes: only carry `theme` when the caller set it, so
   // each component's own default (sacred fields / light checkbox) still applies.
@@ -174,7 +174,8 @@ const AutoField: React.FC<AutoFieldProps> = ({
           name={name}
           label={label}
           value={asDate(value)}
-          onChange={next => onChange(next)}
+          // A schema that holds dates as text gets the picked day as text.
+          onChange={next => onChange(dateForField(schema, name, next, held))}
           error={errorProp}
           styles={fieldStyles}
         />

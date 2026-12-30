@@ -22,7 +22,9 @@ import type {
   RawService,
   RawRegion,
   RawArticle,
+  RawEmployee,
 } from '../../types'
+import { memberName } from '../../utils/memberName'
 import Dropdown, { type DropdownOption } from '../../../Field/Dropdown/Regular'
 import MultiSelectChip, {
   type SelectOption,
@@ -47,13 +49,12 @@ const cx = (...names: Array<string | false | undefined>): string =>
 // Keyboard parity for role="button" cards that contain block content (a
 // heading etc.) and so can't be a native <button>: Enter/Space activate the
 // same handler the onClick fires (WCAG 2.1.1).
-const activateOnKey =
-  (handler: () => void) => (event: React.KeyboardEvent) => {
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault()
-      handler()
-    }
+const activateOnKey = (handler: () => void) => (event: React.KeyboardEvent) => {
+  if (event.key === 'Enter' || event.key === ' ') {
+    event.preventDefault()
+    handler()
   }
+}
 
 export interface InlineAddTaskProps {
   onAdd: (newTask: Omit<Task, '_id'>) => void
@@ -74,6 +75,8 @@ export interface InlineAddTaskProps {
   rawServices: RawService[]
   rawRegions: RawRegion[]
   knowledgebaseArticles?: RawArticle[]
+  /** People the task can be assigned to. Staff form only; none = no "Assigned To" picker. */
+  teamMemberOptions?: RawEmployee[]
   styles: ProjectBoardStyles
   /**
    * Base heading level for the form's real `<h1>`–`<h6>` section headings
@@ -118,6 +121,7 @@ export const InlineAddTask: React.FC<InlineAddTaskProps> = ({
   rawServices,
   rawRegions,
   knowledgebaseArticles = [],
+  teamMemberOptions = [],
   styles,
   headingLevel = 2,
   viewerRole = 'staff',
@@ -202,7 +206,20 @@ export const InlineAddTask: React.FC<InlineAddTaskProps> = ({
   const [selectedArticleIds, setSelectedArticleIds] = useState<string[]>([])
   const [articleSearchTerm, setArticleSearchTerm] = useState('')
   const [viewingArticle, setViewingArticle] = useState<RawArticle | null>(null)
-  const [validationError, setValidationError] = useState('')
+  const [teamMemberId, setTeamMemberId] = useState('')
+  // After a refused submit the summary and each field's own message follow
+  // the form: a field leaves both the moment it is filled.
+  const [refusedSubmits, setRefusedSubmits] = useState(0)
+  const rootRef = useRef<HTMLDivElement | null>(null)
+  // A refused submit takes the person to the first field that needs them.
+  useEffect(() => {
+    if (refusedSubmits === 0) return
+    rootRef.current
+      ?.querySelector<HTMLElement>(
+        ':is(input, textarea, button, [contenteditable])[aria-invalid="true"]'
+      )
+      ?.focus()
+  }, [refusedSubmits])
 
   // Theme drives the `data-theme` attribute on the styled root; sacred is the
   // hardcoded CSS default, light/dark are attribute-selector overrides. The
@@ -327,35 +344,53 @@ export const InlineAddTask: React.FC<InlineAddTaskProps> = ({
     })
   }, [knowledgebaseArticles, articleSearchTerm])
 
-  const handleSubmit = () => {
-    const missing: string[] = []
-    if (!title.trim()) missing.push('Title')
-    if (!description.trim()) missing.push('Description')
-    if (!selectedSeverityId) missing.push('Severity')
-    if (isCustomer) {
-      // A requirement on a list that has nothing in it could never be met — it is not a rule the
-      // customer can be held to, so it only applies when there is something to choose.
-      if (requireProduct && hasProducts && !customerProductId)
-        missing.push('Product')
-      if (requireService && hasServices && !customerServiceId)
-        missing.push('Service')
-    } else {
-      if (!selectedStatusId) missing.push('Status')
-      const hasProductServiceOptions =
-        rawProducts.length > 0 || rawServices.length > 0
-      if (hasProductServiceOptions && !productServiceId)
-        missing.push('Product/Service')
-    }
+  const assigneeOptions: DropdownOption[] = useMemo(
+    () => [
+      { value: '', _id: '' },
+      ...teamMemberOptions.map(member => ({
+        value: memberName(member) || 'No name',
+        _id: member._id,
+      })),
+    ],
+    [teamMemberOptions]
+  )
 
+  const missing: string[] = []
+  if (!title.trim()) missing.push('Title')
+  if (!description.trim()) missing.push('Description')
+  if (!selectedSeverityId) missing.push('Severity')
+  if (isCustomer) {
+    // A requirement on a list that has nothing in it could never be met — it is not a rule the
+    // customer can be held to, so it only applies when there is something to choose.
+    if (requireProduct && hasProducts && !customerProductId)
+      missing.push('Product')
+    if (requireService && hasServices && !customerServiceId)
+      missing.push('Service')
+  } else {
+    if (!selectedStatusId) missing.push('Status')
+    const hasProductServiceOptions =
+      rawProducts.length > 0 || rawServices.length > 0
+    if (hasProductServiceOptions && !productServiceId)
+      missing.push('Product/Service')
+  }
+  /** The message under a required field a refused submit found empty. */
+  const missingError = (field: string): string | undefined =>
+    refusedSubmits > 0 && missing.includes(field)
+      ? `${field} is required`
+      : undefined
+
+  const handleSubmit = () => {
     if (missing.length > 0) {
-      setValidationError(
-        `Please fill in all required fields (${missing.join(', ')})`
-      )
+      setActiveTab('details')
+      setRefusedSubmits(count => count + 1)
       return
     }
 
-    setValidationError('')
+    setRefusedSubmits(0)
 
+    const assignee = isCustomer
+      ? undefined
+      : teamMemberOptions.find(member => member._id === teamMemberId)
     const newTask: Omit<Task, '_id'> = {
       title: title.trim(),
       description: description.trim(),
@@ -363,14 +398,14 @@ export const InlineAddTask: React.FC<InlineAddTaskProps> = ({
       // A customer does not triage: status / sub-status go out empty and the server stamps the
       // company's own defaults.
       statusId: isCustomer ? '' : selectedStatusId,
-      substatusId: isCustomer ? '' : selectedSubStatusId || selectedStatusId,
+      substatusId: isCustomer ? '' : selectedSubStatusId,
       schedulingQueueId: '',
       topicIds: isCustomer ? [] : selectedTopicIds,
       articleIds: isCustomer ? [] : selectedArticleIds,
       companyId: selectedCompanyId,
       customerId: selectedCustomerId,
       commentIds: [],
-      employeeIds: [],
+      employeeIds: assignee ? [assignee._id] : [],
       createdAt: new Date(),
       updatedAt: new Date(),
       closedAt: new Date(),
@@ -392,7 +427,8 @@ export const InlineAddTask: React.FC<InlineAddTaskProps> = ({
       kbArticles: knowledgebaseArticles
         .filter(a => selectedArticleIds.includes(a._id))
         .map(a => a.articleTitle),
-      teamMember: '',
+      teamMember: assignee ? memberName(assignee) : '',
+      ...(assignee && { teamMemberId: assignee._id }),
       nextActionDate: '',
       regionId: isCustomer ? '' : selectedRegionId,
       region: isCustomer
@@ -429,7 +465,7 @@ export const InlineAddTask: React.FC<InlineAddTaskProps> = ({
   }
 
   return (
-    <div className={cssStyles.root} data-theme={theme}>
+    <div ref={rootRef} className={cssStyles.root} data-theme={theme}>
       {/* Sidebar - Quick Info */}
       <div
         ref={sidebarRef}
@@ -507,24 +543,25 @@ export const InlineAddTask: React.FC<InlineAddTaskProps> = ({
             Task Details
           </button>
           {!isCustomer && (
-          <button
-            type="button"
-            role="tab"
-            id="add-task-tab-knowledgeBase"
-            aria-selected={activeTab === 'knowledgeBase'}
-            aria-controls="add-task-panel-knowledgeBase"
-            tabIndex={activeTab === 'knowledgeBase' ? 0 : -1}
-            ref={el => {
-              tabRefs.current[1] = el
-            }}
-            className={cssStyles.tab}
-            data-active={activeTab === 'knowledgeBase'}
-            onClick={() => setActiveTab('knowledgeBase')}
-            onKeyDown={event => handleTabKeyDown(event, 1)}
-          >
-            Knowledgebase{' '}
-            {selectedArticleIds.length > 0 && `(${selectedArticleIds.length})`}
-          </button>
+            <button
+              type="button"
+              role="tab"
+              id="add-task-tab-knowledgeBase"
+              aria-selected={activeTab === 'knowledgeBase'}
+              aria-controls="add-task-panel-knowledgeBase"
+              tabIndex={activeTab === 'knowledgeBase' ? 0 : -1}
+              ref={el => {
+                tabRefs.current[1] = el
+              }}
+              className={cssStyles.tab}
+              data-active={activeTab === 'knowledgeBase'}
+              onClick={() => setActiveTab('knowledgeBase')}
+              onKeyDown={event => handleTabKeyDown(event, 1)}
+            >
+              Knowledgebase{' '}
+              {selectedArticleIds.length > 0 &&
+                `(${selectedArticleIds.length})`}
+            </button>
           )}
         </div>
 
@@ -548,6 +585,7 @@ export const InlineAddTask: React.FC<InlineAddTaskProps> = ({
                   value={title}
                   onChange={setTitle}
                   placeholder="Enter task title"
+                  error={missingError('Title')}
                   styles={{ theme: styles?.theme || 'light', required: true }}
                 />
               </div>
@@ -559,6 +597,8 @@ export const InlineAddTask: React.FC<InlineAddTaskProps> = ({
                   onChange={setDescription}
                   editorType="simple"
                   minRows={4}
+                  required
+                  error={missingError('Description')}
                   styles={{ theme: styles?.theme || 'light' }}
                 />
               </div>
@@ -595,6 +635,7 @@ export const InlineAddTask: React.FC<InlineAddTaskProps> = ({
                     options={productOptions}
                     value={customerProductId}
                     onChange={value => setCustomerProductId(value)}
+                    error={missingError('Product')}
                     styles={{
                       theme: styles?.theme || 'light',
                       required: requireProduct,
@@ -607,6 +648,7 @@ export const InlineAddTask: React.FC<InlineAddTaskProps> = ({
                     options={serviceOptions}
                     value={customerServiceId}
                     onChange={value => setCustomerServiceId(value)}
+                    error={missingError('Service')}
                     styles={{
                       theme: styles?.theme || 'light',
                       required: requireService,
@@ -659,6 +701,7 @@ export const InlineAddTask: React.FC<InlineAddTaskProps> = ({
                         : serviceOptions
                     }
                     value={productServiceId}
+                    error={missingError('Product/Service')}
                     onChange={value => {
                       setProductServiceId(value)
                       // Reset selection when switching between product/service
@@ -681,21 +724,23 @@ export const InlineAddTask: React.FC<InlineAddTaskProps> = ({
                   options={severityOptions}
                   value={selectedSeverityId}
                   onChange={value => setSelectedSeverityId(value)}
+                  error={missingError('Severity')}
                   styles={{ theme: styles?.theme || 'light', required: true }}
                 />
 
                 {/* Status */}
                 {!isCustomer && (
-                <Dropdown
-                  label="Status"
-                  options={statusOptions}
-                  value={selectedStatusId}
-                  onChange={value => {
-                    setSelectedStatusId(value)
-                    setSelectedSubStatusId('') // Reset substatus when status changes
-                  }}
-                  styles={{ theme: styles?.theme || 'light', required: true }}
-                />
+                  <Dropdown
+                    label="Status"
+                    options={statusOptions}
+                    value={selectedStatusId}
+                    error={missingError('Status')}
+                    onChange={value => {
+                      setSelectedStatusId(value)
+                      setSelectedSubStatusId('') // Reset substatus when status changes
+                    }}
+                    styles={{ theme: styles?.theme || 'light', required: true }}
+                  />
                 )}
 
                 {/* SubStatus */}
@@ -719,6 +764,17 @@ export const InlineAddTask: React.FC<InlineAddTaskProps> = ({
                     options={regionOptions}
                     value={selectedRegionId}
                     onChange={value => setSelectedRegionId(value)}
+                    styles={{ theme: styles?.theme || 'light' }}
+                  />
+                )}
+
+                {/* Assigned To */}
+                {!isCustomer && teamMemberOptions.length > 0 && (
+                  <Dropdown
+                    label="Assigned To"
+                    options={assigneeOptions}
+                    value={teamMemberId}
+                    onChange={value => setTeamMemberId(value)}
                     styles={{ theme: styles?.theme || 'light' }}
                   />
                 )}
@@ -994,7 +1050,9 @@ export const InlineAddTask: React.FC<InlineAddTaskProps> = ({
                             data-selected={isSelected}
                           >
                             <div className={cssStyles.articleCardHeader}>
-                              <CardHeading className={cssStyles.articleCardTitle}>
+                              <CardHeading
+                                className={cssStyles.articleCardTitle}
+                              >
                                 {article.articleTitle}
                               </CardHeading>
                               {isSelected && (
@@ -1032,11 +1090,17 @@ export const InlineAddTask: React.FC<InlineAddTaskProps> = ({
           )}
 
           {/* Validation Error — role="alert" so the missing-field summary is
-              announced the moment it appears, without moving focus (WCAG
-              4.1.3). */}
-          {validationError && (
-            <div className={cssStyles.validationError} role="alert">
-              {validationError}
+              announced at each refused submit (WCAG 4.1.3), while focus goes
+              to the first empty field. It shrinks as the fields are filled, and only its
+              appearing is announced: the rest would talk over the typing. */}
+          {refusedSubmits > 0 && missing.length > 0 && (
+            <div
+              key={refusedSubmits}
+              className={cssStyles.validationError}
+              role="alert"
+              aria-relevant="additions"
+            >
+              {`Please fill in all required fields (${missing.join(', ')})`}
             </div>
           )}
 

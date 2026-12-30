@@ -44,12 +44,21 @@ export function useColumnResize({
   const [startX, setStartX] = useState(0)
   const [startWidth, setStartWidth] = useState(0)
   const [resizedWidths, setResizedWidths] = useState<Record<string, number>>({})
-  const [tempWidth, setTempWidth] = useState<number | null>(null)
   const updatedColumns = applyResizedWidths(columns, resizedWidths)
   const resizingElementRef = useRef<HTMLElement | null>(null)
   /**
-   * Bounds of the column being dragged, resolved once at mousedown so the
-   * mousemove handler can clamp without depending on (and re-subscribing to)
+   * The drag under way: the width it reached (null before the first move), and
+   * what a cancelled one puts back, which for a column nobody resized is no
+   * width at all: the browser sized it.
+   */
+  const dragRef = useRef<{ width: number | null; resized: number | undefined }>(
+    { width: null, resized: undefined }
+  )
+  /** The pointer that started the drag; a second finger must not steer it. */
+  const activePointerRef = useRef<number | null>(null)
+  /**
+   * Bounds of the column being dragged, resolved once at pointerdown so the
+   * pointermove handler can clamp without depending on (and re-subscribing to)
    * the columns array on every frame.
    */
   const resizeBoundsRef = useRef<{ min: number; max: number }>({
@@ -57,10 +66,15 @@ export function useColumnResize({
     max: DEFAULT_MAX_COLUMN_WIDTH,
   })
 
-  const handleMouseDown = useCallback(
-    (e: React.MouseEvent, columnField: string) => {
-      e.preventDefault()
+  const handlePointerDown = useCallback(
+    (e: React.PointerEvent, columnField: string) => {
       e.stopPropagation()
+      // The main button only, and no Control+click, which is a Mac's right
+      // click: a context menu can swallow the release.
+      // One drag at a time: a second finger on another handle changes nothing.
+      if (e.button !== 0 || e.ctrlKey || activePointerRef.current !== null) {
+        return
+      }
 
       const column = updatedColumns.find(col => col.field === columnField)
       if (!column) return
@@ -69,34 +83,37 @@ export function useColumnResize({
       const headerElement = (e.target as HTMLElement).closest('th')
       resizingElementRef.current = headerElement
 
+      dragRef.current = { width: null, resized: resizedWidths[columnField] }
+      activePointerRef.current = e.pointerId
       setIsResizing(true)
       setResizingColumn(columnField)
       setStartX(e.clientX)
       setStartWidth(getColumnWidth(column))
       resizeBoundsRef.current = resolveColumnResizeBounds(column)
     },
-    [updatedColumns]
+    [updatedColumns, resizedWidths]
   )
 
-  const handleMouseMove = useCallback(
-    (e: MouseEvent) => {
+  const handlePointerMove = useCallback(
+    (e: PointerEvent) => {
       if (!isResizing || !resizingColumn) return
+      if (e.pointerId !== activePointerRef.current) return
 
       const deltaX = e.clientX - startX
-      // Clamp to the bounds resolved at mousedown — the same range the resize
+      // Clamp to the bounds resolved at pointerdown — the same range the resize
       // separator publishes as aria-valuemin/aria-valuemax. Inlining a floor
       // here (it used to be a bare `Math.max(50, …)`) is what lets the
       // announced range drift away from the enforced one. The bounds are read
       // from a ref rather than from `updatedColumns` so this callback's
       // identity stays stable for the whole drag — depending on the columns
-      // would re-register the document listeners on every mousemove.
+      // would re-register the document listeners on every pointermove.
       const bounds = resizeBoundsRef.current
       const newWidth = Math.min(
         Math.max(startWidth + deltaX, bounds.min),
         bounds.max
       )
 
-      setTempWidth(newWidth)
+      dragRef.current.width = newWidth
 
       // Update DOM directly for immediate visual feedback
       if (resizingElementRef.current) {
@@ -115,45 +132,73 @@ export function useColumnResize({
     [isResizing, resizingColumn, startX, startWidth]
   )
 
-  const handleMouseUp = useCallback(() => {
-    if (!isResizing || !resizingColumn) return
+  // Ends the drag, for `pointerup` and for `pointercancel`: a drag the system
+  // took over (a gesture, a call) puts the width back and reports nothing.
+  const handlePointerUp = useCallback(
+    (e: PointerEvent) => {
+      if (!isResizing || !resizingColumn) return
+      if (e.pointerId !== activePointerRef.current) return
 
-    const finalWidth = tempWidth || startWidth
+      // The width set on the header while dragging gives way to the column's
+      // own, which the keyboard resizes too.
+      if (resizingElementRef.current)
+        Object.assign(resizingElementRef.current.style, {
+          width: '',
+          minWidth: '',
+          maxWidth: '',
+        })
+      const { width, resized } = dragRef.current
+      if (e.type === 'pointercancel') {
+        setResizedWidths(({ [resizingColumn]: _dragged, ...others }) =>
+          resized === undefined
+            ? others
+            : { ...others, [resizingColumn]: resized }
+        )
+      } else if (width !== null) {
+        onColumnResize?.(resizingColumn, width)
+      }
 
-    // Call the callback with the final width
-    if (onColumnResize) {
-      onColumnResize(resizingColumn, finalWidth)
-    }
+      // Reset resize state
+      setIsResizing(false)
+      setResizingColumn(null)
+      setStartX(0)
+      setStartWidth(0)
+      resizingElementRef.current = null
+      activePointerRef.current = null
+    },
+    [isResizing, resizingColumn, onColumnResize]
+  )
 
-    // Reset resize state
-    setIsResizing(false)
-    setResizingColumn(null)
-    setStartX(0)
-    setStartWidth(0)
-    setTempWidth(null)
-    resizingElementRef.current = null
-  }, [isResizing, resizingColumn, tempWidth, startWidth, onColumnResize])
-
-  // Set up global mouse event listeners
+  // Set up document pointer event listeners
   useEffect(() => {
     if (isResizing) {
-      document.addEventListener('mousemove', handleMouseMove)
-      document.addEventListener('mouseup', handleMouseUp)
+      document.addEventListener('pointermove', handlePointerMove)
+      document.addEventListener('pointerup', handlePointerUp)
+      document.addEventListener('pointercancel', handlePointerUp)
       document.body.style.cursor = 'col-resize'
       document.body.style.userSelect = 'none'
     }
 
     return () => {
-      document.removeEventListener('mousemove', handleMouseMove)
-      document.removeEventListener('mouseup', handleMouseUp)
+      document.removeEventListener('pointermove', handlePointerMove)
+      document.removeEventListener('pointerup', handlePointerUp)
+      document.removeEventListener('pointercancel', handlePointerUp)
       document.body.style.cursor = ''
       document.body.style.userSelect = ''
     }
-  }, [isResizing, handleMouseMove, handleMouseUp])
+  }, [isResizing, handlePointerMove, handlePointerUp])
 
   const getResizeHandleProps = useCallback(
     (columnField: string) => ({
-      onMouseDown: (e: React.MouseEvent) => handleMouseDown(e, columnField),
+      // Pointer events cover mouse, pen and touch alike; a mouse-only drag left
+      // the handle dead under a finger. `touch-action: none` is in the CSS.
+      onPointerDown: (e: React.PointerEvent) =>
+        handlePointerDown(e, columnField),
+      // Keeps the press from selecting text or dragging the header cell.
+      onMouseDown: (e: React.MouseEvent) => {
+        e.preventDefault()
+        e.stopPropagation()
+      },
       style: {
         position: 'absolute' as const,
         right: '-4px',
@@ -167,7 +212,7 @@ export function useColumnResize({
         transition: isResizing ? 'none' : 'all 0.2s ease', // Disable transition during resize
       },
     }),
-    [handleMouseDown, isResizing]
+    [handlePointerDown, isResizing]
   )
 
   /**

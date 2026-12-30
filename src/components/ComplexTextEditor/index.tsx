@@ -15,7 +15,8 @@ import SimpleEditor from './SimpleEditor'
 import Accordion from '../Accordion'
 import { useFieldBinding } from '../Field/Shell/useFieldBinding'
 import { useOptionalFormContext } from '../Form/context'
-import type { ComplexTextEditorStyles } from './theme'
+import { deriveRequiredFromSchema } from '../Form/schema'
+import type { ComplexTextEditorStyles, EditorFieldAria } from './theme'
 import cssStyles from './ComplexTextEditor.module.css'
 import { fieldIdentity } from '../Field/Shell/identity'
 
@@ -38,6 +39,13 @@ export interface ComplexTextEditorProps {
   onChange?: (value: string) => void
   /** Helper text to display below the editor. */
   helperText?: React.ReactNode
+  /**
+   * Marks the field required: the indicator beside the label, `aria-required`
+   * on the editor. Left out, a field bound by `name` follows the form's schema.
+   */
+  required?: boolean | undefined
+  /** Error message, shown in place of `helperText`; sets `aria-invalid` on the editor. */
+  error?: string | undefined
   /** Stable test selector — emitted as `data-field-name` on the wrapper. */
   dataFieldName?: string
   /** HTML-style field name. Alias for dataFieldName so the test contract can target the field by either; data-field-name is emitted from dataFieldName ?? name. */
@@ -62,6 +70,8 @@ const ComplexTextEditor: React.FC<ComplexTextEditorProps> = ({
   minRows = 5,
   onChange,
   helperText,
+  required: requiredProp,
+  error,
   dataFieldName,
   name,
   styles,
@@ -81,6 +91,12 @@ const ComplexTextEditor: React.FC<ComplexTextEditorProps> = ({
     value: valueProp,
     onChange,
   })
+  // Left out, it follows the form's schema, as in every other bound field.
+  const required =
+    requiredProp ??
+    (formContext && name
+      ? deriveRequiredFromSchema(formContext.schema, name)
+      : false)
   const isBound = boundOnChange !== undefined && boundValue !== undefined
 
   // Extract settings from styles
@@ -103,6 +119,15 @@ const ComplexTextEditor: React.FC<ComplexTextEditorProps> = ({
   // (native for the textarea modes) instead of being a semantically-inert
   // <label> that labels no control.
   const editorId = `${reactId}-editor`
+  const errorId = `${reactId}-error`
+  // The caller's error, or the form's own when the editor is bound by `name`.
+  const shownError =
+    error ??
+    (formContext && name ? formContext.engine.getError(name) : undefined)
+  const fieldAria: EditorFieldAria = {
+    ...(required && { 'aria-required': true }),
+    ...(shownError && { 'aria-invalid': true, 'aria-describedby': errorId }),
+  }
   const hasVisibleLabel = Boolean(label) && !accordion
   const editorAriaLabelledBy = hasVisibleLabel ? labelId : undefined
   const editorAriaLabel = hasVisibleLabel
@@ -257,6 +282,7 @@ const ComplexTextEditor: React.FC<ComplexTextEditorProps> = ({
           styles={styles as ComplexTextEditorStyles}
           ariaLabel={editorAriaLabel}
           ariaLabelledBy={editorAriaLabelledBy}
+          fieldAria={fieldAria}
           editorId={editorId}
         />
       )
@@ -278,11 +304,23 @@ const ComplexTextEditor: React.FC<ComplexTextEditorProps> = ({
           styles={styles as ComplexTextEditorStyles}
           ariaLabel={editorAriaLabel}
           ariaLabelledBy={editorAriaLabelledBy}
+          fieldAria={fieldAria}
           editorId={editorId}
         />
       </Suspense>
     )
   }
+
+  // Focus moving between the editor's own buttons and text has not left it.
+  const leaveEditor = (event: React.FocusEvent) => {
+    if (!event.currentTarget.contains(event.relatedTarget)) boundOnBlur?.()
+  }
+
+  const requiredMark = required && (
+    <span className={cssStyles.requiredIndicator} aria-hidden="true">
+      *
+    </span>
+  )
 
   // Render label if provided and not in accordion mode
   const labelElement = label && !accordion && (
@@ -295,11 +333,23 @@ const ComplexTextEditor: React.FC<ComplexTextEditorProps> = ({
       {...(labelStyle && { style: labelStyle })}
     >
       {label}
+      {requiredMark}
     </label>
   )
 
   // Render helper text if provided.
-  const helperTextElement = helperText && (
+  // The error takes the helper's place, and is announced when it appears.
+  const helperTextElement = shownError ? (
+    <div
+      id={errorId}
+      role="alert"
+      className={cssStyles.helperText}
+      {...(styles?.theme && { 'data-theme': styles.theme })}
+      data-helper-type="error"
+    >
+      {shownError}
+    </div>
+  ) : helperText ? (
     <div
       className={cssStyles.helperText}
       {...(styles?.theme && { 'data-theme': styles.theme })}
@@ -308,14 +358,10 @@ const ComplexTextEditor: React.FC<ComplexTextEditorProps> = ({
     >
       {helperText}
     </div>
-  )
+  ) : null
 
-  // Tier-1 root data flags. `data-filled` reflects any editor content;
-  // `data-error` surfaces the engine error when bound (this component renders
-  // no error UI of its own beyond caller-supplied helperText, per the contract).
+  // Tier-1 root data flags. `data-filled` reflects any editor content.
   const hasValue = value.length > 0
-  const engineError =
-    formContext && name ? formContext.engine.getError(name) : undefined
 
   if (accordion) {
     const summaryText = accordionSummary || label || 'Text Editor'
@@ -337,16 +383,28 @@ const ComplexTextEditor: React.FC<ComplexTextEditorProps> = ({
         data-component="ComplexTextEditor"
         {...fieldIdentity(name, dataFieldName)}
         data-filled={hasValue ? 'true' : undefined}
-        {...(engineError && { 'data-error': 'true' })}
-        onBlur={() => boundOnBlur?.()}
+        {...(shownError && { 'data-error': 'true' })}
+        onBlur={leaveEditor}
       >
         <Accordion
-          summary={summaryText}
+          summary={
+            required ? (
+              <span className={cssStyles.requiredSummary}>
+                <span className={cssStyles.requiredSummaryText}>
+                  {summaryText}
+                </span>
+                {requiredMark}
+              </span>
+            ) : (
+              summaryText
+            )
+          }
           details={createEditorContent()}
           expanded={accordionExpanded}
           onChange={handleAccordionChange}
           styles={{ theme: styles?.theme || 'light' }}
         />
+        {shownError && helperTextElement}
       </div>
     )
   }
@@ -356,8 +414,8 @@ const ComplexTextEditor: React.FC<ComplexTextEditorProps> = ({
       data-component="ComplexTextEditor"
       {...fieldIdentity(name, dataFieldName)}
       data-filled={hasValue ? 'true' : undefined}
-      {...(engineError && { 'data-error': 'true' })}
-      onBlur={() => boundOnBlur?.()}
+      {...(shownError && { 'data-error': 'true' })}
+      onBlur={leaveEditor}
     >
       {labelElement}
       <div

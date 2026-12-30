@@ -4,6 +4,12 @@ import React, { useCallback, useId, useRef, useEffect } from 'react'
 import MultiSelectChip from '../../Field/Dropdown/MultiSelect'
 import type { ColumnDef } from '../types'
 import { resolveOptionId } from '../../Field/Dropdown/optionId'
+import {
+  DATE_INPUT_MAX,
+  formatDateForInput,
+  readStoredDay,
+  useDateInputText,
+} from '../../Field/Date/dateInput'
 import cssStyles from '../DataGrid.module.css'
 
 interface CardFieldProps {
@@ -14,8 +20,7 @@ interface CardFieldProps {
   isEditing: boolean
   editingValue: string
   onCellSave?:
-    | ((rowId: string, field: string, value: string) => void)
-    | undefined
+    ((rowId: string, field: string, value: string) => void) | undefined
   onCellCancel: () => void
   onEditingValueChange: (value: string) => void
   styles?:
@@ -26,6 +31,39 @@ interface CardFieldProps {
         borderRadius?: string
       }
     | undefined
+}
+
+/** The card's own date input: a half-typed year stays in it, unreported. */
+function CardDateInput({
+  id,
+  inputRef,
+  value,
+  onChange,
+  onKeyDown,
+}: {
+  id: string
+  inputRef: React.RefObject<HTMLInputElement>
+  value: Date | null
+  onChange: (date: Date | null) => void
+  onKeyDown: (event: React.KeyboardEvent) => void
+}) {
+  const { text, change, leave, keyDown } = useDateInputText(value, onChange)
+  return (
+    <input
+      id={id}
+      ref={inputRef}
+      type="date"
+      max={DATE_INPUT_MAX}
+      value={text}
+      onChange={e => change(e.target.value, e.nativeEvent)}
+      onBlur={leave}
+      onKeyDown={event => {
+        keyDown(event)
+        if (!event.defaultPrevented) onKeyDown(event)
+      }}
+      className={cssStyles.fieldInput}
+    />
+  )
 }
 
 function CardField({
@@ -207,14 +245,12 @@ function CardField({
     // Handle date field
     if (column.type === 'date') {
       return (
-        <input
+        <CardDateInput
           id={inputId}
-          ref={inputRef as React.RefObject<HTMLInputElement>}
-          type="date"
-          value={editingValue ? editingValue.split('T')[0] : ''}
-          onChange={e => onEditingValueChange(e.target.value)}
+          inputRef={inputRef as React.RefObject<HTMLInputElement>}
+          value={readStoredDay(editingValue)}
+          onChange={date => onEditingValueChange(formatDateForInput(date))}
           onKeyDown={handleKeyDown}
-          className={cssStyles.fieldInput}
         />
       )
     }

@@ -109,6 +109,8 @@
    -------------------------------------------------------------------------- */
 
 .menu {
+  /* The placer's max-height is the whole budget, border included. */
+  box-sizing: border-box;
   position: absolute;
   top: 100%;
   left: 0;

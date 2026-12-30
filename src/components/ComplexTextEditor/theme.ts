@@ -189,3 +189,9 @@ export interface ComplexTextEditorStyles extends ComplexTextEditorFormFieldStyle
   accordionSummary?: React.ReactNode
   accordionDefaultExpanded?: boolean
 }
+
+/** ARIA state a field puts on whichever editing surface is showing. */
+export type EditorFieldAria = Pick<
+  React.AriaAttributes,
+  'aria-required' | 'aria-invalid' | 'aria-describedby'
+>

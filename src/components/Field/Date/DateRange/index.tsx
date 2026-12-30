@@ -8,6 +8,12 @@ import FieldShell, {
 } from '../../Shell'
 import { useFieldBinding } from '../../Shell/useFieldBinding'
 import { fieldIdentity } from '../../Shell/identity'
+import {
+  DATE_INPUT_MAX,
+  formatDateForInput,
+  useDateInputText,
+} from '../dateInput'
+import { useLatestRef } from '../../../../utils/useLatestRef'
 
 export interface DateRange {
   start: Date | null
@@ -98,102 +104,42 @@ const DateRange: React.FC<DateRangeProps> = ({
   const startInputRef = useRef<HTMLInputElement>(null)
   const endInputRef = useRef<HTMLInputElement>(null)
 
-  const formatDateForInput = (date: Date | null): string => {
-    if (!date) return ''
-    const d = new Date(date)
-    const year = d.getFullYear()
-    const month = String(d.getMonth() + 1).padStart(2, '0')
-    const day = String(d.getDate()).padStart(2, '0')
-    return `${year}-${month}-${day}`
-  }
-
-  const handleStartDateChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const dateString = e.target.value
-    if (dateString) {
-      const date = new Date(dateString + 'T00:00:00')
-      const newRange = {
-        start: date,
-        end: value?.end || null,
-      }
-      // If start date is after end date, clear end date
-      if (newRange.end && date > newRange.end) {
-        newRange.end = null
-      }
-      onChange?.(newRange)
-    } else {
-      onChange?.({ start: null, end: value?.end || null })
-    }
-  }
-
-  const handleEndDateChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const dateString = e.target.value
-    if (dateString) {
-      const date = new Date(dateString + 'T00:00:00')
-      const newRange: DateRange = {
-        start: value?.start || null,
-        end: date,
-      }
-      // An end before the start is refused. The native `min` attribute does
-      // not block a typed or filled value, so the end is cleared here — the
-      // same outcome as a start that lands after the end.
-      if (newRange.start && date < newRange.start) {
-        newRange.end = null
-      }
-      onChange?.(newRange)
-    } else {
-      onChange?.({ start: value?.start || null, end: null })
-    }
-  }
+  const start = value?.start ?? null
+  const end = value?.end ?? null
+  // Compared as days: a range may start and end on one day, whatever time the
+  // held start carries.
+  const isBefore = (a: Date | null, b: Date | null) =>
+    Boolean(a && b) && formatDateForInput(a) < formatDateForInput(b)
+  // A start after the end, or an end before the start, clears the end: the
+  // native `min` attribute does not block a typed or filled value.
+  const startInput = useDateInputText(start, date =>
+    onChange?.({ start: date, end: isBefore(end, date) ? null : end })
+  )
+  const endInput = useDateInputText(end, date =>
+    onChange?.({ start, end: isBefore(date, start) ? null : date })
+  )
 
   // Listen for native 'input' events from browser-automation tools that
   // bypass React's synthetic-event system. Two listeners — one per
   // input — keep both ends of the range in sync with agent-driven
   // input.
+  const changeStart = useLatestRef(startInput.change)
+  const changeEnd = useLatestRef(endInput.change)
   useEffect(() => {
     const startEl = startInputRef.current
     const endEl = endInputRef.current
-
-    const handleNativeStartInput = (e: Event) => {
-      const target = e.target as HTMLInputElement
-      const dateString = target.value
-      if (dateString !== formatDateForInput(value?.start || null)) {
-        if (dateString) {
-          const date = new Date(dateString + 'T00:00:00')
-          const newRange = { start: date, end: value?.end || null }
-          if (newRange.end && date > newRange.end) {
-            newRange.end = null
-          }
-          onChange?.(newRange)
-        } else {
-          onChange?.({ start: null, end: value?.end || null })
-        }
-      }
-    }
-
-    const handleNativeEndInput = (e: Event) => {
-      const target = e.target as HTMLInputElement
-      const dateString = target.value
-      if (dateString !== formatDateForInput(value?.end || null)) {
-        if (dateString) {
-          const date = new Date(dateString + 'T00:00:00')
-          const newRange: DateRange = { start: value?.start || null, end: date }
-          if (newRange.start && date < newRange.start) {
-            newRange.end = null
-          }
-          onChange?.(newRange)
-        } else {
-          onChange?.({ start: value?.start || null, end: null })
-        }
-      }
-    }
-
-    if (startEl) startEl.addEventListener('input', handleNativeStartInput)
-    if (endEl) endEl.addEventListener('input', handleNativeEndInput)
+    if (!startEl || !endEl) return
+    const handleNativeStartInput = (event: Event) =>
+      changeStart.current(startEl.value, event)
+    const handleNativeEndInput = (event: Event) =>
+      changeEnd.current(endEl.value, event)
+    startEl.addEventListener('input', handleNativeStartInput)
+    endEl.addEventListener('input', handleNativeEndInput)
     return () => {
-      if (startEl) startEl.removeEventListener('input', handleNativeStartInput)
-      if (endEl) endEl.removeEventListener('input', handleNativeEndInput)
+      startEl.removeEventListener('input', handleNativeStartInput)
+      endEl.removeEventListener('input', handleNativeEndInput)
     }
-  }, [onChange, value])
+  }, [changeStart, changeEnd])
 
   // Per-input style overrides. Layout overrides are handled by
   // FieldShell on each shell wrapper; these apply to the inputs.
@@ -268,8 +214,13 @@ const DateRange: React.FC<DateRangeProps> = ({
                   id={inputId}
                   type="date"
                   className={cssStyles.input}
-                  value={formatDateForInput(value?.start || null)}
-                  onChange={handleStartDateChange}
+                  max={DATE_INPUT_MAX}
+                  value={startInput.text}
+                  onChange={e =>
+                    startInput.change(e.target.value, e.nativeEvent)
+                  }
+                  onKeyDown={startInput.keyDown}
+                  onBlur={startInput.leave}
                   disabled={disabled}
                   required={required}
                   style={
@@ -297,11 +248,14 @@ const DateRange: React.FC<DateRangeProps> = ({
                 id={inputId}
                 type="date"
                 className={cssStyles.input}
-                value={formatDateForInput(value?.end || null)}
-                onChange={handleEndDateChange}
+                max={DATE_INPUT_MAX}
+                value={endInput.text}
+                onChange={e => endInput.change(e.target.value, e.nativeEvent)}
+                onKeyDown={endInput.keyDown}
+                onBlur={endInput.leave}
                 disabled={disabled}
                 required={required}
-                min={value?.start ? formatDateForInput(value.start) : undefined}
+                min={formatDateForInput(start) || undefined}
                 style={
                   Object.keys(inputStyleOverrides).length > 0
                     ? inputStyleOverrides
@@ -323,9 +277,7 @@ const DateRange: React.FC<DateRangeProps> = ({
                 aria-invalid={
                   startInputAriaRef.current['aria-invalid'] || undefined
                 }
-                aria-describedby={
-                  startInputAriaRef.current['aria-describedby']
-                }
+                aria-describedby={startInputAriaRef.current['aria-describedby']}
               />
             )}
           </FieldShell>
