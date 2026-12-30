@@ -364,7 +364,8 @@ interface ProjectBoardBaseProps {
    * value of every key a payload leaves out, with one exception: a `statusId`
    * without a `substatusId` is a new status whose sub-status nobody chose, so
    * the host picks the new status's own or clears the old one, and never keeps
-   * it. Without write access the board
+   * it. `replacesText` is no field of the task: compare it with the stored
+   * text, and leave it out of the write. Without write access the board
    * refuses instead of calling it.
    */
   onEdit: (args: { _id: string } & InlineShowTaskEdit) => Promise<void> | void

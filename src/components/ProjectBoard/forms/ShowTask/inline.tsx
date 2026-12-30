@@ -80,6 +80,15 @@ export type InlineShowTaskEdit = {
   title?: string
   /** Trimmed, and never empty: a blank description is refused in the form. */
   description?: string
+  /**
+   * The words each `title` or `description` in this write was typed over
+   * ('' for none): what was stored when the user began the change, not what a
+   * refresh has brought since. A host that refuses a save whose words are no
+   * longer the stored ones never undoes someone else's edit. An earlier write
+   * the host has not shown yet names itself. This is no field of
+   * the task: a host that writes the payload as it comes leaves it out.
+   */
+  replacesText?: { title?: string; description?: string }
   statusId?: string
   /** Omitted when only the parent changed. An empty string is an explicit clear. */
   substatusId?: string
@@ -1171,7 +1180,10 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
   const editedText = (field: typeof titleField) => {
     if (!field.dirty) return undefined
     const text = field.value.trim()
-    return text === field.stored.trim() ? undefined : text
+    // Put back to the words it was typed over is no change either.
+    return [field.stored, field.replaces].some(kept => kept.trim() === text)
+      ? undefined
+      : text
   }
   const editFields = [
     titleField,
@@ -1880,7 +1892,17 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
       topicIds: topicsField.writeStart,
       articleIds: articlesField.writeStart,
     }
-    const payload = fieldsForWrite(sent, changed)
+    const fields = fieldsForWrite(sent, changed)
+    const replacesText = {
+      ...('title' in fields ? { title: titleField.replaces } : {}),
+      ...('description' in fields
+        ? { description: descriptionField.replaces }
+        : {}),
+    }
+    const payload = {
+      ...fields,
+      ...(Object.keys(replacesText).length > 0 ? { replacesText } : {}),
+    }
     // A label from the host that names no catalog row is left out of its list
     // (the editor shows the list a change writes), so a write that sends the
     // list drops it: history records each such removal.

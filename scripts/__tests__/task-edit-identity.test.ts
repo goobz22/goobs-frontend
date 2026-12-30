@@ -3162,6 +3162,10 @@ test('staff edit the title and description; only those are written, trimmed, and
     {
       title: 'Printer offline',
       description: 'It stopped at noon.\nThe light is red.',
+      replacesText: {
+        title: 'Closed task',
+        description: 'Retained description',
+      },
     },
   ])
   // Shown at once, before the host has refreshed its props.
@@ -3237,7 +3241,60 @@ test('a customer with write access edits the title and description, and nothing 
   expect(() => editControl('Status')).toThrow()
   await retype('Description', 'It stopped again.')
   await click('Save')
-  expect(calls).toEqual([{ description: 'It stopped again.' }])
+  expect(calls).toEqual([
+    {
+      description: 'It stopped again.',
+      replacesText: { description: 'Retained description' },
+    },
+  ])
+})
+
+test('a Save names the words its text was typed over, also after a refused one', async () => {
+  const calls: unknown[] = []
+  const at = (description: string) => ({
+    ...props(value => {
+      calls.push(value)
+      throw new Error('Someone else changed this task.')
+    }),
+    description,
+  })
+  await mount(at('Retained description'))
+  await click('Edit')
+  await retype('Description', 'Mine')
+  await click('Save')
+  // The host refreshes with the other person's words; the draft stays.
+  await rerender(at('Theirs'))
+  await click('Save')
+  const sent = {
+    description: 'Mine',
+    replacesText: { description: 'Retained description' },
+  }
+  expect(calls).toEqual([sent, sent])
+})
+
+test('text typed and put back is no change, whatever a refresh brings', async () => {
+  const calls: unknown[] = []
+  const at = (description: string) => ({
+    ...props(value => {
+      calls.push(value)
+    }),
+    description,
+  })
+  await mount(at('Retained description'))
+  await click('Edit')
+  await retype('Description', 'Mine')
+  await retype('Description', 'Retained description')
+  await rerender(at('Theirs'))
+  await click('Save')
+  expect(calls).toEqual([])
+  // Put back only after the refresh.
+  await rerender(at('Retained description'))
+  await click('Edit')
+  await retype('Description', 'Mine')
+  await rerender(at('Theirs'))
+  await retype('Description', 'Retained description')
+  await click('Save')
+  expect(calls).toEqual([])
 })
 
 test('a customer who may only read gets no Edit', async () => {

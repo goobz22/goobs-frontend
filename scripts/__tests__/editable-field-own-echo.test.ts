@@ -163,3 +163,18 @@ test("an earlier write's late echo after a write back to the host's value is cat
   expect(field!.stored).toBe('unlinked')
   expect(field!.ownWrite).toBe(false)
 })
+
+test('a draft remembers what it was typed over, whatever a refresh brings', async () => {
+  const typed = (value: string) => act(async () => field!.set(value))
+  await hostHas('A')
+  expect(field!.replaces).toBe('A')
+  await typed('A and mine')
+  await hostHas('B')
+  // Typing that passes through the newer words is still over the old ones.
+  await typed('B')
+  await typed('B and mine')
+  expect(field!.stored).toBe('B')
+  expect(field!.replaces).toBe('A')
+  await act(async () => field!.reset())
+  expect(field!.replaces).toBe('B')
+})
