@@ -192,13 +192,11 @@ export function useEditableField<T>(
     (value: T) =>
       setState(s => ({
         ...s,
-        draft: {
-          value,
-          over:
-            s.draft && !same(s.draft.value, storedIn(s))
-              ? s.draft.over
-              : storedIn(s),
-        },
+        // A value put back to the stored one is no draft: kept, it would turn
+        // into a change when someone else's value arrives.
+        draft: same(value, storedIn(s))
+          ? null
+          : { value, over: s.draft ? s.draft.over : storedIn(s) },
       })),
     [same]
   )
@@ -235,7 +233,7 @@ export function useEditableField<T>(
                     })),
               draft:
                 s.draft && rebaseDraft
-                  ? { value: rebaseDraft(s.draft.value), over: value }
+                  ? { ...s.draft, value: rebaseDraft(s.draft.value) }
                   : null,
             }
       ),

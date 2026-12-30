@@ -3,8 +3,10 @@
 - **Task details:** `onEdit` carries `replacesText` beside a changed `title` or
   `description`: what was stored when the user began the change, also when the
   page has refreshed since. A host can refuse a save that would undo someone
-  else's newer words (ThothOS #5174). Nothing else changes for a host that does
-  not read it.
+  else's newer words (ThothOS #5174). It is no field of the task, so a host that
+  writes the payload as it comes leaves it out.
+- A title or description typed and put back is no change any more, whatever a
+  refresh brings.
 
 # 0.304.0: faults ThothOS worked around, and one file per component
 

@@ -3272,6 +3272,23 @@ test('a Save names the words its text was typed over, also after a refused one',
   expect(calls).toEqual([sent, sent])
 })
 
+test('text typed and put back is no change, whatever a refresh brings', async () => {
+  const calls: unknown[] = []
+  const at = (description: string) => ({
+    ...props(value => {
+      calls.push(value)
+    }),
+    description,
+  })
+  await mount(at('Retained description'))
+  await click('Edit')
+  await retype('Description', 'Mine')
+  await retype('Description', 'Retained description')
+  await rerender(at('Theirs'))
+  await click('Save')
+  expect(calls).toEqual([])
+})
+
 test('a customer who may only read gets no Edit', async () => {
   await mount({ ...props(() => {}), variant: 'customer', taskAccess: 'read' })
   expect(hasButton('Edit')).toBe(false)
