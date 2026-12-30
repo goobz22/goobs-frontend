@@ -4,8 +4,14 @@
  * drawn past a phone's edge, and touch and typing do what they look like.
  */
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import type Axe from 'axe-core'
 import { browserFixture, fixtureImport } from './browser-fixture'
 
+const AXE_SOURCE = readFileSync(
+  new URL('../node_modules/axe-core/axe.min.js', import.meta.url),
+  'utf8'
+)
 const PHONE = { width: 390, height: 844 }
 const DESK = { width: 1280, height: 900 }
 const fixture = await browserFixture(
@@ -35,6 +41,21 @@ const pastTheEdge = (selector: string) =>
         ),
     selector
   )
+/** What axe reports for a row or grid with a child of a role it can't own. */
+const wrongChildren = async () => {
+  await page.evaluate(AXE_SOURCE)
+  return page.evaluate(async () => {
+    const { axe } = window as unknown as { axe: typeof Axe }
+    const { violations, passes } = await axe.run(document.body, {
+      runOnly: ['aria-required-children'],
+    })
+    if (passes.length + violations.length === 0)
+      return ['axe checked no element']
+    return violations.flatMap(({ nodes }) =>
+      nodes.map(({ html, failureSummary }) => `${failureSummary} ${html}`)
+    )
+  })
+}
 const boxOf = async (selector: string) => {
   const box = await page.locator(selector).first().boundingBox()
   assert.ok(box, `${selector} is drawn`)
@@ -151,8 +172,10 @@ const cases: [string, () => Promise<void>][] = [
           ),
         0
       )
+      assert.deepEqual(await wrongChildren(), [])
       await expand.click()
       await card.getByText('a f6', { exact: true }).waitFor()
+      assert.deepEqual(await wrongChildren(), [])
     },
   ],
   [
