@@ -87,8 +87,9 @@ export interface InlineAddTaskProps {
   /** People the task can be assigned to. Staff form only; none = no "Assigned To" picker. */
   teamMemberOptions?: RawEmployee[]
   /**
-   * Takes images for the new task. Staff form only; absent = no control. They
-   * come in `onAdd`'s `comments` as the task's first internal note.
+   * Staff form only: a first internal note for the task, with images. What is
+   * written or picked comes in `onAdd`'s `comments`, marked `[INTERNAL]`.
+   * Absent = no note and no control.
    */
   commentImages?: CommentImageUpload
   styles: ProjectBoardStyles
@@ -224,6 +225,7 @@ export const InlineAddTask: React.FC<InlineAddTaskProps> = ({
   const [teamMemberId, setTeamMemberId] = useState('')
   const imageDrafts = useCommentImages(isCustomer ? undefined : commentImages)
   const imageDraft = imageDrafts.draftFor(NEW_TASK)
+  const [firstNote, setFirstNote] = useState('')
   // After a refused submit the summary and each field's own message follow
   // the form: a field leaves both the moment it is filled.
   const [refusedSubmits, setRefusedSubmits] = useState(0)
@@ -406,6 +408,8 @@ export const InlineAddTask: React.FC<InlineAddTaskProps> = ({
 
     setRefusedSubmits(0)
 
+    const note = firstNote.trim()
+    const images = [...imageDraft.images]
     const assignee = isCustomer
       ? undefined
       : teamMemberOptions.find(member => member._id === teamMemberId)
@@ -430,12 +434,12 @@ export const InlineAddTask: React.FC<InlineAddTaskProps> = ({
       createdBy: createdUserId,
       editHistory: [],
       comments:
-        imageDraft.images.length > 0
+        note || images.length > 0
           ? [
               {
                 _id: '',
-                text: `[INTERNAL] ${imagesOnlyText(imageDraft.images.length)}`,
-                images: [...imageDraft.images],
+                text: `[INTERNAL] ${note || imagesOnlyText(images.length)}`,
+                images,
                 createdAt: new Date(),
                 createdBy: createdUserId,
                 editHistory: [],
@@ -633,23 +637,6 @@ export const InlineAddTask: React.FC<InlineAddTaskProps> = ({
                 />
               </div>
 
-              {!isCustomer && commentImages && (
-                <div className={cssStyles.fieldWrapper}>
-                  <div className={cssStyles.sectionTitle}>
-                    Images (only visible to employees)
-                  </div>
-                  <CommentImagePicker
-                    draft={imageDraft}
-                    max={imageDrafts.max}
-                    accept={commentImages.accept}
-                    onPick={files => {
-                      void imageDrafts.add(NEW_TASK, files, '')
-                    }}
-                    onRemove={image => imageDrafts.take(NEW_TASK, [image])}
-                  />
-                </div>
-              )}
-
               {/* Two Column Layout */}
               <div className={cssStyles.twoColumnGrid}>
                 {/* Company Selection (if applicable) */}
@@ -840,6 +827,29 @@ export const InlineAddTask: React.FC<InlineAddTaskProps> = ({
                     value={selectedTopicIds}
                     onChange={values => setSelectedTopicIds(values)}
                     styles={{ theme: styles?.theme || 'light' }}
+                  />
+                </div>
+              )}
+
+              {/* The task's first note */}
+              {!isCustomer && commentImages && (
+                <div className={cssStyles.fieldWrapper}>
+                  <ComplexTextEditor
+                    label="First comment (only visible to employees)"
+                    value={firstNote}
+                    onChange={setFirstNote}
+                    editorType="simple"
+                    minRows={2}
+                    styles={{ theme: styles?.theme || 'light' }}
+                  />
+                  <CommentImagePicker
+                    draft={imageDraft}
+                    max={imageDrafts.max}
+                    accept={commentImages.accept}
+                    onPick={files => {
+                      void imageDrafts.add(NEW_TASK, files, '')
+                    }}
+                    onRemove={image => imageDrafts.take(NEW_TASK, [image])}
                   />
                 </div>
               )}

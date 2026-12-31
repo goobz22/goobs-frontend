@@ -350,15 +350,20 @@ function ProjectBoardContent(props: ProjectBoardProps) {
   )
 
   const handleEditComment = useCallback(
-    async (commentId: string, newText: string, taskId: string) => {
-      await onEditComment(commentId, newText, taskId)
+    async (
+      commentId: string,
+      newText: string,
+      taskId: string,
+      images: CommentImage[]
+    ) => {
+      await onEditComment(commentId, newText, taskId, images)
       setColumnState(oldCols =>
         oldCols.map(col => {
           const updatedTasks = col.tasks.map(task => {
             if (task._id !== taskId) return task
             const updatedComments = task.comments.map(c => {
               if (c._id === commentId) {
-                return { ...c, text: newText }
+                return { ...c, text: newText, images }
               }
               return c
             })
@@ -550,9 +555,13 @@ function ProjectBoardContent(props: ProjectBoardProps) {
     ) =>
       hasTaskWriteAccess ? onComment(text, _id, images) : refuseWithoutAccess()
 
-    const editCommentCallback = (commentId: string, newText: string) =>
+    const editCommentCallback = (
+      commentId: string,
+      newText: string,
+      images: CommentImage[]
+    ) =>
       hasTaskWriteAccess
-        ? handleEditComment(commentId, newText, activeTaskId)
+        ? handleEditComment(commentId, newText, activeTaskId, images)
         : refuseWithoutAccess()
 
     // The meeting props below are forwarded by CONDITIONAL SPREAD rather than

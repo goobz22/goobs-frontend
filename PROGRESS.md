@@ -5,8 +5,10 @@
   The host stores each picked image and resolves with `{ _id, src, alt? }`;
   checking type and size, and any virus scan, is the host's. Without the prop
   there is no control. `onComment` gets the images as its third argument, and
-  images without words go out as "Added an image". A new task's images come in
-  `onAdd`'s `comments`, as one internal note.
+  images without words go out as "Added an image". `onEditComment` gets the ones
+  the edit kept (third in `InlineShowTask`, fourth in `ProjectBoard`). The new
+  task form gets a first comment, only for employees, which comes in `onAdd`'s
+  `comments`.
 - **`Comment.images`** shows them under the comment. An address that is not
   http(s) or relative is not drawn.
 - **Host tabs.** `InlineShowTask` takes `extraTabs`, `ProjectBoard` takes

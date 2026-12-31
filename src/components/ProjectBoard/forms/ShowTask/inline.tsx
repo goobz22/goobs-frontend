@@ -240,7 +240,12 @@ export interface InlineShowTaskProps {
   commentImages?: CommentImageUpload
   /** The host's own tabs, shown before Resolution, or last for a customer. */
   extraTabs?: readonly TaskTab[]
-  onEditComment: (commentId: string, newText: string) => Promise<void> | void
+  /** `images` are the comment's own, without the ones taken off in this edit. */
+  onEditComment: (
+    commentId: string,
+    newText: string,
+    images: CommentImage[]
+  ) => Promise<void> | void
   onBack: () => void
   // Company notes (for administration -> company context)
   associatedCompanyId?: string
@@ -709,7 +714,12 @@ type LateCommentRefusal = {
     message: string
     images: CommentImage[]
   }
-  edit?: { commentId: string; text: string; message: string }
+  edit?: {
+    commentId: string
+    text: string
+    message: string
+    images: CommentImage[]
+  }
 }
 
 /**
@@ -990,6 +1000,9 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     `${section}:${forTask}`
   const [editingCommentId, setEditingCommentId] = useState<string | null>(null)
   const [editingCommentText, setEditingCommentText] = useState('')
+  const [editingCommentImages, setEditingCommentImages] = useState<
+    CommentImage[]
+  >([])
   const [commentError, setCommentError] = useState<string | null>(null)
   const beginCommentReport = useLatestReporter(setCommentError)
   const [editCommentError, setEditCommentError] = useState<string | null>(null)
@@ -1508,6 +1521,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     if (late?.post) setCommentSection(late.post.section)
     setEditingCommentId(late?.edit?.commentId ?? null)
     setEditingCommentText(late?.edit?.text ?? '')
+    setEditingCommentImages(late?.edit?.images ?? [])
     setEditCommentError(late?.edit?.message ?? null)
     if (late)
       setLateCommentRefusals(kept => {
@@ -2993,10 +3007,12 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
       setEditCommentError(null)
       setEditingCommentId(comment._id)
       setEditingCommentText(comment.text)
+      setEditingCommentImages(comment.images ?? [])
     }
 
     const handleSaveCommentEdit = async (commentId: string) => {
       const text = editingCommentText.trim()
+      const images = editingCommentImages
       if (!text || !onEditComment) return
       const forTask = taskId
       if (!editCommentLock.acquire(forTask)) return
@@ -3005,7 +3021,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
       const visit = taskVisit.current
       setEditCommentError(null)
       try {
-        await onEditComment(commentId, text)
+        await onEditComment(commentId, text, images)
         if (editCommentRevision.current === revision) {
           setEditingCommentId(null)
           setEditingCommentText('')
@@ -3015,7 +3031,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
         if (commentTask.current !== forTask) {
           // The user left the task: kept for their return.
           keepLateCommentRefusal(forTask, {
-            edit: { commentId, text, message },
+            edit: { commentId, text, message, images },
           })
         } else if (
           taskVisit.current !== visit &&
@@ -3025,6 +3041,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
           // the refused text and the message.
           setEditingCommentId(commentId)
           setEditingCommentText(text)
+          setEditingCommentImages(images)
           setEditCommentError(message)
         } else if (editCommentSession.current === session) {
           setEditCommentError(message)
@@ -3389,6 +3406,16 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                         aria-label="Edit comment"
                         className={cssStyles.commentEditTextarea}
                       />
+                      <CommentImageList
+                        images={editingCommentImages}
+                        label="Images on this comment"
+                        onRemove={removed => {
+                          editCommentRevision.current++
+                          setEditingCommentImages(images =>
+                            images.filter(image => image._id !== removed._id)
+                          )
+                        }}
+                      />
                       <div className={cssStyles.inlineButtonRow}>
                         <button
                           data-action="save"
@@ -3421,7 +3448,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                   ) : (
                     <div className={cssStyles.commentBody}>{displayText}</div>
                   )}
-                  {comment.images && (
+                  {comment.images && editingCommentId !== comment._id && (
                     <CommentImageList
                       images={comment.images}
                       label={`Images from ${resolveAuthorName(comment.createdBy)}`}

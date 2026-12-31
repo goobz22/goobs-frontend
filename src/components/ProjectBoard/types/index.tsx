@@ -414,7 +414,9 @@ interface ProjectBoardBaseProps {
   onEditComment: (
     commentId: string,
     newText: string,
-    taskId: string
+    taskId: string,
+    /** The comment's own images, without the ones taken off in this edit. */
+    images: CommentImage[]
   ) => Promise<void> | void
   onAdd: (newTask: Omit<Task, '_id'>) => void
   currentUser: CurrentUser
@@ -432,9 +434,8 @@ interface ProjectBoardBaseProps {
     images: CommentImage[]
   ) => Promise<void> | void
   /**
-   * Takes images for comments, in the task details and in the staff's new task
-   * form. A new task's images come in `onAdd`'s `comments`, as one internal
-   * note. Absent = no control.
+   * Takes images for comments, in the task details and on the first note of the
+   * staff's new task form. Absent = no control.
    */
   commentImages?: CommentImageUpload
   /** The host's own tabs in the details of the task with this id. */

@@ -309,6 +309,43 @@ test('a stored comment shows its images, and an unsafe address is not drawn', as
   expect(host!.querySelector('a')?.getAttribute('href')).toBe('/images/a')
 })
 
+test('an edit can take an image off, and Cancel keeps it', async () => {
+  const saved: unknown[] = []
+  await show({
+    comments: [
+      {
+        _id: 'c1',
+        text: 'Done',
+        createdAt: new Date('2026-12-31T12:00:00Z'),
+        createdBy: 'Sam Lee',
+        editHistory: [],
+        images: [image('a'), image('b')],
+      },
+    ],
+    onEditComment: (...args) => {
+      saved.push(args)
+    },
+  })
+  const editComment = async () =>
+    act(async () =>
+      host!
+        .querySelector<HTMLButtonElement>(
+          '[role="tabpanel"] [data-action="edit"]'
+        )!
+        .click()
+    )
+  await tab('Comments')
+  await editComment()
+  await press('Remove Image 1')
+  expect(imagesShown()).toEqual(['/images/b'])
+  await press('Cancel')
+  expect(imagesShown()).toEqual(['/images/a', '/images/b'])
+  await editComment()
+  await press('Remove Image 1')
+  await press('Save')
+  expect(saved).toEqual([['c1', 'Done', [image('b')]]])
+})
+
 test('a host tab shows its content, and one taken away leaves Details open', async () => {
   const driving = {
     id: 'driving',
