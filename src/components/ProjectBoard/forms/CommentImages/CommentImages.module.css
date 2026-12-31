@@ -1,0 +1,77 @@
+/* ==========================================================================
+   COMMENT IMAGES (ProjectBoard) — CSS MODULE
+   Colours come from the form around it: it reads the task form's text and
+   border variables, whichever of the two forms it sits in.
+   ========================================================================== */
+
+.picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  width: 100%;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.link {
+  display: block;
+  border-radius: var(--goobs-radius-md);
+}
+
+.image {
+  display: block;
+  width: 96px;
+  height: 96px;
+  object-fit: cover;
+  border: 1px solid var(--st-border, var(--at-border));
+  border-radius: var(--goobs-radius-md);
+}
+
+.button {
+  min-height: var(--goobs-control-height);
+  padding: 0.25rem 0.75rem;
+  border: 1px solid var(--st-border, var(--at-border));
+  border-radius: var(--goobs-radius-md);
+  background-color: transparent;
+  color: inherit;
+  font-family: inherit;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
+.button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.link:focus-visible,
+.button:focus-visible {
+  outline: 2px solid var(--st-text, var(--at-text));
+  outline-offset: 2px;
+}
+
+.status {
+  font-size: 0.875rem;
+}
+
+.error {
+  width: 100%;
+  margin: 0;
+  font-size: 0.875rem;
+}

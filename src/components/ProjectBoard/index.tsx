@@ -19,6 +19,7 @@ import {
 import { InlineAddTask } from './forms/AddTask/inline'
 import {
   ProjectBoardProps,
+  CommentImage,
   ColumnData,
   Task,
   BoardType,
@@ -117,6 +118,8 @@ function ProjectBoardContent(props: ProjectBoardProps) {
     onUpdateCompanyNotes,
     onUpdateCustomerNotes,
     onCaseUpdate,
+    commentImages,
+    renderTaskTabs,
     employees,
     administrators,
     headingLevel = 2,
@@ -492,6 +495,7 @@ function ProjectBoardContent(props: ProjectBoardProps) {
         rawRegions={rawRegions}
         knowledgebaseArticles={rawArticles}
         teamMemberOptions={rawEmployees}
+        {...(commentImages && { commentImages })}
         // The customer board's create panel is the customer's REQUEST form: subject, description,
         // severity and the product/service the company requires — never the staff triage fields.
         viewerRole={variant === 'customer' ? 'customer' : 'staff'}
@@ -539,8 +543,12 @@ function ProjectBoardContent(props: ProjectBoardProps) {
           }
         : undefined
 
-    const commentCallback = (text: string, _id: string) =>
-      hasTaskWriteAccess ? onComment(text, _id) : refuseWithoutAccess()
+    const commentCallback = (
+      text: string,
+      _id: string,
+      images: CommentImage[]
+    ) =>
+      hasTaskWriteAccess ? onComment(text, _id, images) : refuseWithoutAccess()
 
     const editCommentCallback = (commentId: string, newText: string) =>
       hasTaskWriteAccess
@@ -602,6 +610,8 @@ function ProjectBoardContent(props: ProjectBoardProps) {
         taskAccess={hasTaskWriteAccess ? 'write' : 'read'}
         {...(deleteCallback && { onDelete: deleteCallback })}
         onComment={commentCallback}
+        {...(commentImages && { commentImages })}
+        {...(renderTaskTabs && { extraTabs: renderTaskTabs(activeTaskId) })}
         onEditComment={editCommentCallback}
         {...(onUpdateCustomerNotes && { onUpdateCustomerNotes })}
         onBack={handleBackToBoard}

@@ -1,3 +1,18 @@
+# 0.305.0: images on task comments, and tabs a host adds
+
+- **Images on comments (`commentImages`).** `InlineShowTask`, `ProjectBoard` and
+  the staff's `InlineAddTask` take `commentImages: { onUpload, max?, accept? }`.
+  The host stores each picked image and resolves with `{ _id, src, alt? }`;
+  checking type and size, and any virus scan, is the host's. Without the prop
+  there is no control. `onComment` gets the images as its third argument, and
+  images without words go out as "Added an image". A new task's images come in
+  `onAdd`'s `comments`, as one internal note.
+- **`Comment.images`** shows them under the comment. An address that is not
+  http(s) or relative is not drawn.
+- **Host tabs.** `InlineShowTask` takes `extraTabs`, `ProjectBoard` takes
+  `renderTaskTabs(taskId)`: `{ id, label, content }`, shown before Resolution.
+- Nothing changes for a host that passes none of these.
+
 # 0.304.0: faults ThothOS worked around, and one file per component
 
 - **One file per module (ThothOS #8281).** The ES build no longer comes as one
