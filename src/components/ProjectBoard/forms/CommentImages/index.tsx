@@ -25,12 +25,25 @@ export function CommentImageList({
   images,
   label,
   onRemove,
+  removeDisabled = false,
 }: {
   images: readonly CommentImage[]
   /** The list's accessible name, such as "Images from Sam Lee". */
   label: string
   onRemove?: (image: CommentImage) => void
+  /** Holds Remove while a comment with these images is being saved. */
+  removeDisabled?: boolean
 }) {
+  const list = useRef<HTMLUListElement>(null)
+  /** Remove takes its own button away: the keyboard goes on from the next one, or from what comes after the list. */
+  const focusNext = (index: number) => {
+    const buttons = [...(list.current?.querySelectorAll('button') ?? [])]
+    const next = buttons[index + 1] ?? buttons[index - 1]
+    const after = list.current?.parentElement?.querySelector<HTMLElement>(
+      '[data-action="attach"], textarea'
+    )
+    ;(next ?? after)?.focus()
+  }
   const shown = images.flatMap((image, index) => {
     const src = safeNavigationUrl(image.src)
     return src
@@ -39,8 +52,8 @@ export function CommentImageList({
   })
   if (shown.length === 0) return null
   return (
-    <ul className={cssStyles.list} aria-label={label}>
-      {shown.map(({ image, src, name }) => (
+    <ul ref={list} className={cssStyles.list} aria-label={label}>
+      {shown.map(({ image, src, name }, index) => (
         <li key={image._id} className={cssStyles.item}>
           <a
             href={src}
@@ -61,7 +74,11 @@ export function CommentImageList({
               data-action="remove"
               aria-label={`Remove ${name}`}
               className={cssStyles.button}
-              onClick={() => onRemove(image)}
+              disabled={removeDisabled}
+              onClick={() => {
+                focusNext(index)
+                onRemove(image)
+              }}
             >
               Remove
             </button>
@@ -96,6 +113,7 @@ export function CommentImagePicker({
         images={draft.images}
         label="Images on this comment"
         onRemove={onRemove}
+        removeDisabled={disabled}
       />
       <input
         ref={input}
@@ -126,10 +144,14 @@ export function CommentImagePicker({
             : `Adding ${draft.uploading} images…`
           : ''}
       </span>
-      {draft.error && (
-        <p role="alert" className={cssStyles.error}>
-          {draft.error}
-        </p>
+      {draft.errors.length > 0 && (
+        <div role="alert" className={cssStyles.error}>
+          {draft.errors.map((error, index) => (
+            <p key={index} className={cssStyles.errorLine}>
+              {error}
+            </p>
+          ))}
+        </div>
       )}
     </div>
   )

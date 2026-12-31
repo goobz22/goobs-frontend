@@ -13,7 +13,9 @@
   http(s) or relative is not drawn.
 - **Host tabs.** `InlineShowTask` takes `extraTabs`, `ProjectBoard` takes
   `renderTaskTabs(taskId)`: `{ id, label, content }`, shown before Resolution.
-- Nothing changes for a host that passes none of these.
+- **Editing an internal note** no longer shows its `[INTERNAL]` marker, and Save
+  keeps it: rewriting the whole text could turn a note public.
+- Nothing else changes for a host that passes none of these.
 
 # 0.304.0: faults ThothOS worked around, and one file per component
 

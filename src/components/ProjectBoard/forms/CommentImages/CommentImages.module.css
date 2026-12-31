@@ -70,8 +70,11 @@
   font-size: 0.875rem;
 }
 
+.errorLine {
+  margin: 0;
+}
+
 .error {
   width: 100%;
-  margin: 0;
   font-size: 0.875rem;
 }

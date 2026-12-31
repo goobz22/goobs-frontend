@@ -849,7 +849,7 @@ export const InlineAddTask: React.FC<InlineAddTaskProps> = ({
                     onPick={files => {
                       void imageDrafts.add(NEW_TASK, files, '')
                     }}
-                    onRemove={image => imageDrafts.take(NEW_TASK, [image])}
+                    onRemove={image => imageDrafts.remove(NEW_TASK, image)}
                   />
                 </div>
               )}

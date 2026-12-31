@@ -73,6 +73,7 @@ export interface ProjectBoardStyles {
 
 /** An image on a comment. The host stores it and serves it at `src`. */
 export type CommentImage = {
+  /** Unique within its comment. */
   _id: string
   /** An http(s) or relative address. Any other is not drawn. */
   src: string
@@ -102,6 +103,10 @@ export type TaskTab = {
   /** Unique among the host's own tabs. */
   id: string
   label: string
+  /**
+   * Drawn while the tab is open, and anew for each task. Something half typed
+   * in it is gone once the user opens another tab, unless the host keeps it.
+   */
   content: ReactNode
 }
 

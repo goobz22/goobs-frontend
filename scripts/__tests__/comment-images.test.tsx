@@ -239,8 +239,128 @@ test('a refused image says which file and why, and the rest stay', async () => {
     open[0]!.store(image('good'))
     open[1]!.refuse(new Error('This file did not pass the virus scan.'))
   })
-  expect(alerts()).toEqual(['bad.png: This file did not pass the virus scan.'])
+  const refused = ['bad.png: This file did not pass the virus scan.']
+  expect(alerts()).toEqual(refused)
   expect(imagesShown()).toEqual(['/images/good'])
+  await press('Remove Image 1')
+  expect(alerts()).toEqual(refused)
+  await pick('blob.png')
+  await act(async () => open[2]!.store({ _id: 'b', src: 'blob:x' }))
+  expect(alerts()).toEqual(["blob.png: This image can't be shown."])
+})
+
+test('every refused image is named', async () => {
+  const { open, onUpload } = uploads()
+  await show({ commentImages: { onUpload } })
+  await tab('Comments')
+  await pick('one.png', 'two.png')
+  await act(async () => {
+    open[0]!.refuse(new Error('Too large.'))
+    open[1]!.refuse(new Error('Not an image.'))
+  })
+  expect(alerts()).toEqual(['one.png: Too large.two.png: Not an image.'])
+})
+
+test('images keep the order they were picked in', async () => {
+  const { open, onUpload } = uploads()
+  await show({ commentImages: { onUpload } })
+  await tab('Comments')
+  await pick('before.png', 'after.png')
+  await act(async () => open[1]!.store(image('after')))
+  await act(async () => open[0]!.store(image('before')))
+  expect(imagesShown()).toEqual(['/images/before', '/images/after'])
+})
+
+test('an abandoned upload stays out of the next comment, and Send waits for that one', async () => {
+  const { open, onUpload } = uploads()
+  const props = { commentImages: { onUpload } }
+  await show(props)
+  await tab('Comments')
+  await pick('old.png')
+  await show({ ...props, taskId: 'task-2' })
+  await show(props)
+  await pick('new.png')
+  await act(async () => open[0]!.store(image('old')))
+  expect(imagesShown()).toEqual([])
+  expect(button('Send Comment').disabled).toBe(true)
+  await act(async () => open[1]!.store(image('new')))
+  expect(imagesShown()).toEqual(['/images/new'])
+  expect(button('Send Comment').disabled).toBe(false)
+})
+
+test('a refused comment never mixes with one started since', async () => {
+  const { open, onUpload } = uploads()
+  let refuse: (error: Error) => void = () => {}
+  const props = {
+    commentImages: { onUpload },
+    onComment: () =>
+      new Promise<void>((_, reject) => {
+        refuse = reject
+      }),
+  }
+  await show(props)
+  await tab('Comments')
+  await pick('a.png')
+  await act(async () => open[0]!.store(image('a')))
+  await press('Send Comment')
+  expect(button('Remove Image 1').disabled).toBe(true)
+  await show({ ...props, taskId: 'task-2' })
+  await show(props)
+  await pick('b.png')
+  await act(async () => open[1]!.store(image('b')))
+  await act(async () => refuse(new Error('Offline')))
+  expect(imagesShown()).toEqual(['/images/b'])
+  expect(host!.querySelector('textarea')?.value).toBe('')
+})
+
+test('an internal note edited from scratch stays internal', async () => {
+  const saved: unknown[] = []
+  await show({
+    comments: [
+      {
+        _id: 'n1',
+        text: '[INTERNAL] Added 2 images',
+        createdAt: new Date('2026-12-31T12:00:00Z'),
+        createdBy: 'Sam Lee',
+        editHistory: [],
+        images: [image('a'), image('b')],
+      },
+    ],
+    onEditComment: (...args) => {
+      saved.push(args)
+    },
+  })
+  await tab('Comments')
+  await press('Internal Comments (1)')
+  const openEditor = async () =>
+    act(async () =>
+      host!
+        .querySelector<HTMLButtonElement>(
+          '[role="tabpanel"] [data-action="edit"]'
+        )!
+        .click()
+    )
+  await openEditor()
+  await press('Remove Image 1')
+  await press('Save')
+  await openEditor()
+  const editor = host!.querySelector<HTMLTextAreaElement>(
+    '[aria-label="Edit comment"]'
+  )!
+  expect(editor.value).toBe('Added 2 images')
+  const setter = Object.getOwnPropertyDescriptor(
+    Object.getPrototypeOf(editor),
+    'value'
+  )!.set!
+  await act(async () => {
+    setter.call(editor, 'New hinge')
+    editor.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await press('Save')
+  expect(saved).toEqual([
+    ['n1', '[INTERNAL] Added an image', [image('b')]],
+    ['n1', '[INTERNAL] New hinge', [image('a'), image('b')]],
+  ])
 })
 
 test('a refused comment keeps its images, here and after a visit elsewhere', async () => {
@@ -282,7 +402,9 @@ test('one comment takes no more than the host allows', async () => {
     open[1]!.store(image('b'))
   })
   expect(button('Add images').disabled).toBe(true)
+  button('Remove Image 1').focus()
   await press('Remove Image 1')
+  expect(document.activeElement?.textContent).toBe('Remove')
   expect(imagesShown()).toEqual(['/images/b'])
   expect(button('Add images').disabled).toBe(false)
 })
@@ -368,10 +490,32 @@ test('a host tab shows its content, and one taken away leaves Details open', asy
   expect(host!.querySelector('[role="tabpanel"]')?.textContent).toBe(
     'Twelve miles'
   )
-  await show({ extraTabs: [] })
-  expect(
+  const open = () =>
     host!.querySelector('[role="tab"][aria-selected="true"]')?.textContent
-  ).toBe('Details')
+  await show({ extraTabs: [] })
+  expect(open()).toBe('Details')
+  await show({ extraTabs: [driving] })
+  expect(open()).toBe('Details')
+})
+
+test('what is typed in a host tab does not show on the next task', async () => {
+  const miles = {
+    id: 'my miles',
+    label: 'Driving',
+    content: createElement('input', { defaultValue: '' }),
+  }
+  await show({ extraTabs: [miles] })
+  await tab('Driving')
+  const field = () => host!.querySelector<HTMLInputElement>('input')!
+  field().value = '12'
+  await show({ taskId: 'task-2', extraTabs: [miles] })
+  expect(field().value).toBe('')
+  const panel = host!.querySelector('[role="tabpanel"]')!
+  expect(panel.id).not.toContain(' ')
+  expect(
+    host!.querySelector(`#${panel.getAttribute('aria-labelledby')}`)
+      ?.textContent
+  ).toBe('Driving')
 })
 
 test('a host tab named like a built-in one does not take its place', async () => {
