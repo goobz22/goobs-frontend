@@ -170,3 +170,36 @@ test('a task nobody is picked for is created unassigned', async () => {
   expect(added[0]).toMatchObject({ employeeIds: [], teamMember: '' })
   expect(added[0]).not.toHaveProperty('teamMemberId')
 })
+
+test('a note and images on a new task come as its first internal comment', async () => {
+  const added = await mount({
+    commentImages: {
+      onUpload: file =>
+        Promise.resolve({ _id: file.name, src: `/images/${file.name}` }),
+    },
+  })
+  await type('input:not([type="file"])', 'Printer offline')
+  await type('textarea', 'The light is red.')
+  await choose('Severity', 'High')
+  await choose('Status', 'Open')
+  const picker = host!.querySelector<HTMLInputElement>('input[type="file"]')!
+  Object.defineProperty(picker, 'files', {
+    value: [new File(['x'], 'light.png', { type: 'image/png' })],
+  })
+  await act(async () => {
+    picker.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  await submit()
+  const [, firstNote] = host!.querySelectorAll('textarea')
+  firstNote!.id = 'first-note'
+  await type('#first-note', 'Bring a fuse.')
+  await submit()
+  expect(added[1]?.comments[0]?.text).toBe('[INTERNAL] Bring a fuse.')
+  expect(added[0]?.comments).toMatchObject([
+    {
+      text: '[INTERNAL] Added an image',
+      createdBy: 'staff-1',
+      images: [{ _id: 'light.png', src: '/images/light.png' }],
+    },
+  ])
+})

@@ -23,7 +23,13 @@ import type {
   RawRegion,
   RawArticle,
   RawEmployee,
+  CommentImageUpload,
 } from '../../types'
+import { CommentImagePicker } from '../CommentImages'
+import {
+  imagesOnlyText,
+  useCommentImages,
+} from '../CommentImages/useCommentImages'
 import { memberName } from '../../utils/memberName'
 import Dropdown, { type DropdownOption } from '../../../Field/Dropdown/Regular'
 import MultiSelectChip, {
@@ -45,6 +51,9 @@ type AddTaskTabType = 'details' | 'knowledgeBase'
 // goobs house pattern (Card / Button) instead of pulling in a class lib.
 const cx = (...names: Array<string | false | undefined>): string =>
   names.filter(Boolean).join(' ')
+
+/** The new task has no id yet: its image draft goes by this. */
+const NEW_TASK = 'new-task'
 
 // Keyboard parity for role="button" cards that contain block content (a
 // heading etc.) and so can't be a native <button>: Enter/Space activate the
@@ -77,6 +86,12 @@ export interface InlineAddTaskProps {
   knowledgebaseArticles?: RawArticle[]
   /** People the task can be assigned to. Staff form only; none = no "Assigned To" picker. */
   teamMemberOptions?: RawEmployee[]
+  /**
+   * Staff form only: a first internal note for the task, with images. What is
+   * written or picked comes in `onAdd`'s `comments`, marked `[INTERNAL]`.
+   * Absent = no note and no control.
+   */
+  commentImages?: CommentImageUpload
   styles: ProjectBoardStyles
   /**
    * Base heading level for the form's real `<h1>`–`<h6>` section headings
@@ -122,6 +137,7 @@ export const InlineAddTask: React.FC<InlineAddTaskProps> = ({
   rawRegions,
   knowledgebaseArticles = [],
   teamMemberOptions = [],
+  commentImages,
   styles,
   headingLevel = 2,
   viewerRole = 'staff',
@@ -207,6 +223,9 @@ export const InlineAddTask: React.FC<InlineAddTaskProps> = ({
   const [articleSearchTerm, setArticleSearchTerm] = useState('')
   const [viewingArticle, setViewingArticle] = useState<RawArticle | null>(null)
   const [teamMemberId, setTeamMemberId] = useState('')
+  const imageDrafts = useCommentImages(isCustomer ? undefined : commentImages)
+  const imageDraft = imageDrafts.draftFor(NEW_TASK)
+  const [firstNote, setFirstNote] = useState('')
   // After a refused submit the summary and each field's own message follow
   // the form: a field leaves both the moment it is filled.
   const [refusedSubmits, setRefusedSubmits] = useState(0)
@@ -380,6 +399,7 @@ export const InlineAddTask: React.FC<InlineAddTaskProps> = ({
       : undefined
 
   const handleSubmit = () => {
+    if (imageDraft.uploading > 0) return
     if (missing.length > 0) {
       setActiveTab('details')
       setRefusedSubmits(count => count + 1)
@@ -388,6 +408,8 @@ export const InlineAddTask: React.FC<InlineAddTaskProps> = ({
 
     setRefusedSubmits(0)
 
+    const note = firstNote.trim()
+    const images = [...imageDraft.images]
     const assignee = isCustomer
       ? undefined
       : teamMemberOptions.find(member => member._id === teamMemberId)
@@ -411,7 +433,19 @@ export const InlineAddTask: React.FC<InlineAddTaskProps> = ({
       closedAt: new Date(),
       createdBy: createdUserId,
       editHistory: [],
-      comments: [],
+      comments:
+        note || images.length > 0
+          ? [
+              {
+                _id: '',
+                text: `[INTERNAL] ${note || imagesOnlyText(images.length)}`,
+                images,
+                createdAt: new Date(),
+                createdBy: createdUserId,
+                editHistory: [],
+              },
+            ]
+          : [],
       caseUpdates: [],
       customerAssigned: '',
       severity:
@@ -796,6 +830,29 @@ export const InlineAddTask: React.FC<InlineAddTaskProps> = ({
                   />
                 </div>
               )}
+
+              {/* The task's first note */}
+              {!isCustomer && commentImages && (
+                <div className={cssStyles.fieldWrapper}>
+                  <ComplexTextEditor
+                    label="First comment (only visible to employees)"
+                    value={firstNote}
+                    onChange={setFirstNote}
+                    editorType="simple"
+                    minRows={2}
+                    styles={{ theme: styles?.theme || 'light' }}
+                  />
+                  <CommentImagePicker
+                    draft={imageDraft}
+                    max={imageDrafts.max}
+                    accept={commentImages.accept}
+                    onPick={files => {
+                      void imageDrafts.add(NEW_TASK, files, '')
+                    }}
+                    onRemove={image => imageDrafts.remove(NEW_TASK, image)}
+                  />
+                </div>
+              )}
             </>
           ) : (
             /* Knowledge Base Tab */
@@ -1109,6 +1166,7 @@ export const InlineAddTask: React.FC<InlineAddTaskProps> = ({
             <button
               type="button"
               onClick={handleSubmit}
+              disabled={imageDraft.uploading > 0}
               data-action="create"
               className={cx(cssStyles.button, cssStyles.submitButton)}
             >

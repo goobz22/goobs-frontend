@@ -224,6 +224,9 @@ const addTaskArgs: ComponentProps<typeof InlineAddTask> = {
   styles: { theme: 'light' },
 }
 
+/** Storybook's own icon, so the story loads nothing from elsewhere. */
+const SAMPLE_IMAGE = '/favicon.svg'
+
 const showTaskProps: ComponentProps<typeof InlineShowTask> = {
   taskId: 'task1abc',
   taskTitle: 'Fix login issue',
@@ -967,5 +970,62 @@ export const ShowTaskCommentEditedBy: Story = {
     await expect(labels).toHaveLength(2)
     await expect(labels[0]).toHaveTextContent('edited by Bob Manager')
     await expect(labels[1]).toHaveTextContent('edited by Dana Support')
+  },
+}
+
+/**
+ * Images on comments, and a tab the host adds. A stored comment shows its
+ * pictures, a picked one joins the composer once the host has stored it, and
+ * the host's tab sits before Resolution.
+ */
+export const ShowTaskCommentImagesAndHostTab: Story = {
+  render: () => (
+    <InlineShowTask
+      {...showTaskProps}
+      commentImages={{
+        onUpload: file =>
+          Promise.resolve({
+            _id: file.name,
+            src: SAMPLE_IMAGE,
+            alt: file.name,
+          }),
+      }}
+      extraTabs={[
+        {
+          id: 'driving',
+          label: 'Driving',
+          content: <p>12 miles to the customer</p>,
+        },
+      ]}
+      comments={[
+        {
+          _id: 'cm-with-images',
+          text: 'The hinge is replaced.',
+          createdAt: new Date('2023-12-13T15:30:00.000Z'),
+          createdBy: 'Bob Manager',
+          editHistory: [],
+          images: [{ _id: 'hinge', src: SAMPLE_IMAGE, alt: 'The new hinge' }],
+        },
+      ]}
+    />
+  ),
+  globals: { backgrounds: { value: 'light' } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await userEvent.click(canvas.getByRole('tab', { name: 'Driving' }))
+    await expect(
+      canvas.getByText('12 miles to the customer')
+    ).toBeInTheDocument()
+    await userEvent.click(canvas.getByRole('tab', { name: 'Comments' }))
+    await expect(
+      canvas.getByRole('img', { name: 'The new hinge' })
+    ).toBeInTheDocument()
+    await userEvent.upload(
+      canvas.getByLabelText('Images for this comment'),
+      new File(['x'], 'door.png', { type: 'image/png' })
+    )
+    await expect(
+      await canvas.findByRole('button', { name: 'Remove door.png' })
+    ).toBeInTheDocument()
   },
 }

@@ -1,4 +1,5 @@
 import type { MeetingCapabilityPermissions } from '../utils/meetingCapability'
+import type { ReactNode } from 'react'
 import type { InlineShowTaskEdit } from '../forms/ShowTask/inline'
 
 export type {
@@ -70,10 +71,51 @@ export interface ProjectBoardStyles {
   minHeight?: string
 }
 
+/** An image on a comment. The host stores it and serves it at `src`. */
+export type CommentImage = {
+  /** Unique within its comment. */
+  _id: string
+  /** An http(s) or relative address. Any other is not drawn. */
+  src: string
+  /** What the image shows. Without it the image is named by its place ("Image 2"). */
+  alt?: string
+}
+
+/**
+ * How a host takes images for comments. Pass it and the composers offer "Add
+ * images"; leave it out and there is no control.
+ */
+export type CommentImageUpload = {
+  /**
+   * Stores one picked image and resolves with it. Checking its type and size,
+   * and any virus scan, is the host's. Reject to refuse it: the message shows
+   * beside the file's name. The new task form has no task yet and passes ''.
+   */
+  onUpload: (file: File, taskId: string) => Promise<CommentImage>
+  /** How many images one comment takes. Default 10. */
+  max?: number
+  /** The file picker's `accept`. Default JPEG, PNG, GIF and WebP. */
+  accept?: string
+}
+
+/** A tab the host adds to the task details, between the built-in ones. */
+export type TaskTab = {
+  /** Unique among the host's own tabs. */
+  id: string
+  label: string
+  /**
+   * Drawn while the tab is open, and anew for each task. Something half typed
+   * in it is gone once the user opens another tab, unless the host keeps it.
+   */
+  content: ReactNode
+}
+
 /** A minimal typed comment for any type of task. */
 export type Comment = {
   _id: string
   text: string
+  /** Images on this comment, shown under its text. */
+  images?: CommentImage[]
   createdAt: Date
   createdBy: string
   /**
@@ -377,7 +419,9 @@ interface ProjectBoardBaseProps {
   onEditComment: (
     commentId: string,
     newText: string,
-    taskId: string
+    taskId: string,
+    /** The comment's own images, without the ones taken off in this edit. */
+    images: CommentImage[]
   ) => Promise<void> | void
   onAdd: (newTask: Omit<Task, '_id'>) => void
   currentUser: CurrentUser
@@ -389,7 +433,18 @@ interface ProjectBoardBaseProps {
    * If ShowTask calls onComment with both commentText and _id,
    * define the signature here. You can also do (text: string) => void if that's your design.
    */
-  onComment: (commentText: string, _id: string) => Promise<void> | void
+  onComment: (
+    commentText: string,
+    _id: string,
+    images: CommentImage[]
+  ) => Promise<void> | void
+  /**
+   * Takes images for comments, in the task details and on the first note of the
+   * staff's new task form. Absent = no control.
+   */
+  commentImages?: CommentImageUpload
+  /** The host's own tabs in the details of the task with this id. */
+  renderTaskTabs?: (taskId: string) => readonly TaskTab[]
   /**
    * Change severity in either direction with a trimmed justification (20–2000 characters).
    * Staff and customers share this control. Omit to keep severity read-only.

@@ -7,6 +7,7 @@ import React, {
   useLayoutEffect,
   useRef,
   useCallback,
+  Fragment,
   type ElementType,
 } from 'react'
 import type {
@@ -25,7 +26,15 @@ import type {
   RawService,
   TaskMeeting,
   NewMeetingData,
+  CommentImage,
+  CommentImageUpload,
+  TaskTab,
 } from '../../types'
+import { CommentImageList, CommentImagePicker } from '../CommentImages'
+import {
+  imagesOnlyText,
+  useCommentImages,
+} from '../CommentImages/useCommentImages'
 import {
   canUseMeetingCapability,
   type MeetingCapabilityPermissions,
@@ -219,9 +228,25 @@ export interface InlineShowTaskProps {
     statusId: string
     substatusId?: string
   }) => Promise<void> | void
-  /** Resolve only once the reply is saved; reject to keep the draft for retry. */
-  onComment: (text: string, taskId: string) => Promise<void> | void
-  onEditComment: (commentId: string, newText: string) => Promise<void> | void
+  /**
+   * Resolve only once the reply is saved; reject to keep the draft for retry.
+   * `images` holds what `commentImages` stored for this comment, or nothing.
+   */
+  onComment: (
+    text: string,
+    taskId: string,
+    images: CommentImage[]
+  ) => Promise<void> | void
+  /** Takes images for comments. Absent = the composer offers none. */
+  commentImages?: CommentImageUpload
+  /** The host's own tabs, shown before Resolution, or last for a customer. */
+  extraTabs?: readonly TaskTab[]
+  /** `images` are the comment's own, without the ones taken off in this edit. */
+  onEditComment: (
+    commentId: string,
+    newText: string,
+    images: CommentImage[]
+  ) => Promise<void> | void
   onBack: () => void
   // Company notes (for administration -> company context)
   associatedCompanyId?: string
@@ -303,6 +328,10 @@ type TabType =
   | 'resolution'
   | 'scheduling'
   | 'knowledgeBase'
+  | HostTabKey
+
+/** The key of a tab the host added (`extraTabs`), so none can take a built-in tab's place. */
+type HostTabKey = `host-${string}`
 
 /**
  * Hydration probe for useSyncExternalStore: the store never changes, so
@@ -680,9 +709,25 @@ const NO_COMMENT_DRAFTS: Readonly<Record<CommentSection, string>> = {
   internal: '',
 }
 type LateCommentRefusal = {
-  post?: { text: string; section: CommentSection; message: string }
-  edit?: { commentId: string; text: string; message: string }
+  post?: {
+    text: string
+    section: CommentSection
+    message: string
+    images: CommentImage[]
+  }
+  edit?: {
+    commentId: string
+    text: string
+    message: string
+    images: CommentImage[]
+  }
 }
+
+/** What an internal note's text starts with. The reader never sees it. */
+const INTERNAL_MARKER = '[INTERNAL]'
+const isInternalText = (text: string) => text.startsWith(INTERNAL_MARKER)
+const withoutInternalMarker = (text: string) =>
+  text.replace(/^\[INTERNAL\]\s*/, '')
 
 /**
  * A dropdown's options with the stored id offered under the host's name when
@@ -785,6 +830,8 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
   customerAllowedSubStatuses = [],
   onCustomerSetStatus,
   onComment,
+  commentImages,
+  extraTabs = [],
   onEditComment,
   onBack,
   // Company notes props
@@ -859,20 +906,37 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     meetingPermissions,
     taskAccess
   )
-  const [activeTab, setActiveTab] = useState<TabType>('details')
+  const [pickedTab, setActiveTab] = useState<TabType>('details')
   // Roving-tabindex refs + order for the WAI-ARIA tablist keyboard pattern
   // (order matches the rendered tab strip).
+  const hostTabs = new Map<TabType, TaskTab>(
+    extraTabs.map(tab => [`host-${tab.id}`, tab])
+  )
   const tabOrder: TabType[] =
     variant === 'customer'
-      ? ['details', 'comments', 'scheduling', 'knowledgeBase']
+      ? [
+          'details',
+          'comments',
+          'scheduling',
+          'knowledgeBase',
+          ...hostTabs.keys(),
+        ]
       : [
           'details',
           'comments',
           'scheduling',
           'knowledgeBase',
+          ...hostTabs.keys(),
           'resolution',
           'caseUpdates',
         ]
+  // A host can take its tab away, or have none for the next task. The user
+  // stays on Details then, also when the tab comes back.
+  const activeTab = tabOrder.includes(pickedTab) ? pickedTab : 'details'
+  if (activeTab !== pickedTab) setActiveTab(activeTab)
+  // A host's id can hold a space, which an element id in aria-controls can't.
+  const tabDomId = (tab: TabType) =>
+    hostTabs.has(tab) ? `host-${tabOrder.indexOf(tab)}` : tab
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([])
   const handleTabKeyDown = (
     event: React.KeyboardEvent<HTMLButtonElement>,
@@ -943,8 +1007,14 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     useState<Readonly<Record<CommentSection, string>>>(NO_COMMENT_DRAFTS)
   const setCommentDraft = (section: CommentSection, text: string) =>
     setCommentDrafts(drafts => ({ ...drafts, [section]: text }))
+  const imageDrafts = useCommentImages(commentImages)
+  const imageDraftKey = (section: CommentSection, forTask = taskId) =>
+    `${section}:${forTask}`
   const [editingCommentId, setEditingCommentId] = useState<string | null>(null)
   const [editingCommentText, setEditingCommentText] = useState('')
+  const [editingCommentImages, setEditingCommentImages] = useState<
+    CommentImage[]
+  >([])
   const [commentError, setCommentError] = useState<string | null>(null)
   const beginCommentReport = useLatestReporter(setCommentError)
   const [editCommentError, setEditCommentError] = useState<string | null>(null)
@@ -990,6 +1060,10 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     []
   )
   const commentDraftsRef = useLatestRef(commentDrafts)
+  const shownImageDrafts = useLatestRef({
+    external: imageDrafts.draftFor(imageDraftKey('external')),
+    internal: imageDrafts.draftFor(imageDraftKey('internal')),
+  })
   const editingCommentIdRef = useLatestRef(editingCommentId)
   // Internal state for viewing revision history (handled locally, no prop needed)
   const [viewingRevisionHistoryId, setViewingRevisionHistoryId] = useState<
@@ -1448,6 +1522,12 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     // text and message (in its own section: an internal note never returns
     // as a public reply); otherwise the drafts start empty.
     const late = lateCommentRefusals[taskId]
+    imageDrafts.forget([
+      imageDraftKey('external', uiTaskId),
+      imageDraftKey('internal', uiTaskId),
+    ])
+    if (late?.post)
+      imageDrafts.restore(imageDraftKey(late.post.section), late.post.images)
     setCommentDrafts(
       late?.post
         ? { ...NO_COMMENT_DRAFTS, [late.post.section]: late.post.text }
@@ -1457,6 +1537,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     if (late?.post) setCommentSection(late.post.section)
     setEditingCommentId(late?.edit?.commentId ?? null)
     setEditingCommentText(late?.edit?.text ?? '')
+    setEditingCommentImages(late?.edit?.images ?? [])
     setEditCommentError(late?.edit?.message ?? null)
     if (late)
       setLateCommentRefusals(kept => {
@@ -2941,12 +3022,24 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
       editCommentRevision.current++
       setEditCommentError(null)
       setEditingCommentId(comment._id)
-      setEditingCommentText(comment.text)
+      setEditingCommentText(withoutInternalMarker(comment.text))
+      setEditingCommentImages(comment.images ?? [])
     }
 
-    const handleSaveCommentEdit = async (commentId: string) => {
-      const text = editingCommentText.trim()
-      if (!text || !onEditComment) return
+    const handleSaveCommentEdit = async (comment: Comment) => {
+      const commentId = comment._id
+      const images = editingCommentImages
+      const typed = editingCommentText.trim()
+      if (!typed || !onEditComment) return
+      // "Added 2 images" is this form's own sentence: it follows the count.
+      const text =
+        images.length > 0 &&
+        typed === imagesOnlyText(comment.images?.length ?? 0)
+          ? imagesOnlyText(images.length)
+          : typed
+      // An edit never changes who can read a comment, so the marker is not the
+      // user's to delete: the box leaves it out and Save puts it back.
+      const marker = isInternalText(comment.text) ? `${INTERNAL_MARKER} ` : ''
       const forTask = taskId
       if (!editCommentLock.acquire(forTask)) return
       const revision = editCommentRevision.current
@@ -2954,7 +3047,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
       const visit = taskVisit.current
       setEditCommentError(null)
       try {
-        await onEditComment(commentId, text)
+        await onEditComment(commentId, `${marker}${text}`, images)
         if (editCommentRevision.current === revision) {
           setEditingCommentId(null)
           setEditingCommentText('')
@@ -2964,7 +3057,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
         if (commentTask.current !== forTask) {
           // The user left the task: kept for their return.
           keepLateCommentRefusal(forTask, {
-            edit: { commentId, text, message },
+            edit: { commentId, text: typed, message, images },
           })
         } else if (
           taskVisit.current !== visit &&
@@ -2973,7 +3066,8 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
           // Left and came back: the switch closed the editor. Reopen it with
           // the refused text and the message.
           setEditingCommentId(commentId)
-          setEditingCommentText(text)
+          setEditingCommentText(typed)
+          setEditingCommentImages(images)
           setEditCommentError(message)
         } else if (editCommentSession.current === session) {
           setEditCommentError(message)
@@ -2999,12 +3093,10 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
     }
 
     // Filter comments based on section
-    const publicComments = comments.filter(
-      c => !c.text.startsWith('[INTERNAL]')
-    )
+    const publicComments = comments.filter(c => !isInternalText(c.text))
     const internalNotes = viewerIsCustomer
       ? []
-      : comments.filter(c => c.text.startsWith('[INTERNAL]'))
+      : comments.filter(c => isInternalText(c.text))
     const currentComments =
       viewerIsCustomer || commentSection === 'external'
         ? publicComments
@@ -3012,7 +3104,13 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
 
     const handleAddComment = async () => {
       const section = commentSection
-      const text = commentDrafts[section].trim()
+      const imageKey = imageDraftKey(section)
+      const picked = imageDrafts.draftFor(imageKey)
+      if (picked.uploading > 0) return
+      const images = [...picked.images]
+      const typed = commentDrafts[section].trim()
+      const text =
+        typed || (images.length > 0 ? imagesOnlyText(images.length) : '')
       if (!canWriteTask || !text) return
       const forTask = taskId
       if (!commentLock.acquire(forTask)) return
@@ -3026,7 +3124,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
       try {
         if (section === 'internal') {
           // Prefix with [INTERNAL] for internal notes
-          await onComment(`[INTERNAL] ${text}`, taskId)
+          await onComment(`${INTERNAL_MARKER} ${text}`, taskId, images)
           logCaseUpdate(
             report,
             'internal_comment',
@@ -3036,7 +3134,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
             text.substring(0, 100) + (text.length > 100 ? '...' : '')
           )
         } else {
-          await onComment(text, taskId)
+          await onComment(text, taskId, images)
           logCaseUpdate(
             report,
             'comment',
@@ -3048,18 +3146,25 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
         }
         if (commentRevision.current[section] === revision)
           setCommentDraft(section, '')
+        imageDrafts.sent(imageKey, images)
       } catch (error) {
         const message = refusalMessage(error, 'Reply could not be saved')
         if (commentTask.current !== forTask) {
           // The user left the task: kept for their return.
-          keepLateCommentRefusal(forTask, { post: { text, section, message } })
+          keepLateCommentRefusal(forTask, {
+            post: { text: typed, section, message, images },
+          })
         } else {
           // Left and came back: the switch reset the draft. Bring it back,
           // in its section, unless the user has started another there.
+          const started = shownImageDrafts.current[section]
           const restore =
-            taskVisit.current !== visit && !commentDraftsRef.current[section]
+            taskVisit.current !== visit &&
+            !commentDraftsRef.current[section] &&
+            started.images.length + started.uploading === 0
           if (restore) {
-            setCommentDraft(section, text)
+            setCommentDraft(section, typed)
+            imageDrafts.restore(imageKey, images)
             setCommentSection(section)
           }
           // The draft stays in its own section; shown under the other one, the
@@ -3074,6 +3179,8 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
         commentLock.release(forTask)
       }
     }
+
+    const imageDraft = imageDrafts.draftFor(imageDraftKey(commentSection))
 
     // Runtime accent color for the section description left border + add button.
     const isInternal = !viewerIsCustomer && commentSection === 'internal'
@@ -3181,13 +3288,33 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
               className={cssStyles.commentTextarea}
               style={commentInputBorderVars}
             />
+            {commentImages && (
+              <CommentImagePicker
+                draft={imageDraft}
+                max={imageDrafts.max}
+                accept={commentImages.accept}
+                disabled={commentLock.pending.includes(taskId)}
+                onPick={files => {
+                  void imageDrafts.add(
+                    imageDraftKey(commentSection),
+                    files,
+                    taskId
+                  )
+                }}
+                onRemove={image =>
+                  imageDrafts.remove(imageDraftKey(commentSection), image)
+                }
+              />
+            )}
             <button
               type="button"
               className={cx(cssStyles.button, cssStyles.commentSubmitButton)}
               style={submitVars}
               data-action="add"
               onClick={handleAddComment}
-              disabled={commentLock.pending.includes(taskId)}
+              disabled={
+                commentLock.pending.includes(taskId) || imageDraft.uploading > 0
+              }
             >
               {isInternal ? 'Add Internal Note' : 'Send Comment'}
             </button>
@@ -3208,7 +3335,7 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
               // For internal notes, strip the [INTERNAL] prefix for display
               const displayText =
                 commentSection === 'internal'
-                  ? comment.text.replace(/^\[INTERNAL\]\s*/, '')
+                  ? withoutInternalMarker(comment.text)
                   : comment.text
 
               // Runtime border + left accent for the comment card.
@@ -3306,10 +3433,20 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                         aria-label="Edit comment"
                         className={cssStyles.commentEditTextarea}
                       />
+                      <CommentImageList
+                        images={editingCommentImages}
+                        label="Images on this comment"
+                        onRemove={removed => {
+                          editCommentRevision.current++
+                          setEditingCommentImages(images =>
+                            images.filter(image => image._id !== removed._id)
+                          )
+                        }}
+                      />
                       <div className={cssStyles.inlineButtonRow}>
                         <button
                           data-action="save"
-                          onClick={() => handleSaveCommentEdit(comment._id)}
+                          onClick={() => handleSaveCommentEdit(comment)}
                           disabled={editCommentLock.pending.includes(taskId)}
                           className={cx(
                             cssStyles.button,
@@ -3338,6 +3475,13 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                   ) : (
                     <div className={cssStyles.commentBody}>{displayText}</div>
                   )}
+                  {comment.images &&
+                    !(canWriteTask && editingCommentId === comment._id) && (
+                      <CommentImageList
+                        images={comment.images}
+                        label={`Images from ${resolveAuthorName(comment.createdBy)}`}
+                      />
+                    )}
                   {/* Inline revision history display */}
                   {!viewerIsCustomer &&
                     viewingRevisionHistoryId === comment._id &&
@@ -5136,7 +5280,12 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
       case 'knowledgeBase':
         return renderKnowledgeBaseTab()
       default:
-        return null
+        // Keyed, so what one task's tab holds never shows on the next task's.
+        return (
+          <Fragment key={`${taskId}:${activeTab}`}>
+            {hostTabs.get(activeTab)?.content}
+          </Fragment>
+        )
     }
   }
 
@@ -5166,7 +5315,8 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
         >
           {tabOrder.map((tabKey, index) => {
             const tabLabel =
-              tabKey === 'details'
+              hostTabs.get(tabKey)?.label ??
+              (tabKey === 'details'
                 ? 'Details'
                 : tabKey === 'comments'
                   ? 'Comments'
@@ -5180,16 +5330,16 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
                         }`
                       : tabKey === 'resolution'
                         ? 'Resolution'
-                        : 'Case History'
+                        : 'Case History')
             const isActive = activeTab === tabKey
             return (
               <button
                 key={tabKey}
                 type="button"
                 role="tab"
-                id={`show-task-tab-${tabKey}`}
+                id={`show-task-tab-${tabDomId(tabKey)}`}
                 aria-selected={isActive}
-                aria-controls={`show-task-panel-${tabKey}`}
+                aria-controls={`show-task-panel-${tabDomId(tabKey)}`}
                 tabIndex={isActive ? 0 : -1}
                 ref={el => {
                   tabRefs.current[index] = el
@@ -5211,8 +5361,8 @@ export const InlineShowTask: React.FC<InlineShowTaskProps> = ({
           className={cssStyles.contentArea}
           data-mobile={mobileAttr}
           role="tabpanel"
-          id={`show-task-panel-${activeTab}`}
-          aria-labelledby={`show-task-tab-${activeTab}`}
+          id={`show-task-panel-${tabDomId(activeTab)}`}
+          aria-labelledby={`show-task-tab-${tabDomId(activeTab)}`}
         >
           {renderTabContent()}
         </div>
